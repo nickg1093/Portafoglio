@@ -1,0 +1,32 @@
+{
+  "name": "portafoglio-viewer",
+  "version": "1.0.0",
+  "description": "Visualizzatore mobile del portafoglio: legge Investimenti_Pro.xlsx da OneDrive e i prezzi live",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node -r ./test/mock.js test/run.js Investimenti_Pro.xlsx",
+    "dev": "DEV_INSECURE=1 node server.js",
+    "test:security": "node test/security.js",
+    "test:e2e": "python3 test/e2e_passkey.py",
+    "test:strutture": "node test/strutture.test.js",
+    "test:excel": "node test/excel_vs_js.js Investimenti_Pro.xlsx",
+    "locale": "node server.js --locale"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.0.3",
+    "cookie-parser": "^1.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "officecrypto-tool": "^0.0.19"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true,
+  "overrides": {
+    "uuid": "^11.1.1"
+  }
+}

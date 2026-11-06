@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14213D">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portafoglio">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/login.css">
+<title>Accesso</title>
+</head>
+<body>
+<main>
+  <section id="login">
+    <h1>Accesso</h1>
+    <p class="sub">Solo dai dispositivi che hai registrato. Ti verrà chiesto lo sblocco del dispositivo: impronta, Face ID, Windows Hello o il PIN del computer.</p>
+    <button id="enter" type="button">Entra con questo dispositivo</button>
+    <p class="err" id="err" role="alert" hidden></p>
+
+    <details id="reg"<!--FIRST-->>
+      <summary>Registra un nuovo dispositivo</summary>
+      <p class="hint">Serve un codice monouso: lo generi da un dispositivo già registrato (in fondo al portafoglio, "Aggiungi un dispositivo"). Per il primo dispositivo usa il codice SETUP_CODE impostato su Render.</p>
+      <label for="code">Codice</label>
+      <input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64">
+      <label for="name">Nome di questo dispositivo</label>
+      <input id="name" type="text" placeholder="es. iPhone, PC di casa" maxlength="40">
+      <button id="register" type="button" class="secondary">Registra questo dispositivo</button>
+    </details>
+  </section>
+
+  <section id="done" hidden>
+    <h1>Dispositivo registrato</h1>
+    <p class="sub">Ultimo passo, per non perderlo quando il server si riavvia: su Render apri il servizio, poi <strong>Environment</strong>, e imposta la variabile <strong>PASSKEYS</strong> con questo valore (sostituisci quello vecchio). Contiene solo chiavi pubbliche: non permette di entrare.</p>
+    <textarea id="pkval" readonly rows="5"></textarea>
+    <button id="copy" type="button" class="secondary">Copia il valore</button>
+    <button id="go" type="button">Vai al portafoglio</button>
+  </section>
+</main>
+<script src="/webauthn.js"></script>
+<script src="/login.js"></script>
+</body>
+</html>

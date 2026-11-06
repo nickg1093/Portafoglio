@@ -1,0 +1,714 @@
+'use strict';
+// Portafoglio — piattaforma di consultazione (sola lettura). Viste: #/ (panoramica), #/t/TICKER, #/movimenti, #/calendario, #/fisco
+const eur = (v, d = 0) => v == null || isNaN(v) ? '–' : (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
+const pct = (v, d = 1) => v == null || isNaN(v) ? '–' : (v * 100).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+const sgn = (v) => (v > 0 ? '+' : '');
+const cls = (v) => (v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : '');
+const num = (v, d = 4) => v == null ? '–' : v.toLocaleString('it-IT', { maximumFractionDigits: d, useGrouping: 'always' });
+const dt = (s, opt) => { if (!s) return '–'; const d = new Date(s); if (isNaN(d)) return String(s); return d.toLocaleDateString('it-IT', opt || { day: '2-digit', month: 'short', year: '2-digit' }); };
+const tm = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const COLORS = { A: 'var(--A)', O: 'var(--O)', C: 'var(--C)', M: 'var(--M)', L: 'var(--L)' };
+const INC = ['Dividendo', 'Cedola', 'Premio fedeltà', 'Altro provento'];
+const COST = ['Commissione/Spesa', 'Imposta di bollo'];
+const tkLink = (tk) => tk ? `<a class="tk-link" href="#/t/${encodeURIComponent(tk)}">${esc(tk)}</a>` : '<span class="muted">portafoglio</span>';
+
+let DATA = null;
+const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, err: '' }, mvTipo: 'tutti', mvTk: '', mvAnno: '', mvShow: 60, range: 365, fiscoAnno: null };
+const histCache = {};
+
+// ---------------------------------------------------------------- caricamento
+async function load(force, keep) {
+  try {
+    const r = await fetch('/api/data' + (force ? '?ricarica=1' : ''), { credentials: 'same-origin' });
+    if (r.status === 401) { clearAll(); location.href = '/'; return; }
+    const d = await r.json();
+    if (d.errore) throw new Error(d.errore);
+    DATA = d;
+    route(keep);
+  } catch (e) {
+    view(`<div class="err"><strong>Dati non disponibili.</strong><br>${esc(e.message)}</div>
+      <div class="actions"><button class="btn primary" data-act="reload">Riprova</button>
+      <button class="btn" data-act="upload">Carica il file Excel</button></div>`);
+  }
+}
+function clearAll() { document.getElementById('app').textContent = ''; DATA = null; }
+function view(html) {
+  const app = document.getElementById('app');
+  app.innerHTML = html;
+  paint(app);
+}
+function paint(root) {
+  root.querySelectorAll('[data-w]').forEach((el) => { el.style[el.classList.contains('seg') ? 'flexBasis' : 'width'] = el.dataset.w + '%'; });
+  root.querySelectorAll('[data-l]').forEach((el) => { el.style.left = el.dataset.l + '%'; });
+  root.querySelectorAll('[data-c]').forEach((el) => { el.style.background = COLORS[el.dataset.c] || 'var(--muted)'; });
+}
+
+// ---------------------------------------------------------------- router
+function route(keep) {
+  if (!DATA) return;
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const [sec, arg] = h.split('/');
+  setTab(sec === 't' ? '' : sec || 'home');
+  if (sec === 't' && arg) renderInstrument(arg);
+  else if (sec === 'movimenti') renderMovimenti();
+  else if (sec === 'calendario') renderCalendario();
+  else if (sec === 'fisco') renderFisco();
+  else if (sec === 'simula') renderSimula(arg, h.split('/')[2]);
+  else renderHome();
+  if (keep !== true) window.scrollTo(0, 0);
+}
+function setTab(t) {
+  document.querySelectorAll('.tabs a').forEach((a) => {
+    if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+// ---------------------------------------------------------------- panoramica
+function renderHome() {
+  const d = DATA, k = d.kpi;
+  const [int, cent] = eur(k.patrimonio, 2).split(',');
+  const classi = Object.entries(d.classi).filter(([, c]) => c.valore > 0 || c.target > 0);
+  let acc = 0;
+  const ticks = classi.map(([, c]) => { acc += c.target; return acc; }).slice(0, -1);
+  const pos = d.posizioni;
+  const maxW = Math.max(...pos.map((p) => p.peso), 0.0001);
+  const fromExcel = pos.filter((p) => /Excel/.test(p.fonte)).length;
+  view(`${normBanner()}
+  <header class="hero">
+    <p class="label">Patrimonio totale</p>
+    <p class="total num">${int}<span class="cent">,${(cent || '00').replace(/\s*€/, '')} €</span></p>
+    ${k.varGiorno != null ? `<p class="today num ${cls(k.varGiorno)}">${sgn(k.varGiorno)}${eur(k.varGiorno)} oggi</p>` : ''}
+    <p class="meta">Prezzi delle ${tm(d.aggiornato)}, posizioni da ${esc(d.origine)}.${fromExcel ? ` <span class="warn">${fromExcel} ${fromExcel === 1 ? 'prezzo preso' : 'prezzi presi'} dall'Excel.</span>` : ''}</p>
+  </header>
+
+  <div class="alloc" aria-label="Allocazione rispetto ai target">
+    <div class="strip">${classi.map(([c, v]) => `<div class="seg" data-w="${(v.peso * 100).toFixed(2)}" data-c="${c}" title="${esc(v.nome)}"></div>`).join('')}</div>
+    <div class="ticks">${ticks.map((t) => `<span class="tick" data-l="${(t * 100).toFixed(2)}"></span>`).join('')}</div>
+    <div class="legend">${classi.map(([c, v]) => `
+      <span class="sw" data-c="${c}"></span><span>${esc(v.nome.replace(/^\w — /, ''))}</span>
+      <span class="num">${pct(v.peso)}</span><span class="t num">${v.target ? 'obiettivo ' + pct(v.target, Math.round(v.target * 1000) % 10 ? 1 : 0) : ''}</span>`).join('')}</div>
+    <p class="note">Le tacche segnano dove finirebbe ogni classe se fossi esattamente sui target.</p>
+  </div>
+
+  <section class="block">
+    <h2>Se vendessi tutto oggi</h2>
+    <dl class="kv">
+      <dt>Incasso netto</dt><dd class="big num">${eur(k.incassoNetto)}</dd>
+      <dt>Guadagno complessivo netto (posizioni aperte)</dt><dd class="num ${cls(k.guadagnoTot)}">${sgn(k.guadagnoTot)}${eur(k.guadagnoTot)}</dd>
+      <dt>Plus/minus latente</dt><dd class="num ${cls(k.pl)}">${sgn(k.pl)}${eur(k.pl)} (${pct(k.plp)})</dd>
+      <dt>Tasse da pagare</dt><dd class="num">${eur(k.tasseTot)}</dd>
+      <dt>Risparmiate con le minusvalenze</dt><dd class="num gold">${eur(k.tasseRisparmiate)}</dd>
+      ${k.premi > 0.5 ? `<dt>Premi fedeltà persi</dt><dd class="num gold">${eur(k.premi)}</dd>` : ''}
+    </dl>
+  </section>
+
+  <section class="block">
+    <h2>Posizioni</h2>
+    ${pos.map((p) => `
+    <a class="row" href="#/t/${encodeURIComponent(p.tk)}">
+      <span class="tk">${esc(p.tk)}</span><span class="val num">${eur(p.mkt)}</span>
+      <span class="nm">${esc(p.nome)}</span><span class="pl num ${cls(p.pl)}">${sgn(p.pl)}${eur(p.pl)} · ${pct(p.plp)}</span>
+      <span class="bar"><i data-w="${(p.peso / maxW * 100).toFixed(1)}" data-c="${p.cls}"></i></span>
+    </a>`).join('')}
+  </section>
+
+  ${d.incassi.length ? `<section class="block">
+    <h2>Prossimi incassi</h2>
+    ${eventList(d.incassi.slice(0, 5))}
+    <p class="more"><a href="#/calendario">Tutto il calendario</a></p>
+  </section>` : ''}
+
+  <section class="block" id="dev">
+    <h2>Dispositivi autorizzati</h2>
+    <div id="devlist" class="note">Carico…</div>
+    <div class="actions"><button class="btn" data-act="invite">Aggiungi un dispositivo</button></div>
+    <div id="invite" class="hidden"></div>
+  </section>
+
+  <div class="actions">
+    <button class="btn primary" data-act="reload">Aggiorna</button>
+    <button class="btn" data-act="upload">Carica il file Excel</button>
+    <form method="post" action="/logout"><button class="btn">Esci</button></form>
+  </div>
+  <footer><p>Prezzi da Yahoo Finance, Simple Tools for Investors e Borsa Italiana (in genere ritardati di 15 minuti o di fine giornata). Quantità, costi, proventi e minusvalenze arrivano dal file Excel. Stime informative: fanno fede le imposte applicate dal broker.</p></footer>`);
+  loadDevices();
+}
+
+function normBanner() {
+  const n = DATA.normativa;
+  if (!n || !n.daVerificare) return '';
+  return `<div class="banner" role="status">Verifica aliquote, Tobin tax e bollo nel foglio Parametri dell'Excel${n.al ? ` (ultima verifica: ${dt(n.al)})` : ''}: è iniziato un nuovo anno o sono passati più di 6 mesi. Poi aggiorna la data "Normativa verificata al".</div>`;
+}
+
+function eventList(list) {
+  return `<div class="inc">${list.map((c) => `<span class="d num">${dt(c.data)}</span><span>${esc(c.evento)} ${tkLink(c.tk)}${c.stima ? ' <em class="est">stima</em>' : ''}</span><span class="a num">${eur(c.netto)}</span>`).join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- scheda strumento
+function renderInstrument(tk) {
+  const p = DATA.posizioni.find((x) => x.tk === tk);
+  const mv = DATA.movimenti.filter((m) => m.tk === tk);
+  const ev = DATA.incassi.filter((e) => e.tk === tk);
+  const nome = p ? p.nome : DATA.nomi[tk] || tk;
+  if (!p && !mv.length) { view(`<p class="back"><a href="#/">Portafoglio</a></p><div class="err">Strumento ${esc(tk)} non trovato.</div>`); return; }
+  // proventi per anno
+  const perAnno = {};
+  for (const m of mv.filter((m) => INC.includes(m.op))) {
+    const y = new Date(m.data).getFullYear();
+    (perAnno[y] = perAnno[y] || { lordo: 0, netto: 0 });
+    perAnno[y].lordo += m.importo || 0; perAnno[y].netto += m.flussoNetto || 0;
+  }
+  const anni = Object.keys(perAnno).sort();
+  const maxP = Math.max(...anni.map((y) => perAnno[y].netto), 0.01);
+  const unit = p && p.quot === '% nominale';
+  view(`
+  <p class="back"><a href="#/">Portafoglio</a></p>
+  <header class="hero inst">
+    <p class="label">${esc(p ? p.tipo : '')}${p && p.isin ? ' · ' + esc(p.isin) : ''}</p>
+    <h1 class="inst-tk">${esc(tk)}</h1>
+    <p class="inst-name">${esc(nome)}</p>
+    ${p ? `<p class="total num small">${eur(p.mkt, 2)}</p>
+    <p class="today num ${cls(p.pl)}">${sgn(p.pl)}${eur(p.pl, 2)} (${pct(p.plp)})${p.varGiorno != null ? ` <span class="${cls(p.varGiorno)}">· oggi ${sgn(p.varGiorno)}${eur(p.varGiorno, 2)}</span>` : ''}</p>` : '<p class="meta">Posizione chiusa.</p>'}
+  </header>
+
+  ${p ? `<section class="block" id="chart-block">
+    <div class="chart-head"><h2>Prezzo</h2>
+      <div class="chips" role="group" aria-label="Periodo">${[[30, '1M'], [91, '3M'], [182, '6M'], [365, '1A']].map(([d, l]) => `<button class="chip" data-act="range" data-d="${d}" aria-pressed="${UI.range === d}">${l}</button>`).join('')}</div></div>
+    <div id="chart" class="chart"><p class="note">${unit ? 'Storico non disponibile per obbligazioni e certificati: prezzo attuale ' + num(p.prezzo) + '.' : 'Carico lo storico…'}</p></div>
+  </section>
+
+  <section class="block">
+    <h2>Posizione</h2>
+    <dl class="kv">
+      <dt>Quantità${unit ? ' (nominale)' : ''}</dt><dd class="num">${num(p.qty)}</dd>
+      <dt>Prezzo attuale</dt><dd class="num">${num(p.prezzo)}</dd>
+      <dt>Prezzo medio di carico</dt><dd class="num">${num(p.pmc)}</dd>
+      <dt>Controvalore</dt><dd class="num">${eur(p.ctv, 2)}</dd>
+      ${p.rateo > 0.005 ? `<dt>Rateo maturato</dt><dd class="num">${eur(p.rateo, 2)}</dd>` : ''}
+      <dt>Peso sul patrimonio</dt><dd class="num">${pct(p.peso)}</dd>
+      <dt>Capitale versato</dt><dd class="num">${eur(p.vers, 2)}</dd>
+      <dt>Proventi netti incassati</dt><dd class="num">${eur(p.prov, 2)}</dd>
+      <dt>Risultato totale netto</dt><dd class="num ${cls(p.totale)}">${sgn(p.totale)}${eur(p.totale, 2)}</dd>
+      ${p.tirn != null ? `<dt>Rendimento annuo (TIR) netto / lordo, dall'Excel</dt><dd class="num">${pct(p.tirn)} / ${pct(p.tirl)}</dd>` : ''}
+    </dl>
+    <p class="src">Prezzo da ${esc(p.fonte)}${p.ora ? ', ' + esc(dt(p.ora)) + (/Excel/.test(p.fonte) ? '' : ' ' + tm(p.ora)) : ''}.${p.errori && p.errori.length ? ` <span class="warn">${esc(p.errori.join('; '))}</span>` : ''}</p>
+  </section>
+
+  <section class="block">
+    <h2>Se lo vendessi oggi</h2>
+    <dl class="kv">
+      <dt>Plus/minus (dopo commissione ${eur(p.comm, 2)})</dt><dd class="num ${cls(p.ctv - p.comm - p.cost - (p.scarto || 0))}">${sgn(p.ctv - p.comm - p.cost - (p.scarto || 0))}${eur(p.ctv - p.comm - p.cost - (p.scarto || 0), 2)}</dd>
+      ${p.scarto > 0.005 ? `<dt>Scarto di emissione maturato (reddito di capitale)</dt><dd class="num">${eur(p.scarto, 2)}</dd>` : ''}
+      ${p.rateo > 0.005 ? `<dt>Rateo incassato${p.rateoNonRecuperato > 0.005 ? ` (di cui ${eur(p.rateoNonRecuperato, 2)} già pagato in acquisto, non tassato)` : ''}</dt><dd class="num">${eur(p.rateo, 2)}</dd>` : ''}
+      <dt>Tasse senza minusvalenze</dt><dd class="num">${eur(p.tasse, 2)}</dd>
+      <dt>Tasse usando lo zainetto</dt><dd class="num gold">${eur(p.tasseZ, 2)}</dd>
+      <dt>Incasso netto</dt><dd class="big num">${eur(p.nettoZ, 2)}</dd>
+      ${p.premio > 0.5 ? `<dt>Premio fedeltà perso</dt><dd class="num gold">${eur(p.premio, 2)}</dd>` : ''}
+      ${p.mng > 0.5 ? `<dt>Minusvalenza che si creerebbe (utilizzabile in futuro)</dt><dd class="num gold">${eur(p.mng, 2)}</dd>` : ''}
+    </dl>
+    <p class="note">${p.nat === 'Capitale' ? 'Guadagni da redditi di capitale: tassati al ' + pct(p.aliq) + ' e NON compensabili con le minusvalenze; un\'eventuale perdita invece genera minusvalenze.' : 'Redditi diversi: la plusvalenza si compensa con le minusvalenze' + (p.aliq < 0.2 ? ' (conta per il 48,08%, aliquota 12,5%).' : '.')}</p>
+  </section>
+
+  ${p.struttura ? strutturaSection(p) : ''}
+  ${p.ytm ? yieldSection(p) : ''}
+
+  <section class="block">
+    <h2>Caratteristiche</h2>
+    <dl class="kv">
+      <dt>Fisco</dt><dd>${p.nat === 'Capitale' ? 'Redditi di capitale' : 'Redditi diversi'}, ${pct(p.aliq)}</dd>
+      ${p.isinq && p.isinq !== p.isin ? `<dt>ISIN di quotazione</dt><dd class="num">${esc(p.isinq)}</dd>` : ''}
+      <dt>Quotazione</dt><dd>${esc(p.quot)}${p.val !== 'EUR' ? ', ' + esc(p.val) + ' (cambio ' + num(p.fx) + ')' : ''}</dd>
+      ${p.cpn && !p.struttura ? `<dt>Cedola corrente</dt><dd class="num">${pct(p.cpn, 2)} annua, ${p.frq} all'anno</dd>` : ''}
+      ${p.scad ? `<dt>Scadenza</dt><dd class="num">${dt(p.scad, { day: '2-digit', month: 'long', year: 'numeric' })}</dd>` : ''}
+      ${p.premPct ? `<dt>Premio fedeltà a scadenza</dt><dd class="num">${pct(p.premPct, 1)}</dd>` : ''}
+      ${p.ci && p.ci !== 1 && !p.struttura ? `<dt>Coefficiente di indicizzazione</dt><dd class="num">${num(p.ci, 5)}</dd>` : ''}
+      ${p.terPct ? `<dt>Costi correnti (TER), già nel prezzo</dt><dd class="num">${pct(p.terPct, 2)}, circa ${eur(p.ter)} l'anno</dd>` : ''}
+    </dl>
+    <div class="actions"><a class="btn" href="#/simula/acquisto/${encodeURIComponent(tk)}">Simula acquisto</a><a class="btn" href="#/simula/vendita/${encodeURIComponent(tk)}">Simula vendita</a></div>
+  </section>` : ''}
+
+  ${ev.length ? `<section class="block"><h2>Prossimi eventi</h2>${eventList(ev)}
+    <p class="note">Totale previsto: ${eur(ev.reduce((s, e) => s + e.netto, 0))} netti.</p></section>` : ''}
+
+  ${anni.length ? `<section class="block"><h2>Proventi per anno</h2>
+    <div class="years">${anni.map((y) => `<span class="num">${y}</span><span class="ybar"><i data-w="${(perAnno[y].netto / maxP * 100).toFixed(1)}" data-c="${p ? p.cls : 'A'}"></i></span><span class="num a">${eur(perAnno[y].netto)}</span>`).join('')}</div>
+    <p class="note">Importi netti (dopo ritenute). Totale lordo ${eur(anni.reduce((s, y) => s + perAnno[y].lordo, 0), 2)}.</p></section>` : ''}
+
+  <section class="block"><h2>Movimenti (${mv.length})</h2>${movList([...mv], false)}</section>`);
+  if (p && !unit) drawChart(tk, p);
+}
+
+async function drawChart(tk, p) {
+  const box = document.getElementById('chart');
+  try {
+    const h = histCache[tk] || (histCache[tk] = await (await fetch('/api/history?tk=' + encodeURIComponent(tk), { credentials: 'same-origin' })).json());
+    if (!h || !h.punti || h.punti.length < 2) { box.innerHTML = `<p class="note">Storico non disponibile: prezzo attuale ${num(p.prezzo)}.</p>`; return; }
+    const cut = Date.now() - UI.range * 86400000;
+    const pts = h.punti.filter((x) => x[0] >= cut);
+    if (pts.length < 2) { box.innerHTML = '<p class="note">Dati insufficienti per questo periodo.</p>'; return; }
+    const pmcLocal = p.pmc * (p.fx || 1) / (p.ci || 1); // PMC in valuta di quotazione
+    const ys = pts.map((x) => x[1]).concat([pmcLocal]);
+    const min = Math.min(...ys), max = Math.max(...ys), pad = (max - min) * 0.08 || 1;
+    const W = 340, H = 150, x0 = pts[0][0], x1 = pts[pts.length - 1][0];
+    const X = (t) => ((t - x0) / (x1 - x0)) * W, Y = (v) => H - ((v - min + pad) / (max - min + 2 * pad)) * H;
+    const path = pts.map((q, i) => `${i ? 'L' : 'M'}${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join('');
+    const first = pts[0][1], last = pts[pts.length - 1][1], ch = last / first - 1;
+    const color = ch >= 0 ? 'var(--gain)' : 'var(--loss)';
+    box.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H + 18}" role="img" aria-label="Andamento del prezzo, ${ch >= 0 ? 'in rialzo' : 'in calo'} del ${pct(Math.abs(ch))}">
+        <line x1="0" x2="${W}" y1="${Y(pmcLocal).toFixed(1)}" y2="${Y(pmcLocal).toFixed(1)}" stroke="var(--gold)" stroke-dasharray="4 4" stroke-width="1.2"/>
+        <path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+        <text x="0" y="${H + 14}" class="axis">${dt(x0, { month: 'short', year: '2-digit' })}</text>
+        <text x="${W}" y="${H + 14}" class="axis" text-anchor="end">${dt(x1, { day: '2-digit', month: 'short' })}</text>
+      </svg>
+      <p class="chart-legend"><span class="num ${cls(ch)}">${sgn(ch)}${pct(ch)} nel periodo</span> · min ${num(Math.min(...pts.map((q) => q[1])), 2)} · max ${num(Math.max(...pts.map((q) => q[1])), 2)} · <span class="gold">tratteggio = tuo prezzo medio ${num(pmcLocal, 2)}</span></p>
+      <p class="src">Chiusure giornaliere da Yahoo Finance (${esc(h.simbolo)}).</p>`;
+  } catch { box.innerHTML = '<p class="note">Storico non disponibile.</p>'; }
+}
+
+const STRUTT_INFO = {
+  'Fisso': 'Cedola fissa. Rateo ACT/ACT (giorni effettivi sul periodo cedolare).',
+  'Step-up': 'Cedola crescente secondo il piano di emissione. Rateo ACT/ACT con il tasso del periodo in corso.',
+  'Zero coupon': 'Nessuna cedola: il guadagno è la differenza tra 100 e il prezzo pagato. Nessun rateo.',
+  'BOT': 'Buono ordinario del Tesoro: nessuna cedola, rendimento da sconto. Convenzione MEF ACT/360.',
+  'BTP Italia': 'Indicizzato all\'inflazione italiana (FOI senza tabacchi). Ogni semestre: cedola reale × coefficiente e rivalutazione del capitale, entrambe con minimo 1. Prezzo quotato reale: controvalore = prezzo × coefficiente.',
+  'BTP€i': 'Indicizzato all\'inflazione europea (HICP ex tabacco). Cedole sul capitale rivalutato; capitale rivalutato pagato a scadenza con minimo 100.',
+  'CCTeu': 'Tasso variabile: Euribor 6 mesi + spread, rateo ACT/360. Le cedole future non sono note: stimate uguali a quella in corso.',
+  'Variabile': 'Tasso variabile: cedola in corso; le future sono stimate uguali.',
+};
+const mese = (k) => { const [y, m] = String(k).split('-').map(Number); return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('it-IT', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(k); };
+function strutturaSection(p) {
+  const s = p.struttura, c = s.ci;
+  return `<section class="block">
+    <h2>Struttura del titolo</h2>
+    <dl class="kv">
+      <dt>Struttura</dt><dd>${esc(s.struttura)}</dd>
+      ${s.periodo ? `<dt>Periodo cedolare</dt><dd class="num">${dt(s.periodo.da)} – ${dt(s.periodo.a)}</dd>` : ''}
+      ${s.tassoCorrente ? `<dt>Tasso${c ? ' reale' : ''}</dt><dd class="num">${pct(s.tassoCorrente, 2)} annuo, ${p.frq} cedole l'anno</dd>` : ''}
+      ${s.giorni ? `<dt>Rateo su 100 <small class="muted">${esc(s.convenzione)}, ${s.giorni}/${s.convenzione === 'ACT/360' ? 360 : s.giorniPeriodo} gg</small></dt><dd class="num">${num(s.rateoReale, 5)}${c ? ' reale → ' + num(s.rateo, 5) : ''}</dd>` : ''}
+      ${c ? `<dt>Coeff. indicizzazione <small class="muted">valuta ${dt(DATA.dataValuta)}</small></dt><dd class="num">${num(c.ci, 5)}${c.fonte !== 'calcolato' ? ' <em class="est">' + esc(c.fonte) + '</em>' : ''}</dd>
+        ${c.ni ? `<dt>Numero indice ${esc(s.indice)}</dt><dd class="num">${num(c.ni, 5)} / base ${num(c.niBase, 5)}</dd><dt>Mesi ${esc(s.indice)} usati</dt><dd class="num">${esc((c.mesi || []).map(mese).join(' e '))}</dd>` : ''}
+        ${c.avviso ? `<dt>Attenzione</dt><dd class="warn">${esc(c.avviso)}</dd>` : ''}` : ''}
+      ${s.piano && s.piano.length ? `<dt>Piano cedolare</dt><dd>${s.piano.map((x) => `${pct(x.tasso, 2)} ${x.dal ? 'dal ' + dt(x.dal) : ''}${x.al ? ' al ' + dt(x.al) : ' a scadenza'}`).join('<br>')}</dd>` : ''}
+      ${s.emis ? `<dt>Godimento</dt><dd class="num">${dt(s.emis)}${s.pEmis ? ', prezzo di emissione ' + num(s.pEmis, 3) : ''}</dd>` : ''}
+      ${s.put ? `<dt>Rimborso anticipato possibile</dt><dd class="num">${dt(s.put)}</dd>` : ''}
+    </dl>
+    <p class="note">${esc(STRUTT_INFO[s.struttura] || '')}${c ? ' Coefficiente = numero indice del giorno / numero indice di inizio ' + (s.struttura === 'BTP Italia' ? 'cedola' : 'godimento') + ', formula MEF (troncato alla 6ª e arrotondato alla 5ª cifra).' : ''}</p>
+  </section>`;
+}
+
+function yieldSection(p) {
+  const y = p.ytm;
+  const row = (lab, o, cls2 = '') => o && (o.lordo != null || o.netto != null) ? `<span class="${cls2}">${lab}${o.stima ? ' <em class="est">stima</em>' : ''}</span><span class="num">${o.lordo != null ? pct(o.lordo, 2) : '–'}</span><span class="num">${o.netto != null ? pct(o.netto, 2) : '–'}</span>` : '';
+  const ref = !y.reale && y.stfi ? ['Simple Tools for Investors', y.stfi] : !y.reale && y.borsaItaliana ? ['Borsa Italiana', y.borsaItaliana] : null;
+  const c = y.calcolato;
+  const dl = ref && ref[1].lordo != null ? Math.abs(ref[1].lordo - c.lordo) : null;
+  const dn = ref && ref[1].netto != null ? Math.min(Math.abs(ref[1].netto - c.netto), Math.abs(ref[1].netto - c.nettoMinusCompensata)) : null;
+  const cmp = ref ? ` Confronto con ${ref[0]}: lordo ${dl == null ? 'non pubblicato' : dl <= 0.0005 ? 'allineato' : 'differenza ' + pct(dl, 2)}, netto ${dn == null ? 'non pubblicato' : dn <= 0.0005 ? 'allineato' : 'differenza ' + pct(dn, 2)}. Piccole differenze dipendono da prezzo, ora e data valuta usati.` : '';
+  const compens = c.nettoMinusCompensata != null && Math.abs(c.nettoMinusCompensata - c.netto) > 0.00005;
+  return `<section class="block">
+    <h2>Rendimento a scadenza</h2>
+    <div class="ytm"><span></span><span class="h">Lordo</span><span class="h">Netto</span>
+      ${row(y.reale ? 'Calcolato qui, inflazione zero da oggi' : 'Calcolato qui, al prezzo di oggi', c, 'strong')}
+      ${compens ? row('Netto con la minus a scadenza compensata', { lordo: null, netto: c.nettoMinusCompensata }) : ''}
+      ${y.reale ? row(`Con inflazione al ${pct(y.inflazioneIpotesi, 1)} annuo (ipotesi Parametri)`, y.conInflazione) : ''}
+      ${y.conInflazioneUltima ? row(`Con inflazione pari all'ultimo dato annuo (${pct(y.inflazioneUltima.valore, 1)}, ${esc(y.inflazioneUltima.mese)})`, y.conInflazioneUltima) : ''}
+      ${y.conPremio ? row('Con premio fedeltà (sottoscritto in collocamento)', y.conPremio) : ''}
+      ${y.alRimborsoAnticipato ? row(`Al rimborso anticipato del ${dt(y.alRimborsoAnticipato.fino)}`, y.alRimborsoAnticipato) : ''}
+      ${y.bot ? row('BOT, rendimento semplice ACT/360 (convenzione MEF)', { lordo: y.bot.semplice, netto: y.bot.semplice * (1 - p.aliq) }) + row('BOT, rendimento composto ACT/365', { lordo: y.bot.composto, netto: null }) : ''}
+      ${row('Pubblicato da Borsa Italiana', y.borsaItaliana)}
+      ${row('Pubblicato da Simple Tools for Investors', y.stfi)}
+    </div>
+    <p class="note">Calcolo indipendente con il motore per struttura (${esc(y.struttura || '')}): prezzo di oggi${y.reale ? ' × coefficiente di indicizzazione' : ''} più rateo a data valuta, ${c.flussi} flussi fino a scadenza (${num(c.anni, 2)} anni) pagati nei giorni lavorativi TARGET, interesse composto annuo ACT/365. Netto: cedole, rivalutazioni, premi e scarto di emissione al ${pct(p.aliq, 1)}; il rateo pagato si recupera sulla prima cedola; plusvalenza a scadenza tassata, minusvalenza senza rimborso d'imposta (va nello zainetto)${compens ? ': la riga "minus compensata" la considera usata, come fanno alcuni siti' : ''}. Bollo escluso.
+    ${cmp}
+    ${y.reale ? ' Titolo indicizzato: i mesi di indice non ancora pubblicati sono stimati con l\'ipotesi indicata (riga "stima"). Borsa Italiana usa un proprio scenario di inflazione, quindi il suo valore è diverso.' : ''}</p>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- liste movimenti
+function movDesc(m) {
+  if (m.op === 'Acquisto' || m.op === 'Vendita' || m.op === 'Rimborso') return `${num(m.qty)} × ${num(m.prezzo)}`;
+  if (m.op === 'Frazionamento') return `${sgn(m.qty)}${num(m.qty)} pezzi`;
+  return m.importo != null ? `lordo ${eur(m.importo, 2)}` : '';
+}
+function movExtra(m) {
+  const x = [];
+  if (m.commissioni) x.push('commissioni ' + eur(m.commissioni, 2));
+  if (m.tobin) x.push('Tobin ' + eur(m.tobin, 2));
+  if (m.rateo) x.push('rateo ' + eur(m.rateo, 2));
+  if (m.imposte && Math.abs(m.imposte) > 0.004) x.push('imposte ' + eur(m.imposte, 2));
+  if (m.plRealizzato && Math.abs(m.plRealizzato) > 0.004) x.push('P/L realizzato ' + sgn(m.plRealizzato) + eur(m.plRealizzato, 2));
+  return x.join(' · ') + (m.note ? `<span class="mnote">${esc(m.note)}</span>` : '');
+}
+function movList(list, showTk, limit) {
+  if (!list.length) return '<p class="note">Nessun movimento.</p>';
+  const shown = limit ? list.slice(0, limit) : list;
+  let month = '';
+  const out = shown.map((m) => {
+    const mo = dt(m.data, { month: 'long', year: 'numeric' });
+    const head = mo !== month ? `<p class="month">${esc(mo)}</p>` : '';
+    month = mo;
+    const extra = movExtra(m);
+    return `${head}<div class="mv">
+      <span class="mv-d num">${dt(m.data, { day: '2-digit' })}</span>
+      <span class="mv-main"><span class="mv-op op-${esc((m.op || '').split(/[ /]/)[0].toLowerCase())}">${esc(m.op)}</span>${showTk ? ' ' + tkLink(m.tk) : ''}<span class="mv-desc num">${movDesc(m)}</span>${extra ? `<span class="mv-x">${extra}</span>` : ''}</span>
+      <span class="mv-a num ${cls(m.flussoNetto)}">${m.flussoNetto ? sgn(m.flussoNetto) + eur(m.flussoNetto, 2) : ''}</span></div>`;
+  }).join('');
+  return out + (limit && list.length > limit ? `<div class="actions"><button class="btn" data-act="more">Mostra altri ${Math.min(60, list.length - limit)}</button></div>` : '');
+}
+
+// ---------------------------------------------------------------- movimenti
+function renderMovimenti() {
+  const all = DATA.movimenti;
+  const tks = [...new Set(all.map((m) => m.tk).filter(Boolean))].sort();
+  const anni = [...new Set(all.map((m) => new Date(m.data).getFullYear()))].sort((a, b) => b - a);
+  const tipo = { tutti: () => true, acquisti: (m) => m.op === 'Acquisto', vendite: (m) => m.op === 'Vendita' || m.op === 'Rimborso', proventi: (m) => INC.includes(m.op), spese: (m) => COST.includes(m.op) };
+  const list = all.filter((m) => tipo[UI.mvTipo](m) && (!UI.mvTk || m.tk === UI.mvTk) && (!UI.mvAnno || new Date(m.data).getFullYear() === +UI.mvAnno));
+  const S = (f, k) => list.filter(f).reduce((s, m) => s + (m[k] || 0), 0);
+  view(`
+  <h1 class="page">Movimenti</h1>
+  <div class="filters">
+    <div class="chips" role="group" aria-label="Tipo">${[['tutti', 'Tutti'], ['acquisti', 'Acquisti'], ['vendite', 'Vendite'], ['proventi', 'Proventi'], ['spese', 'Spese']].map(([k, l]) => `<button class="chip" data-act="mvtipo" data-k="${k}" aria-pressed="${UI.mvTipo === k}">${l}</button>`).join('')}</div>
+    <div class="selects">
+      <label>Strumento <select data-act="mvtk"><option value="">Tutti</option>${tks.map((t) => `<option ${UI.mvTk === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label>Anno <select data-act="mvanno"><option value="">Tutti</option>${anni.map((y) => `<option ${+UI.mvAnno === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+    </div>
+  </div>
+  <section class="block">
+    <dl class="kv">
+      <dt>Operazioni</dt><dd class="num">${list.length}</dd>
+      <dt>Acquistato</dt><dd class="num">${eur(-S((m) => m.op === 'Acquisto', 'flussoLordo'), 2)}</dd>
+      <dt>Venduto e rimborsato</dt><dd class="num">${eur(S((m) => m.op === 'Vendita' || m.op === 'Rimborso', 'flussoLordo'), 2)}</dd>
+      <dt>Proventi netti</dt><dd class="num pos">${eur(S((m) => INC.includes(m.op), 'flussoNetto'), 2)}</dd>
+      <dt>Imposte pagate</dt><dd class="num">${eur(S(() => true, 'imposte'), 2)}</dd>
+      <dt>Commissioni e Tobin</dt><dd class="num">${eur(S(() => true, 'commissioni') + S(() => true, 'tobin'), 2)}</dd>
+    </dl>
+  </section>
+  <section class="block">${movList(list, true, UI.mvShow)}</section>`);
+}
+
+// ---------------------------------------------------------------- calendario
+function renderCalendario() {
+  const ev = DATA.incassi;
+  const byYear = {};
+  for (const e of ev) { const y = new Date(e.data).getFullYear(); (byYear[y] = byYear[y] || []).push(e); }
+  view(`
+  <h1 class="page">Calendario</h1>
+  <p class="intro">Cedole, rivalutazioni, premi e rimborsi previsti sulle quantità che possiedi oggi, alle date di pagamento (giorni lavorativi). "Stima" = importo che dipende da inflazione o tassi non ancora pubblicati. Dividendi delle azioni non inclusi.</p>
+  ${Object.keys(byYear).length ? Object.entries(byYear).map(([y, list]) => {
+    const lordo = list.reduce((s, e) => s + e.lordo, 0), netto = list.reduce((s, e) => s + e.netto, 0);
+    const cedole = list.filter((e) => e.evento !== 'Rimborso').reduce((s, e) => s + e.netto, 0);
+    const stime = list.filter((e) => e.stima).length;
+    return `<section class="block"><div class="yhead"><h2>${y}</h2><span class="num">${eur(netto)} netti</span></div>
+      <p class="note">Di cui cedole, rivalutazioni e premi ${eur(cedole)} netti; lordo totale ${eur(lordo)}.${stime ? ` ${stime} importi stimati.` : ''}</p>
+      <div class="inc cal">${list.map((c) => `<span class="d num">${dt(c.data, { day: '2-digit', month: 'short' })}</span><span>${esc(c.evento)} ${tkLink(c.tk)}${c.stima ? ' <em class="est">stima</em>' : ''}${c.ci ? `<small>coeff. ${num(c.ci, 5)}</small>` : ''}</span><span class="a num">${eur(c.netto, 2)}<small>${c.lordo !== c.netto ? 'lordo ' + eur(c.lordo, 2) : ''}</small></span>`).join('')}</div></section>`;
+  }).join('') : '<section class="block"><p class="note">Nessun evento futuro nel calendario dell\'Excel.</p></section>'}`);
+}
+
+// ---------------------------------------------------------------- fisco
+function renderFisco() {
+  const d = DATA, k = d.kpi;
+  const rep = d.report;
+  if (UI.fiscoAnno == null && rep.length) UI.fiscoAnno = rep[rep.length - 1].anno;
+  const r = rep.find((x) => x.anno === UI.fiscoAnno);
+  const totChiusi = d.chiusi.reduce((s, c) => s + c.risultato, 0);
+  view(`${normBanner()}
+  <h1 class="page">Fisco e costi</h1>
+  <section class="block">
+    <h2>Minusvalenze (zainetto)</h2>
+    <dl class="kv">
+      <dt>Utilizzabili oggi</dt><dd class="big num gold">${eur(k.zainetto)}</dd>
+      ${d.zainetto.map((z) => `<dt>Nate nel ${z.origine}, scadono il 31/12/${z.scadenza}</dt><dd class="num ${z.scadenza <= new Date().getFullYear() + 1 ? 'warn' : ''}">${eur(z.residuo, 2)}</dd>`).join('')}
+      <dt>Tasse risparmiabili</dt><dd class="num">${eur(k.zainetto * 0.26)}</dd>
+    </dl>
+    <p class="note">Si usano contro plusvalenze di azioni, ETC, obbligazioni, titoli di Stato (al 48,08%) e certificati. Non contro i guadagni di ETF e fondi.</p>
+  </section>
+
+  ${d.indici ? `<section class="block">
+    <h2>Indici di inflazione</h2>
+    <dl class="kv">
+      <dt>FOI senza tabacchi, ultimo mese</dt><dd class="num">${d.indici.FOI.ultimo ? esc(d.indici.FOI.ultimo) + ': ' + num(d.indici.FOI.valore, 1) + ' (base ' + d.indici.FOI.base + ')' : 'nessun dato'}</dd>
+      ${d.indici.FOI.variazioneAnnua ? `<dt>Inflazione FOI sull'anno</dt><dd class="num">${pct(d.indici.FOI.variazioneAnnua.valore, 1)}</dd>` : ''}
+      <dt>Fonte dell'ultimo dato</dt><dd>${esc(d.indici.FOI.fonteUltimo || '–')}</dd>
+      <dt>Verifica online ISTAT</dt><dd>${d.indici.istat ? esc(d.indici.istat.mese) + ': ' + num(d.indici.istat.valore, 1) : '<span class="muted">' + esc(d.indici.errore || 'non disponibile') + '</span>'}</dd>
+      ${d.indici.FOI.discordanze.length ? `<dt>Attenzione</dt><dd class="warn">Il foglio Indici differisce dall'ISTAT per ${d.indici.FOI.discordanze.map((x) => esc(x.key)).join(', ')}</dd>` : ''}
+      <dt>HICP ex tabacco (BTP€i)</dt><dd class="num">${d.indici.HICP.ultimo ? esc(d.indici.HICP.ultimo) + ': ' + num(d.indici.HICP.valore, 2) : '<span class="muted">non inserito</span>'}</dd>
+    </dl>
+    <p class="note">Servono per il coefficiente dei BTP Italia (FOI) e BTP€i (HICP). L'app scarica da sola l'ultimo FOI pubblicato dall'ISTAT se manca nel foglio Indici; gli altri mesi vengono dall'Excel.</p>
+  </section>` : ''}
+
+  <section class="block">
+    <h2>Costi che paghi</h2>
+    <dl class="kv">
+      <dt>Imposta di bollo, stima annua (0,20% + conti sopra 5.000 €)</dt><dd class="num">${eur(k.bollo)}</dd>
+      <dt>Commissioni e Tobin tax pagate quest'anno</dt><dd class="num">${eur(k.speseAnno, 2)}</dd>
+      <dt>Totale, in % sul patrimonio</dt><dd class="num">${eur(k.bollo + k.speseAnno)} (${pct((k.bollo + k.speseAnno) / k.patrimonio, 2)})</dd>
+    </dl>
+  </section>
+
+  <section class="block">
+    <h2>Già compreso nei prezzi</h2>
+    <dl class="kv">
+      <dt>Costi correnti di ETF ed ETC (TER), stima annua</dt><dd class="num">${eur(k.ter)}</dd>
+    </dl>
+    <p class="note">Il TER viene trattenuto ogni giorno dal valore del fondo: è già dentro il prezzo, il guadagno e il rendimento che vedi. È indicato solo come informazione e non va sommato ai costi che paghi.</p>
+  </section>
+
+  ${rep.length ? `<section class="block">
+    <h2>Report annuale</h2>
+    <div class="chips" role="group" aria-label="Anno">${rep.map((x) => `<button class="chip" data-act="fanno" data-y="${x.anno}" aria-pressed="${x.anno === UI.fiscoAnno}">${x.anno}</button>`).join('')}</div>
+    ${r ? `<dl class="kv spaced">
+      <dt>Acquisti</dt><dd class="num">${eur(r.acquisti, 2)}</dd>
+      <dt>Vendite e rimborsi</dt><dd class="num">${eur(r.vendite, 2)}</dd>
+      <dt>Dividendi lordi</dt><dd class="num">${eur(r.dividendi, 2)}</dd>
+      <dt>Cedole e premi lordi</dt><dd class="num">${eur(r.cedole, 2)}</dd>
+      <dt>Ritenute sui proventi</dt><dd class="num">${eur(r.ritenute, 2)}</dd>
+      <dt>Proventi netti</dt><dd class="num pos">${eur(r.proventiNetti, 2)}</dd>
+      <dt>Plusvalenze realizzate</dt><dd class="num">${eur(r.plus, 2)}</dd>
+      <dt>Minusvalenze realizzate</dt><dd class="num">${eur(r.minus, 2)}</dd>
+      <dt>Imposte sulle vendite</dt><dd class="num">${eur(r.impVendite, 2)}</dd>
+      <dt>Commissioni e spese</dt><dd class="num">${eur(r.spese, 2)}</dd>
+      <dt>Tobin tax</dt><dd class="num">${eur(r.tobin, 2)}</dd>
+      <dt>Imposta di bollo</dt><dd class="num">${eur(r.bollo, 2)}</dd>
+    </dl>` : ''}
+  </section>` : ''}
+
+  ${d.chiusi.length ? `<section class="block">
+    <h2>Posizioni chiuse</h2>
+    ${d.chiusi.map((c) => `<div class="closed"><span class="tk">${esc(c.nome)}</span><span class="num a ${cls(c.risultato)}">${sgn(c.risultato)}${eur(c.risultato)}</span>
+      <span class="nm">${dt(c.apertura, { month: 'short', year: 'numeric' })} – ${dt(c.chiusura, { month: 'short', year: 'numeric' })}${c.isin ? ' · ' + esc(c.isin) : ''}</span><span class="num a muted">${c.tir != null ? 'TIR ' + pct(c.tir) : ''}</span></div>`).join('')}
+    <p class="note">Risultato complessivo delle posizioni chiuse: <span class="${cls(totChiusi)}">${sgn(totChiusi)}${eur(totChiusi)}</span>.</p>
+  </section>` : ''}`);
+}
+
+
+// ---------------------------------------------------------------- simulatore (solo calcolo, nulla viene salvato)
+function renderSimula(op, tk) {
+  const S = UI.sim;
+  if (op === 'acquisto' || op === 'vendita') { if (S.op !== op || (tk && S.tk !== tk)) { S.res = null; S.err = ''; } S.op = op; }
+  if (tk) S.tk = decodeURIComponent(tk);
+  const held = DATA.strumenti.filter((x) => x.posseduto);
+  const list = S.op === 'vendita' ? held : DATA.strumenti;
+  if (S.op === 'vendita' && !held.some((x) => x.tk === S.tk)) S.tk = held.length ? held[0].tk : '';
+  if (S.op === 'acquisto' && S.tk !== '__isin' && !DATA.strumenti.some((x) => x.tk === S.tk)) S.tk = DATA.strumenti.length ? DATA.strumenti[0].tk : '__isin';
+  const isNew = S.op === 'acquisto' && S.tk === '__isin';
+  const q = S.quote;
+  view(`
+  <h1 class="page">Simula</h1>
+  <p class="intro">Calcolo con prezzi attuali e regole fiscali del foglio Parametri. Nessun ordine viene inviato e nulla viene salvato.</p>
+  <section class="block">
+    <div class="chips" role="group" aria-label="Operazione">
+      <a class="chip" href="#/simula/acquisto" aria-pressed="${S.op === 'acquisto'}">Acquisto</a>
+      <a class="chip" href="#/simula/vendita" aria-pressed="${S.op === 'vendita'}">Vendita</a>
+    </div>
+    <form id="simform" class="simform" novalidate>
+      <label>Strumento
+        <select name="tk" data-act="simtk">
+          ${list.map((x) => `<option value="${esc(x.tk)}" ${x.tk === S.tk ? 'selected' : ''}>${esc(x.tk)} — ${esc(x.nome)}</option>`).join('')}
+          ${S.op === 'acquisto' ? `<option value="__isin" ${isNew ? 'selected' : ''}>Nuovo strumento da ISIN…</option>` : ''}
+        </select></label>
+      ${isNew ? `
+        <div class="row2"><label>ISIN<input name="isin" value="${esc(S.isin)}" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="es. IE00BK5BQT80"></label>
+        <button type="button" class="btn" data-act="quote">Cerca</button></div>
+        ${q ? (q.errore || !q.prezzo ? `<p class="warn">${esc(q.errore || 'Nessun prezzo trovato: puoi inserirlo a mano qui sotto.')}</p>` :
+          `<p class="found"><strong>${esc(q.nome || q.isin)}</strong><br>${num(q.prezzo)} ${esc(q.valuta || '')} · ${esc(q.fonte)}${q.scadenza ? ' · scadenza ' + dt(q.scadenza) : ''}${q.cedola != null ? ' · cedola ' + pct(q.cedola, 2) : ''}</p>`) : ''}
+        <div class="row2">
+          <label>Tipo<select name="tipo">${DATA.tipi.map((t) => `<option ${((q && q.tipo) || 'Azione') === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+          <label>Classe<select name="cls">${[['A', 'Azionario'], ['O', 'Obbligazionario'], ['C', 'Materie prime'], ['M', 'Monetario']].map(([c, n]) => `<option value="${c}" ${(q && q.quot === '% nominale' ? 'O' : 'A') === c ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        </div>
+        <label>Quota in titoli di Stato (solo ETF/fondi obbligazionari, %)<input name="qwl" inputmode="decimal" placeholder="0"></label>` : ''}
+      ${S.op === 'acquisto' ? `<div class="row2"><label>Importo da investire €<input name="importo" inputmode="decimal" placeholder="es. 1500"></label>
+        <label>oppure Quantità<input name="quantita" inputmode="decimal" placeholder="pezzi o nominale"></label></div>`
+      : `<label>Quantità da vendere<input name="quantita" inputmode="decimal" placeholder="vuoto = tutta la posizione"></label>`}
+      <div class="row2"><label>Prezzo<input name="prezzo" inputmode="decimal" placeholder="vuoto = attuale"></label>
+        <label>Commissione €<input name="commissione" inputmode="decimal" placeholder="vuoto = standard" list="commlist"></label></div>
+      <datalist id="commlist"><option value="0"><option value="5"><option value="8"></datalist>
+      <button type="submit" class="btn primary">Calcola</button>
+    </form>
+    ${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}
+  </section>
+  <div id="simres">${S.res ? (S.res.tipo === 'vendita' ? sellResult(S.res) : buyResult(S.res)) : ''}</div>`);
+}
+const n2 = (v) => { const x = String(v || '').trim().replace(/\./g, '').replace(',', '.'); return x === '' ? null : Number(x); };
+function allocTable(a) {
+  return `<div class="ytm alloc4"><span></span><span class="h">Prima</span><span class="h">Dopo</span><span class="h">Target</span>
+    ${Object.values(a).map((c) => `<span>${esc(String(c.nome).replace(/^\w — /, ''))}</span><span class="num">${pct(c.prima)}</span><span class="num ${Math.abs(c.dopo - c.prima) > 0.0005 ? (Math.abs(c.dopo - c.target) < Math.abs(c.prima - c.target) ? 'pos' : 'neg') : ''}">${pct(c.dopo)}</span><span class="num muted">${c.target ? pct(c.target) : '–'}</span>`).join('')}</div>`;
+}
+const avvisiList = (a) => a && a.length ? `<ul class="avvisi">${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+function buyResult(r) {
+  const st = r.strumento;
+  const sc = r.scadenza;
+  return `<section class="block">
+    <h2>Acquisto di ${esc(st.tk)}</h2>
+    <p class="note">${esc(st.nome)} · ${esc(st.tipo)} · ${st.nat === 'Capitale' ? 'redditi di capitale' : 'redditi diversi'} ${pct(st.aliq, 1)}</p>
+    <dl class="kv">
+      <dt>Prezzo</dt><dd class="num">${num(r.prezzo)}${st.val && st.val !== 'EUR' ? ' ' + esc(st.val) : ''}</dd>
+      ${r.struttura ? `<dt>Struttura</dt><dd>${esc(r.struttura)}</dd>` : ''}
+      ${r.ci && r.ci !== 1 ? `<dt>Coefficiente di indicizzazione</dt><dd class="num">${num(r.ci, 5)}</dd>` : ''}
+      <dt>Quantità${st.quot === '% nominale' ? ' (nominale, lotti da ' + num(r.lotto) + ')' : ''}</dt><dd class="num">${num(r.quantita)}</dd>
+      <dt>Controvalore</dt><dd class="num">${eur(r.controvalore, 2)}</dd>
+      <dt>Commissione</dt><dd class="num">${eur(r.commissione, 2)}</dd>
+      ${r.tobin ? `<dt>Tobin tax (${pct(r.tobinAliq, 2)})</dt><dd class="num">${eur(r.tobin, 2)}</dd>` : ''}
+      ${r.rateo ? `<dt>Rateo da pagare al venditore</dt><dd class="num">${eur(r.rateo, 2)}</dd>` : ''}
+      <dt>Totale addebitato (valuta ${dt(r.dataValuta)})</dt><dd class="big num">${eur(r.totale, 2)}</dd>
+    </dl>
+    <p class="src">Prezzo da ${esc(r.fonte)}${r.cambio && r.cambio !== 1 ? ', cambio ' + num(r.cambio) : ''}.</p>
+  </section>
+  <section class="block"><h2>Dopo l'acquisto</h2>
+    <dl class="kv">
+      <dt>Quantità totale</dt><dd class="num">${num(r.quantitaDopo)}</dd>
+      <dt>Prezzo medio di carico</dt><dd class="num">${r.pmcPrima != null ? num(r.pmcPrima) + ' → ' : ''}${num(r.pmcDopo)}</dd>
+      <dt>Peso sul patrimonio</dt><dd class="num">${pct(r.pesoPrima)} → ${pct(r.pesoDopo)}${r.target ? ' (obiettivo ' + pct(r.target) + ')' : ''}</dd>
+      <dt>Liquidità registrata dopo</dt><dd class="num ${r.liquiditaDopo < 0 ? 'neg' : ''}">${eur(r.liquiditaDopo)}</dd>
+    </dl>
+    ${allocTable(r.allocazione)}
+  </section>
+  ${sc ? `<section class="block"><h2>Se lo tieni fino a scadenza</h2>
+    <dl class="kv">
+      <dt>Scadenza</dt><dd class="num">${dt(sc.data, { day: '2-digit', month: 'long', year: 'numeric' })}</dd>
+      <dt>Cedole lorde residue${sc.stima ? ' (in parte stimate)' : ' (piano cedolare)'}</dt><dd class="num">${eur(sc.cedoleLorde, 2)}</dd>
+      ${sc.rivalutazioni ? `<dt>Rivalutazioni del capitale (inflazione già nota)</dt><dd class="num">${eur(sc.rivalutazioni, 2)}</dd>` : ''}
+      <dt>Rimborso</dt><dd class="num">${eur(sc.rimborso, 2)}</dd>
+      ${sc.scarto ? `<dt>Di cui scarto di emissione (reddito di capitale)</dt><dd class="num">${eur(sc.scarto, 2)}</dd>` : ''}
+      <dt>Plus/minus a scadenza</dt><dd class="num ${cls(sc.plus)}">${sgn(sc.plus)}${eur(sc.plus, 2)}</dd>
+      <dt>Tasse stimate</dt><dd class="num">${eur(sc.tasse, 2)}</dd>
+      <dt>Guadagno netto complessivo</dt><dd class="big num ${cls(sc.nettoTotale)}">${sgn(sc.nettoTotale)}${eur(sc.nettoTotale, 2)}</dd>
+      ${r.rendimento ? `<dt>Rendimento a scadenza lordo / netto (con commissione${r.rendimento.stima ? ', in parte stimato' : ''})</dt><dd class="num">${pct(r.rendimento.lordo, 2)} / ${pct(r.rendimento.netto, 2)}</dd>` : ''}
+      ${r.rendimento && r.rendimento.conInflazione ? `<dt>Con inflazione ipotizzata (Parametri)</dt><dd class="num">${pct(r.rendimento.conInflazione.lordo, 2)} / ${pct(r.rendimento.conInflazione.netto, 2)}</dd>` : ''}
+      ${r.rendimento && r.rendimento.alRimborsoAnticipato ? `<dt>Al rimborso anticipato del ${dt(r.rendimento.alRimborsoAnticipato.fino)}</dt><dd class="num">${pct(r.rendimento.alRimborsoAnticipato.lordo, 2)} / ${pct(r.rendimento.alRimborsoAnticipato.netto, 2)}</dd>` : ''}
+      ${r.rendimento && r.rendimento.bot ? `<dt>BOT: semplice ACT/360 / composto</dt><dd class="num">${pct(r.rendimento.bot.semplice, 3)} / ${pct(r.rendimento.bot.composto, 3)}</dd>` : ''}
+      ${sc.ytm ? `<dt>Pubblicato da Simple Tools for Investors</dt><dd class="num">${sc.ytm.lordo != null ? pct(sc.ytm.lordo / 100, 2) : '–'} / ${sc.ytm.netto != null ? pct(sc.ytm.netto / 100, 2) : '–'}</dd>` : ''}
+    </dl></section>` : ''}
+  ${r.avvisi.length ? `<section class="block"><h2>Da sapere</h2>${avvisiList(r.avvisi)}</section>` : ''}`;
+}
+function sellResult(r) {
+  const st = r.strumento;
+  return `<section class="block">
+    <h2>Vendita di ${esc(st.tk)}</h2>
+    <p class="note">${esc(st.nome)} · ${st.nat === 'Capitale' ? 'redditi di capitale' : 'redditi diversi'} ${pct(st.aliq, 1)}</p>
+    <dl class="kv">
+      <dt>Prezzo</dt><dd class="num">${num(r.prezzo)}</dd>
+      <dt>Quantità venduta (resta ${num(r.quantitaRestante)})</dt><dd class="num">${num(r.quantita)}</dd>
+      <dt>Controvalore</dt><dd class="num">${eur(r.controvalore, 2)}</dd>
+      ${r.rateo ? `<dt>Rateo incassato</dt><dd class="num">${eur(r.rateo, 2)}</dd>` : ''}
+      ${r.scarto ? `<dt>Scarto di emissione maturato (reddito di capitale)</dt><dd class="num">${eur(r.scarto, 2)}</dd>` : ''}
+      <dt>Commissione</dt><dd class="num">${eur(r.commissione, 2)}</dd>
+      <dt>Costo fiscale della quantità venduta</dt><dd class="num">${eur(r.costoFiscale, 2)}</dd>
+      <dt>Plus/minusvalenza</dt><dd class="num ${cls(r.plus)}">${sgn(r.plus)}${eur(r.plus, 2)}</dd>
+      ${r.plusCompensabile ? `<dt>Compensabile con lo zainetto</dt><dd class="num">${eur(r.plusCompensabile, 2)}</dd><dt>Minusvalenze usate</dt><dd class="num gold">${eur(r.minusUsate, 2)}</dd>` : ''}
+      <dt>Imposte (plus ${eur(r.impostaPlus, 2)}${r.impostaRateo ? ', rateo e scarto ' + eur(r.impostaRateo, 2) : ''})</dt><dd class="num">${eur(r.imposte, 2)}</dd>
+      ${r.risparmio ? `<dt>Imposte risparmiate grazie alle minus</dt><dd class="num gold">${eur(r.risparmio, 2)}</dd>` : ''}
+      <dt>Incasso netto</dt><dd class="big num">${eur(r.incasso, 2)}</dd>
+      <dt>Guadagno netto sulla vendita</dt><dd class="num ${cls(r.guadagnoNetto)}">${sgn(r.guadagnoNetto)}${eur(r.guadagnoNetto, 2)}</dd>
+      ${r.premioPerso ? `<dt>Premio fedeltà perso</dt><dd class="num warn">${eur(r.premioPerso, 2)}</dd>` : ''}
+      ${r.nuovaMinus ? `<dt>Nuova minusvalenza</dt><dd class="num gold">${eur(r.nuovaMinus, 2)}</dd>` : ''}
+      <dt>Zainetto dopo la vendita</dt><dd class="num">${eur(r.zainettoDopo, 2)}</dd>
+      <dt>Prezzo di pareggio</dt><dd class="num">${num(r.pareggio)}</dd>
+    </dl>
+    <p class="src">Prezzo da ${esc(r.fonte)}.</p>
+  </section>
+  <section class="block"><h2>Allocazione dopo la vendita</h2><p class="note">L'incasso netto va in liquidità.</p>${allocTable(r.allocazione)}</section>
+  ${r.avvisi.length ? `<section class="block"><h2>Da sapere</h2>${avvisiList(r.avvisi)}</section>` : ''}`;
+}
+async function runSim(form) {
+  const S = UI.sim, f = new FormData(form);
+  const body = { tipo: S.op, prezzo: n2(f.get('prezzo')), commissione: n2(f.get('commissione')), quantita: n2(f.get('quantita')) };
+  if (S.op === 'acquisto') body.importo = n2(f.get('importo'));
+  if (S.tk === '__isin') { body.isin = String(f.get('isin') || '').trim().toUpperCase(); body.tipo2 = f.get('tipo'); body.cls = f.get('cls'); body.qwl = (n2(f.get('qwl')) || 0) / 100; S.isin = body.isin; }
+  else body.tk = S.tk;
+  if (body.tipo2) { body.tipoStrumento = body.tipo2; delete body.tipo2; }
+  if (S.op === 'acquisto' && !body.importo && !body.quantita) { S.err = 'Indica un importo o una quantità.'; renderSimula(); return; }
+  S.err = '';
+  const r = await postJ('/api/simula', body);
+  if (r.errore) { S.err = r.errore; S.res = null; } else S.res = r;
+  renderSimula();
+  const el = document.getElementById('simres'); if (el && S.res) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function lookupIsin() {
+  const S = UI.sim, inp = document.querySelector('input[name=isin]');
+  S.isin = (inp ? inp.value : '').trim().toUpperCase();
+  const r = await fetch('/api/quote?isin=' + encodeURIComponent(S.isin), { credentials: 'same-origin' });
+  S.quote = await r.json();
+  renderSimula();
+}
+
+// ---------------------------------------------------------------- dispositivi
+async function loadDevices() {
+  const box = document.getElementById('devlist');
+  if (!box) return;
+  try {
+    const j = await (await fetch('/api/devices', { credentials: 'same-origin' })).json();
+    box.innerHTML = `<div class="inc">${j.dispositivi.map((d, i) => `<span>${esc(d.name)}</span><span class="d">${d.salvato ? '' : '<span class="warn">non ancora salvato in PASSKEYS</span>'}</span><span class="a"><button class="link" data-act="rm" data-i="${i}">Rimuovi</button></span>`).join('')}</div>`;
+  } catch { box.textContent = 'Elenco non disponibile.'; }
+}
+async function postJ(url, body) {
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (r.status === 401) { clearAll(); location.href = '/'; throw new Error('sessione'); }
+  return r.json();
+}
+async function invite() {
+  const j = await postJ('/api/invite');
+  const box = document.getElementById('invite');
+  box.className = 'invite';
+  box.innerHTML = `<p>Sul nuovo dispositivo apri questa pagina, tocca <strong>Registra un nuovo dispositivo</strong> e inserisci il codice:</p>
+    <p class="code num">${esc(j.codice)}</p><p class="note">Vale una sola volta, per ${j.scade} minuti.</p>`;
+}
+async function removeDev(i) {
+  if (!confirm('Rimuovere questo dispositivo? Dovrai aggiornare PASSKEYS su Render.')) return;
+  const j = await postJ('/api/devices/remove', { index: i });
+  const box = document.getElementById('invite');
+  box.className = 'invite';
+  box.innerHTML = `<p>Su Render, in Environment, imposta <strong>PASSKEYS</strong> con questo valore e salva: il dispositivo sarà escluso dal prossimo riavvio.</p><textarea readonly rows="4">${esc(j.passkeys)}</textarea>`;
+}
+
+// ---------------------------------------------------------------- eventi
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.tagName === 'SELECT') return;
+  const a = b.dataset.act;
+  if (a === 'reload') load(true);
+  else if (a === 'upload') document.getElementById('file').click();
+  else if (a === 'invite') invite();
+  else if (a === 'rm') removeDev(+b.dataset.i);
+  else if (a === 'quote') lookupIsin();
+  else if (a === 'mvtipo') { UI.mvTipo = b.dataset.k; UI.mvShow = 60; renderMovimenti(); }
+  else if (a === 'more') { UI.mvShow += 60; const y = window.scrollY; renderMovimenti(); window.scrollTo(0, y); }
+  else if (a === 'fanno') { UI.fiscoAnno = +b.dataset.y; const y = window.scrollY; renderFisco(); window.scrollTo(0, y); }
+  else if (a === 'range') {
+    UI.range = +b.dataset.d;
+    document.querySelectorAll('[data-act=range]').forEach((c) => c.setAttribute('aria-pressed', String(+c.dataset.d === UI.range)));
+    const tk = decodeURIComponent(location.hash.split('/')[2] || '');
+    const p = DATA.posizioni.find((x) => x.tk === tk);
+    if (p) drawChart(tk, p);
+  }
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
+});
+document.addEventListener('change', (e) => {
+  const s = e.target.closest('select[data-act]');
+  if (!s) return;
+  if (s.dataset.act === 'simtk') { UI.sim.tk = s.value; UI.sim.res = null; UI.sim.quote = null; UI.sim.err = ''; renderSimula(); return; }
+  if (s.dataset.act === 'mvtk') UI.mvTk = s.value;
+  if (s.dataset.act === 'mvanno') UI.mvAnno = s.value;
+  UI.mvShow = 60;
+  renderMovimenti();
+});
+window.addEventListener('hashchange', () => route());
+document.getElementById('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = await fetch('/api/upload', { method: 'POST', body: f, credentials: 'same-origin' });
+  const j = await r.json();
+  if (j.errore) alert(j.errore); else load(true);
+  e.target.value = '';
+});
+// blocco automatico: dopo 5 minuti in background la pagina si svuota e ricarica
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
+});
+window.addEventListener('pagehide', clearAll);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+load();

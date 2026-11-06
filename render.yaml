@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: portafoglio
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: SETUP_CODE          # codice casuale generato da Render: serve SOLO per registrare il primo dispositivo
+        generateValue: true
+      - key: PASSKEYS            # lo compila la pagina dopo la registrazione (chiavi pubbliche dei dispositivi)
+        sync: false
+      - key: ONEDRIVE_URL        # link OneDrive "chiunque abbia il link, può visualizzare"
+        sync: false
+      - key: XLSX_PASSWORD       # password con cui hai cifrato il file Excel (consigliato)
+        sync: false
+      - key: SESSION_IDLE_MIN
+        value: "15"
+      - key: SESSION_MAX_HOURS
+        value: "12"
+      - key: NODE_VERSION
+        value: "22"
