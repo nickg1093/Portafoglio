@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const officeCrypto = require('officecrypto-tool');
 const { parseWorkbook } = require('./lib/excel');
+const { downloadOneDrive } = require('./lib/onedrive');
 const { compute, historyFor } = require('./lib/calc');
 const { simulateBuy, simulateSell, ISIN_RE } = require('./lib/simulate');
 const { quoteIsin } = require('./lib/prices');
@@ -150,23 +151,9 @@ app.get('/app.js', requireAuth, (req, res) => res.sendFile(path.join(PRIVATE, 'a
 app.get('/app.css', requireAuth, (req, res) => res.sendFile(path.join(PRIVATE, 'app.css')));
 
 // ---------- lettura del file Excel (link OneDrive solo lato server, file facoltativamente cifrato)
-function oneDriveCandidates(link) {
-  const b64 = Buffer.from(link).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
-  const sep = link.includes('?') ? '&' : '?';
-  return [`https://api.onedrive.com/v1.0/shares/u!${b64}/root/content`, link + sep + 'download=1', link];
-}
 async function downloadXlsx(link) {
-  for (const [i, url] of oneDriveCandidates(link).entries()) {
-    try {
-      const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const buf = Buffer.from(await r.arrayBuffer());
-      const head = buf.slice(0, 4).toString('hex');
-      if (head.startsWith('504b') || head === 'd0cf11e0') return buf; // xlsx normale o cifrato
-      throw new Error('risposta non riconosciuta');
-    } catch (e) { console.error(`[onedrive] metodo ${i + 1}: ${e.message}`); }
-  }
-  throw new Error('Impossibile scaricare il file da OneDrive (dettagli nei log del server).');
+  const { buf } = await downloadOneDrive(link, (m) => console.log('[onedrive] ' + m));
+  return buf;
 }
 async function decryptIfNeeded(buf) {
   if (!officeCrypto.isEncrypted(buf)) return buf;
@@ -176,15 +163,22 @@ async function decryptIfNeeded(buf) {
 
 let wbCache = { t: 0, model: null, origine: '' };
 let uploaded = null; // solo in memoria: niente file su disco
-async function loadModel(force) {
-  if (!force && wbCache.model && Date.now() - wbCache.t < XLSX_TTL) return wbCache;
+// Una sola lettura alla volta (la pagina fa più richieste insieme); dopo un errore OneDrive si riprova dopo 2 minuti
+let inCorso = null, erroreOneDrive = { t: 0, msg: '' };
+function loadModel(force) {
+  if (!force && wbCache.model && Date.now() - wbCache.t < XLSX_TTL) return Promise.resolve(wbCache);
+  if (!inCorso) inCorso = caricaModello(force).finally(() => { inCorso = null; });
+  return inCorso;
+}
+async function caricaModello(force) {
   let buf = null, origine = '';
-  if (process.env.ONEDRIVE_URL) {
-    try { buf = await downloadXlsx(process.env.ONEDRIVE_URL); origine = 'OneDrive'; } catch (e) { if (!uploaded && !process.env.LOCAL_XLSX) throw e; }
+  if (process.env.ONEDRIVE_URL && (force || Date.now() - erroreOneDrive.t > 120e3)) {
+    try { buf = await downloadXlsx(process.env.ONEDRIVE_URL); origine = 'OneDrive'; erroreOneDrive = { t: 0, msg: '' }; } catch (e) { erroreOneDrive = { t: Date.now(), msg: e.message }; }
   }
   if (!buf && uploaded) { buf = uploaded; origine = 'file caricato'; }
   if (!buf && process.env.LOCAL_XLSX && fs.existsSync(process.env.LOCAL_XLSX)) { buf = fs.readFileSync(process.env.LOCAL_XLSX); origine = 'file locale'; }
-  if (!buf) throw new Error('Nessun file: imposta ONEDRIVE_URL oppure carica il file dalla pagina.');
+  if (!buf && wbCache.model && wbCache.origine === 'OneDrive') { wbCache.t = Date.now(); wbCache.vecchio = true; return wbCache; } // ultima copia valida
+  if (!buf) throw new Error(erroreOneDrive.msg || 'Nessun file: imposta ONEDRIVE_URL oppure carica il file dalla pagina.');
   wbCache = { t: Date.now(), model: await parseWorkbook(await decryptIfNeeded(buf)), origine };
   return wbCache;
 }
