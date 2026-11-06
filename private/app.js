@@ -321,7 +321,7 @@ function yieldSection(p) {
       ${y.alRimborsoAnticipato ? row(`Al rimborso anticipato del ${dt(y.alRimborsoAnticipato.fino)}`, y.alRimborsoAnticipato) : ''}
       ${y.bot ? row('BOT, rendimento semplice ACT/360 (convenzione MEF)', { lordo: y.bot.semplice, netto: y.bot.semplice * (1 - p.aliq) }) + row('BOT, rendimento composto ACT/365', { lordo: y.bot.composto, netto: null }) : ''}
       ${row('Pubblicato da Borsa Italiana', y.borsaItaliana)}
-      ${row('Pubblicato da Simple Tools for Investors', y.stfi)}
+      ${row(y.reale ? 'Pubblicato da Simple Tools for Investors (reale, senza inflazione)' : 'Pubblicato da Simple Tools for Investors', y.stfi)}
     </div>
     <p class="note">Calcolo indipendente con il motore per struttura (${esc(y.struttura || '')}): prezzo di oggi${y.reale ? ' × coefficiente di indicizzazione' : ''} più rateo a data valuta, ${c.flussi} flussi fino a scadenza (${num(c.anni, 2)} anni) pagati nei giorni lavorativi TARGET, interesse composto annuo ACT/365. Netto: cedole, rivalutazioni, premi e scarto di emissione al ${pct(p.aliq, 1)}; il rateo pagato si recupera sulla prima cedola; plusvalenza a scadenza tassata, minusvalenza senza rimborso d'imposta (va nello zainetto)${compens ? ': la riga "minus compensata" la considera usata, come fanno alcuni siti' : ''}. Bollo escluso.
     ${cmp}
@@ -527,7 +527,7 @@ function renderSimula(op, tk) {
               ${q.dividendi ? `<dt>Dividendi</dt><dd>${esc(q.dividendi)}</dd>` : ''}
               ${q.sottostante ? `<dt>Sottostante</dt><dd>${esc(q.sottostante)}</dd>` : ''}
               ${q.rendLordoBI != null ? `<dt>Rendimento Borsa Italiana</dt><dd class="num">${num(q.rendLordoBI, 2)}% lordo / ${num(q.rendNettoBI, 2)}% netto</dd>` : ''}
-              ${q.stfi && q.stfi.ytmLordo != null ? `<dt>Rendimento STFI</dt><dd class="num">${num(q.stfi.ytmLordo, 2)}% lordo${q.stfi.ytmNetto != null ? ' / ' + num(q.stfi.ytmNetto, 2) + '% netto' : ''}</dd>` : ''}
+              ${q.stfi && q.stfi.ytmLordo != null ? `<dt>Rendimento STFI${q.stfi.reale ? ' (reale)' : ''}</dt><dd class="num">${num(q.stfi.ytmLordo, 2)}% lordo${q.stfi.ytmNetto != null ? ' / ' + num(q.stfi.ytmNetto, 2) + '% netto' : ''}</dd>` : ''}
               ${q.payout ? `<dt>Caratteristiche</dt><dd>${esc(q.payout)}</dd>` : ''}
             </dl>
             <p class="note">Fonti: ${esc((q.fonti || []).join(', ') || q.fonte)}.${q.struttura === 'Step-up' ? ' Titolo a cedola crescente: la simulazione usa la cedola attuale; se lo compri aggiungi il piano nel foglio Piani cedolari.' : ''}</p></div>`) : ''}

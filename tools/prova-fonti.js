@@ -16,10 +16,11 @@ const d = (x) => (x instanceof Date ? x.toISOString().slice(0, 10) : '-');
     const q = await P.infoIsin(isin);
     console.log(`\n${isin}  ${q.nome || '(nome non trovato)'}`);
     console.log(`  prezzo ${q.prezzo ?? '-'} · ${q.fonte || '-'}${q.etichettaPrezzo ? ' (' + q.etichettaPrezzo + ')' : ''} · prec. ${q.chiusuraPrec ? q.chiusuraPrec.toFixed(4) : '-'} · ${q.valuta || '-'}`);
+    if (q.tipo === 'Certificato') console.log(`  certificato: ${q.acepi || '-'} · sottostante ${q.sottostante || '-'} · strike ${q.strike ?? '-'} · scadenza ${d(q.scadenza)}`);
     console.log(`  tipo ${q.tipo || '-'}${q.struttura ? ' / ' + q.struttura : ''} · emittente ${q.emittente || '-'} · lotto ${q.lotto ?? '-'} · TER ${q.ter != null ? (q.ter * 100).toFixed(2) + '%' : '-'}`);
     if (q.quot === '% nominale') {
       console.log(`  cedola ${q.cedola != null ? (q.cedola * 100).toFixed(3) + '%' : '-'} × ${q.frequenza ?? '-'}/anno · godimento ${d(q.godimento)} · scadenza ${d(q.scadenza)}`);
-      console.log(`  rend. Borsa Italiana ${q.rendLordoBI ?? '-'} / ${q.rendNettoBI ?? '-'} · STFI ${q.stfi ? (q.stfi.ytmLordo ?? '-') + ' / ' + (q.stfi.ytmNetto ?? '-') : 'non presente'}`);
+      console.log(`  rend. Borsa Italiana ${q.rendLordoBI ?? '-'} / ${q.rendNettoBI ?? '-'} · STFI ${q.stfi ? (q.stfi.ytmLordo ?? '-') + ' / ' + (q.stfi.ytmNetto ?? '-') + (q.stfi.reale ? ' (reale)' : '') : 'non presente'}`);
     }
     console.log(`  fonti: ${(q.fonti || []).join(', ') || 'nessuna'}${q.erroreBI ? ' · Borsa Italiana: ' + q.erroreBI : ''}`);
     if (debug && q.url) {
