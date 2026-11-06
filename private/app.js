@@ -137,8 +137,11 @@ function renderHome() {
 
 function normBanner() {
   const n = DATA.normativa;
-  if (!n || !n.daVerificare) return '';
-  return `<div class="banner" role="status">Verifica aliquote, Tobin tax e bollo nel foglio Parametri dell'Excel${n.al ? ` (ultima verifica: ${dt(n.al)})` : ''}: è iniziato un nuovo anno o sono passati più di 6 mesi. Poi aggiorna la data "Normativa verificata al".</div>`;
+  const dev = DATA.dispositiviNonSalvati ? `<div class="banner danger" role="alert"><strong>Dispositivo non ancora salvato sul server.</strong> Al prossimo spegnimento del servizio dovresti registrarlo di nuovo.
+    Copia il valore qui sotto su Render → Environment → <strong>PASSKEYS</strong> → Save.
+    <button class="btn" data-act="pkshow">Mostra il valore PASSKEYS</button><div id="pkbox"></div></div>` : '';
+  if (!n || !n.daVerificare) return dev;
+  return dev + `<div class="banner" role="status">Verifica aliquote, Tobin tax e bollo nel foglio Parametri dell'Excel${n.al ? ` (ultima verifica: ${dt(n.al)})` : ''}: è iniziato un nuovo anno o sono passati più di 6 mesi. Poi aggiorna la data "Normativa verificata al".</div>`;
 }
 
 function eventList(list) {
@@ -642,6 +645,14 @@ async function loadDevices() {
     box.innerHTML = `<div class="inc">${j.dispositivi.map((d, i) => `<span>${esc(d.name)}</span><span class="d">${d.salvato ? '' : '<span class="warn">non ancora salvato in PASSKEYS</span>'}</span><span class="a"><button class="link" data-act="rm" data-i="${i}">Rimuovi</button></span>`).join('')}</div>`;
   } catch { box.textContent = 'Elenco non disponibile.'; }
 }
+async function showPasskeys() {
+  const box = document.getElementById('pkbox');
+  try {
+    const j = await (await fetch('/api/devices', { credentials: 'same-origin' })).json();
+    box.innerHTML = `<textarea readonly rows="4" id="pkval2">${esc(j.passkeys)}</textarea><button class="btn primary" data-act="pkcopy">Copia</button>
+      <p class="note">Incolla solo il valore (senza "PASSKEYS="). Su Render scegli "Save, rebuild, and deploy" e attendi che il servizio torni Live.</p>`;
+  } catch { box.textContent = 'Valore non disponibile.'; }
+}
 async function postJ(url, body) {
   const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   if (r.status === 401) { clearAll(); location.href = '/'; throw new Error('sessione'); }
@@ -668,6 +679,8 @@ document.addEventListener('click', (e) => {
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
   if (a === 'reload') load(true);
+  if (a === 'pkshow') showPasskeys();
+  if (a === 'pkcopy') { const t = document.getElementById('pkval2'); if (t) { t.select(); navigator.clipboard && navigator.clipboard.writeText(t.value).catch(() => {}); b.textContent = 'Copiato'; } }
   else if (a === 'upload') document.getElementById('file').click();
   else if (a === 'invite') invite();
   else if (a === 'rm') removeDev(+b.dataset.i);

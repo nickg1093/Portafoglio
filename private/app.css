@@ -170,3 +170,6 @@
   html, body { overflow-x: hidden; }
   .est { font-style: normal; font-size: 10.5px; letter-spacing: .02em; text-transform: uppercase; color: var(--gold); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; margin-left: 4px; vertical-align: 1px; }
   dl.kv dt small { display: block; font-size: 12px; font-weight: 400; }
+  .banner.danger { border-left-color: #c0392b; }
+  .banner .btn { margin-top: 10px; }
+  .banner textarea { width: 100%; margin-top: 10px; font: 12px/1.4 ui-monospace, monospace; box-sizing: border-box; }

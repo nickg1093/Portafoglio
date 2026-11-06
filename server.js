@@ -215,6 +215,7 @@ app.get('/api/data', requireAuth, async (req, res) => {
     const { model, origine } = await loadModel(req.query.ricarica === '1');
     const out = await compute(model);
     out.origine = origine;
+    out.dispositiviNonSalvati = pk.devices().filter((d) => !d.salvato).length;
     res.json(out);
   } catch (e) {
     console.error('[dati]', e.message);
