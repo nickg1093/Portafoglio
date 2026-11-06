@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const fs = require('fs');
@@ -8,7 +9,7 @@ const { parseWorkbook } = require('./lib/excel');
 const { downloadOneDrive } = require('./lib/onedrive');
 const { compute, historyFor } = require('./lib/calc');
 const { simulateBuy, simulateSell, ISIN_RE } = require('./lib/simulate');
-const { quoteIsin } = require('./lib/prices');
+const { quoteIsin, infoIsin } = require('./lib/prices');
 const auth = require('./lib/auth');
 const pk = require('./lib/passkeys');
 
@@ -195,6 +196,43 @@ app.get('/api/history', requireAuth, async (req, res) => {
 });
 
 // ---------- simulazioni (sola lettura: nulla viene salvato)
+// ---- Dati di mercato per la Power Query dell'Excel (Dati → Aggiorna tutto).
+// Solo dati PUBBLICI degli ISIN richiesti (prezzi, cedole, scadenze, rendimenti): nessuna quantità o dato personale.
+// Accesso con il token EXCEL_TOKEN (almeno 32 caratteri) nell'intestazione Authorization; senza token la rotta non esiste.
+const EXCEL_TOKEN = process.env.EXCEL_TOKEN || '';
+const excelHits = new Map();
+function tokenOk(req) {
+  if (EXCEL_TOKEN.length < 32) return false;
+  const h = String(req.get('authorization') || '');
+  const t = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  const a = crypto.createHash('sha256').update(t).digest(), b = crypto.createHash('sha256').update(EXCEL_TOKEN).digest();
+  return t.length > 0 && crypto.timingSafeEqual(a, b);
+}
+app.get('/api/excel/mercato', async (req, res) => {
+  if (EXCEL_TOKEN.length < 32) return res.status(404).end();
+  const ip = req.ip, now = Date.now();
+  const h = (excelHits.get(ip) || []).filter((t) => now - t < 60e3);
+  if (h.length >= 20) return res.status(429).type('text/plain').send('Troppe richieste: riprova tra un minuto.');
+  h.push(now); excelHits.set(ip, h);
+  if (!tokenOk(req)) { console.warn('[excel] token non valido da', ip); return res.status(401).type('text/plain').send('Token non valido.'); }
+  const isins = [...new Set(String(req.query.isin || '').toUpperCase().split(/[,;\s]+/).filter((x) => ISIN_RE.test(x)))].slice(0, 80);
+  const righe = await Promise.all(isins.map((i) => infoIsin(i).catch(() => ({ isin: i, errore: 'non disponibile' }))));
+  const d = (x) => (x instanceof Date && !isNaN(x) ? x.toISOString().slice(0, 10) : '');
+  const n = (x, k = 1) => (typeof x === 'number' && isFinite(x) ? String(+(x * k).toFixed(8)) : '');
+  const t = (x) => (x == null ? '' : '"' + String(x).replace(/"/g, '""').replace(/[\r\n;]+/g, ' ') + '"');
+  const cols = ['isin', 'prezzo', 'fonte', 'aggiornato', 'cedola_pct', 'cedole_anno', 'scadenza', 'rend_lordo_pct', 'rend_netto_pct', 'nome', 'tipo', 'struttura',
+    'godimento', 'lotto', 'ter_pct', 'emittente', 'valuta', 'chiusura_prec', 'quotazione', 'rend_lordo_stfi_pct', 'rend_netto_stfi_pct', 'url'];
+  const out = [cols.join(';')];
+  for (const q of righe) {
+    const st = q.stfi || {};
+    out.push([q.isin, n(q.prezzo), t(q.fonte ? q.fonte + (q.etichettaPrezzo ? ' (' + q.etichettaPrezzo + ')' : '') : q.errore || 'non trovato'), new Date().toISOString().slice(0, 19),
+      n(q.cedola, 100), n(q.frequenza), d(q.scadenza), n(q.rendLordoBI ?? st.ytmLordo), n(q.rendNettoBI ?? st.ytmNetto), t(q.nome), t(q.tipo), t(q.struttura),
+      d(q.godimento), n(q.lotto), n(q.ter, 100), t(q.emittente), t(q.valuta), n(q.chiusuraPrec), t(q.quot), n(st.ytmLordo), n(st.ytmNetto), t(q.url)].join(';'));
+  }
+  console.log(`[excel] dati di mercato per ${isins.length} ISIN`);
+  res.set('Cache-Control', 'no-store').type('text/csv; charset=utf-8').send(out.join('\r\n'));
+});
+
 app.get('/api/quote', requireAuth, async (req, res) => {
   const isin = String(req.query.isin || '').trim().toUpperCase();
   if (!ISIN_RE.test(isin)) return res.status(400).json({ errore: 'ISIN non valido.' });

@@ -515,7 +515,22 @@ function renderSimula(op, tk) {
         <div class="row2"><label>ISIN<input name="isin" value="${esc(S.isin)}" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="es. IE00BK5BQT80"></label>
         <button type="button" class="btn" data-act="quote">Cerca</button></div>
         ${q ? (q.errore || !q.prezzo ? `<p class="warn">${esc(q.errore || 'Nessun prezzo trovato: puoi inserirlo a mano qui sotto.')}</p>` :
-          `<p class="found"><strong>${esc(q.nome || q.isin)}</strong><br>${num(q.prezzo)} ${esc(q.valuta || '')} · ${esc(q.fonte)}${q.scadenza ? ' · scadenza ' + dt(q.scadenza) : ''}${q.cedola != null ? ' · cedola ' + pct(q.cedola, 2) : ''}</p>`) : ''}
+          `<div class="found"><p><strong>${esc(q.nome || q.isin)}</strong><br>${num(q.prezzo)} ${esc(q.valuta || '')} · ${esc(q.fonte)}${q.etichettaPrezzo ? ' (' + esc(q.etichettaPrezzo) + ')' : ''}</p>
+            <dl class="kv">
+              ${q.tipo ? `<dt>Tipo</dt><dd>${esc(q.tipo)}${q.struttura ? ' · ' + esc(q.struttura) : ''}</dd>` : ''}
+              ${q.emittente ? `<dt>Emittente</dt><dd>${esc(q.emittente)}</dd>` : ''}
+              ${q.scadenza ? `<dt>Scadenza</dt><dd class="num">${dt(q.scadenza)}</dd>` : ''}
+              ${q.godimento ? `<dt>Godimento</dt><dd class="num">${dt(q.godimento)}</dd>` : ''}
+              ${q.cedola != null ? `<dt>Cedola annua</dt><dd class="num">${pct(q.cedola, 3)}${q.frequenza ? ', ' + q.frequenza + ' l\'anno' : ''}</dd>` : ''}
+              ${q.lotto ? `<dt>Lotto minimo</dt><dd class="num">${num(q.lotto, 0)}</dd>` : ''}
+              ${q.ter != null ? `<dt>Costi correnti (TER)</dt><dd class="num">${pct(q.ter, 2)}</dd>` : ''}
+              ${q.dividendi ? `<dt>Dividendi</dt><dd>${esc(q.dividendi)}</dd>` : ''}
+              ${q.sottostante ? `<dt>Sottostante</dt><dd>${esc(q.sottostante)}</dd>` : ''}
+              ${q.rendLordoBI != null ? `<dt>Rendimento Borsa Italiana</dt><dd class="num">${num(q.rendLordoBI, 2)}% lordo / ${num(q.rendNettoBI, 2)}% netto</dd>` : ''}
+              ${q.stfi && q.stfi.ytmLordo != null ? `<dt>Rendimento STFI</dt><dd class="num">${num(q.stfi.ytmLordo, 2)}% lordo${q.stfi.ytmNetto != null ? ' / ' + num(q.stfi.ytmNetto, 2) + '% netto' : ''}</dd>` : ''}
+              ${q.payout ? `<dt>Caratteristiche</dt><dd>${esc(q.payout)}</dd>` : ''}
+            </dl>
+            <p class="note">Fonti: ${esc((q.fonti || []).join(', ') || q.fonte)}.${q.struttura === 'Step-up' ? ' Titolo a cedola crescente: la simulazione usa la cedola attuale; se lo compri aggiungi il piano nel foglio Piani cedolari.' : ''}</p></div>`) : ''}
         <div class="row2">
           <label>Tipo<select name="tipo">${DATA.tipi.map((t) => `<option ${((q && q.tipo) || 'Azione') === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
           <label>Classe<select name="cls">${[['A', 'Azionario'], ['O', 'Obbligazionario'], ['C', 'Materie prime'], ['M', 'Monetario']].map(([c, n]) => `<option value="${c}" ${(q && q.quot === '% nominale' ? 'O' : 'A') === c ? 'selected' : ''}>${n}</option>`).join('')}</select></label>

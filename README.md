@@ -45,6 +45,16 @@ Italiana 0,30939. Indici FOI: foglio **Indici** dell'Excel + ultimo mese scarica
 Date di regolamento e pagamento sul calendario TARGET2 (festività incluse). `npm run test:excel` confronta le formule
 dell'Excel con il motore JavaScript.
 
+### Dati di mercato (web app ed Excel)
+Prezzi e anagrafica di qualsiasi ISIN da **Borsa Italiana** (scheda dello strumento, trovata dall'ISIN: prezzo, nome,
+tipologia, struttura, godimento, scadenza, cedola, periodicità, lotto, TER, rendimenti a scadenza) e da **Simple Tools
+for Investors** (tabella rendimenti completa e CSV di fine giornata); Yahoo Finance solo di riserva e per i cambi.
+`node tools/prova-fonti.js IT0005532723 IE00B4L5Y983` mostra cosa arriva da ogni fonte.
+
+L'Excel riceve gli stessi dati dalla web app con la query **DatiMercato** (`PowerQuery_DatiMercato.txt`): imposta su
+Render `EXCEL_TOKEN` (almeno 32 caratteri) e lo stesso valore nel foglio Parametri. Senza `EXCEL_TOKEN` la rotta
+`/api/excel/mercato` non esiste; con il token restituisce solo dati di mercato pubblici (nessun dato del portafoglio).
+
 ### Leggi e parametri: un solo punto da aggiornare
 Aliquote per tipo di strumento, Tobin tax per anno, bollo, commissione standard e ipotesi d'inflazione sono nel foglio
 **Parametri** dell'Excel: la web app li legge da lì. Dal 1° gennaio (nuova Legge di Bilancio) o dopo 6 mesi dall'ultima

@@ -16,6 +16,8 @@ services:
         sync: false
       - key: XLSX_PASSWORD       # password con cui hai cifrato il file Excel (consigliato)
         sync: false
+      - key: EXCEL_TOKEN         # facoltativo: token (≥32 caratteri) per la query DatiMercato dell'Excel; lo stesso valore va in Parametri
+        sync: false
       - key: SESSION_IDLE_MIN
         value: "15"
       - key: SESSION_MAX_HOURS
