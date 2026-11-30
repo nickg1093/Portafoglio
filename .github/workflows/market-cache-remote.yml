@@ -1,6 +1,10 @@
 name: Market cache remote test
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/market-cache-remote.yml'
 permissions:
   contents: read
 concurrency:
