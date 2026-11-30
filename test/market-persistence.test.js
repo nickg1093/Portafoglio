@@ -15,8 +15,8 @@ const remote=new Map();let writes=0,fail=true;
 const transport={read:async p=>remote.get(p)||null,write:async(p,b,sha)=>{if(fail)throw Error('mock conflict');assert.equal(sha,remote.get(p)?.sha);remote.set(p,{bytes:b,sha:'sha'+(++writes)});return remote.get(p).sha;}};
 async function run(){
  const key='11'.repeat(32),id=shardFor(rows[0]);const a=createPersistence(store,transport,key);
- a.store.write(rows);assert.equal((await a.persist()).pending,1);fail=false;assert.equal((await a.persist()).pending,0);assert.equal(writes,1);
- db.exec('DELETE FROM market_observations');const b=createPersistence(store,transport,key,{restoreIds:[id]});await b.restore();assert.equal(store.exact('price',rows[0].series_key,rows[0].period)[0].value,'101.26');assert.equal(b.pendingCount(),0);
+ a.store.write(rows);assert.equal((await a.persist()).pending,1);fail=false;assert.equal((await a.persist()).pending,0);assert.equal(writes,2);
+ db.exec('DELETE FROM market_observations');const b=createPersistence(store,transport,key);assert.equal((await b.restore()).restored,1);assert.equal(store.exact('price',rows[0].series_key,rows[0].period)[0].value,'101.26');assert.equal(b.pendingCount(),0);
  console.log('PASS: authorized history validation, retry and restore with encrypted mock transport');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
