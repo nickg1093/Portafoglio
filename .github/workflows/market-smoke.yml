@@ -18,6 +18,7 @@ on:
       - 'test/market-backfill.test.js'
       - 'test/market-official-pdf.test.js'
       - 'tools/market-official-pdf.js'
+      - 'tools/market-zip-probe.py'
 concurrency:
   group: market-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -73,3 +74,11 @@ jobs:
       - run: command -v pdftotext
       - run: node tools/market-official-pdf.js mef 'https://www.dt.mef.gov.it/export/sites/sitodt/modules/documenti_it/debito_pubblico/coefficienti_indicizzazione/btp_italia_20300628/Coefficienti-di-indicizzazione-BTP-Italia-dicembre-2023-28.06.2030.pdf' IT0005496994 2023-12 2015
       - run: node tools/market-official-pdf.js bdi 'https://www.bancaditalia.it/compiti/operazioni-mef/btp-indicizzati/documenti/BTP-Italia-2026.pdf' 2026
+  coefficient-archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/market-zip-probe.py
