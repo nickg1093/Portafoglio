@@ -1,11 +1,12 @@
 'use strict';
 // Manual CI round trip on a private cache repo using isolated synthetic data.
 // Derive a separate test key, never write to the real portfolio namespace.
-const {createHmac}=require('node:crypto'),assert=require('node:assert/strict');
+const {createHmac,createHash}=require('node:crypto'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {createStore}=require('../lib/market-store');
-const {githubTransport}=require('../lib/market-snapshot');
+const {githubTransport,openShard,pathFor}=require('../lib/market-snapshot');
+const {readManifest}=require('../lib/market-manifest');
 const {createPersistence}=require('../lib/market-persistence');
 const {MARKET_CACHE_REPO:repo,MARKET_CACHE_TOKEN:token,MARKET_CACHE_KEY:master}=process.env;
 if(!repo||!token||!master||!/^[a-f0-9]{64}$/i.test(master))throw Error('CACHE_SECRETS_REQUIRED');
@@ -14,6 +15,8 @@ function db(){const d=new DatabaseSync(':memory:');for(const f of ['001_initial.
 let phase='setup';
 async function run(){
  const transport=githubTransport({repo,token,fetchImpl:async(url,options)=>{const response=await fetch(url,options);console.log('CACHE HTTP',options?.method??'GET',response.status);return response;}});phase='repository';await transport.verifyPrivate();console.log('PASS: repository privacy and access');
+ phase='manifest_read';const manifest=await readManifest(transport,key);console.log('PASS: authenticated manifest, shards',manifest.ids.length);
+ for(const id of manifest.ids){phase='shard_read';const remote=await transport.read(pathFor(id,key));if(!remote)throw Error('SHARD_MISSING');const hash=createHash('sha1').update('blob '+remote.bytes.length+'\0').update(remote.bytes).digest('hex');if(hash!==remote.sha)throw Error('SHARD_GIT_HASH_MISMATCH');console.log('PASS: shard bytes match Git blob');phase='shard_decrypt';const rows=openShard(id,remote.bytes,key);console.log('PASS: authenticated shard, rows',rows.length);}
  const a=db(),b=db();
  try{
   phase='initial_restore';const x=createPersistence(createStore(a),transport,key);await x.restore();
@@ -24,4 +27,4 @@ async function run(){
   console.log('PASS: encrypted GitHub remote round trip, fresh SQLite, isolated synthetic namespace');
  }finally{a.close();b.close();}
 }
-run().catch(e=>{const code=/^[A-Z_0-9]+$/.test(e?.message??'')?e.message:e?.code==='ERR_ASSERTION'?'ASSERTION_FAILED':'UNEXPECTED_ERROR';console.error('Remote cache check failed:',phase,code);process.exitCode=1;});
+run().catch(e=>{const code=/^[A-Z_0-9]+$/.test(e?.message??'')?e.message:e?.code==='ERR_ASSERTION'?'ASSERTION_FAILED':e?.message?.includes('unable to authenticate data')?'GCM_AUTH_FAILED':e instanceof SyntaxError?'JSON_SYNTAX':e instanceof TypeError?'TYPE_ERROR':'UNEXPECTED_ERROR';console.error('Remote cache check failed:',phase,code);const frame=String(e?.stack??'').match(/(?:market-[a-z-]+\.js|market-store\.js):\d+:\d+/);if(frame)console.error('Location:',frame[0]);process.exitCode=1;});
