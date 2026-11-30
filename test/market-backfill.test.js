@@ -30,3 +30,9 @@ const result=parseHicp(JSON.stringify(cube),{geo:'EA',base:2025,start:'2026-09',
 assert.deepEqual(result.map(r=>[r.period,r.value,r.quality,r.series_key]),[['2026-09','104.3','provisional','HICP_FIRST:EA:2025'],['2026-10','104.78','verified','HICP_FIRST:EA:2025']]);
 assert.throws(()=>parseHicp(JSON.stringify(cube),{geo:'EA20',base:2025,start:'2026-09',end:'2026-10',now:range.now}),/WRONG_SERIES/);
 console.log('PASS: multidimensional Eurostat exact coordinate and distinct first release');
+
+const {checkFoiCoverage}=require('../lib/market/coverage');
+assert.equal(checkFoiCoverage(rows,{end:'2026-10'}).ok,true);
+assert.deepEqual(checkFoiCoverage(rows.filter(r=>r.period!=='2026-08'),{end:'2026-10'}).missing,['2026-08']);
+assert.deepEqual(checkFoiCoverage([...rows,{...rows.at(-1),value:'999'}],{end:'2026-10'}).conflicts,['2026-10']);
+console.log('PASS: FOI fallback acceptance rejects gaps and conflicting values');
