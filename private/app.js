@@ -830,6 +830,7 @@ async function saveCatalogue(form){
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
 }
+document.addEventListener('invalid',e=>{const panel=e.target.closest?.('details');if(panel)panel.open=true;},true);
 document.addEventListener('input',e=>{if(e.target.id==='catalogue-search'){catalogueQuery=e.target.value;listCatalogue();}});
 
 // ---------------------------------------------------------------- eventi

@@ -10,7 +10,8 @@ window.PortfolioControls=(()=>{
  function button(label,fn,cls=''){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',fn);return b;}
  function ic(n){return PortfolioUI.icon(n);}
  let dialog,owner,body;
- function close(){if(dialog?.open)dialog.close();}
+ function reset(){const t=owner;owner=null;body?.replaceChildren();if(t?.isConnected){t.setAttribute('aria-expanded','false');t.focus();}}
+ function close(){if(dialog?.open){dialog.close();reset();}}
  function init(){
   if(dialog)return;
   dialog=document.createElement('dialog');dialog.className='control-popup';dialog.setAttribute('aria-labelledby','control-title');
@@ -18,12 +19,12 @@ window.PortfolioControls=(()=>{
   const title=document.createElement('strong');title.id='control-title';
   const x=button('',close,'control-icon');x.append(ic('close'));x.setAttribute('aria-label','Chiudi selettore');head.append(title,x);
   body=document.createElement('div');body.className='control-body';dialog.append(head,body);document.body.append(dialog);
-  dialog.addEventListener('close',()=>{const t=owner;owner=null;body.replaceChildren();if(t?.isConnected){t.setAttribute('aria-expanded','false');t.focus();}});
+  dialog.addEventListener('close',()=>{if(!dialog.open&&owner)reset();});
   dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
   window.addEventListener('hashchange',close);
  }
  function open(trigger,title,render){init();if(dialog.open)return;owner=trigger;trigger.setAttribute('aria-expanded','true');dialog.querySelector('#control-title').textContent=title;body.replaceChildren();render(body);dialog.showModal();(body.querySelector('[aria-selected=true],[aria-current=date],[aria-pressed=true],button:not(:disabled),input')||dialog.querySelector('button')).focus();}
- function labelFor(el,fallback){return el.getAttribute('aria-label')||el.labels?.[0]?.textContent.trim().split('\n')[0].trim()||fallback;}
+ function labelFor(el,fallback){const l=el.labels?.[0];return el.getAttribute('aria-label')||(l?[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').trim():'')||fallback;}
  function mountSelect(s){
   if(s.dataset.customControl||s.multiple||s.size>1)return;
   const title=labelFor(s,'Seleziona');s.dataset.customControl='select';
@@ -39,7 +40,8 @@ window.PortfolioControls=(()=>{
   }),'control-select');
   trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-label',title);
   function sync(){const span=document.createElement('span');span.textContent=s.selectedOptions[0]?.textContent||'Seleziona';trigger.replaceChildren(span,ic('chevron-down'));trigger.disabled=s.disabled;trigger.setAttribute('aria-label',title+': '+span.textContent);}
-  s.after(trigger);s.classList.add('control-original');s.tabIndex=-1;s.setAttribute('aria-hidden','true');
+  s.after(trigger);s.classList.add('control-original');
+  for(const label of s.labels??[])label.addEventListener('click',e=>{if(e.target===label){e.preventDefault();if(!trigger.disabled)trigger.click();}});s.tabIndex=-1;s.setAttribute('aria-hidden','true');
   s.addEventListener('change',sync);s.addEventListener('invalid',()=>trigger.focus());
   new MutationObserver(sync).observe(s,{attributes:true,childList:true,subtree:true,attributeFilter:['disabled','selected','label']});sync();
  }
