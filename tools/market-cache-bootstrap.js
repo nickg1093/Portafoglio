@@ -1,0 +1,79 @@
+'use strict';
+// Initial acquisition of public observations only. No user database or Excel.
+// This uses the operational market-cache namespace, NOT the synthetic test key.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {DatabaseSync}=require('node:sqlite');
+const {createStore,select}=require('../lib/market-store');
+const {createPersistence}=require('../lib/market-persistence');
+const {githubTransport}=require('../lib/market-snapshot');
+const {publicListings}=require('../lib/market-public-listings');
+const {borsaQuote,yahooHistory}=require('../lib/market/quotes');
+const {foiLatest,foiChamber,hicpFirstHistory,hicpHistory}=require('../lib/market/indices');
+const {checkFoiCoverage}=require('../lib/market/coverage');
+const {initializeReferenceData}=require('../lib/market-pipeline');
+const {foiSeed}=require('../lib/market/foi-seed');
+const {floorReference,requiredMonths}=require('../lib/market/mef');
+const {reconcileCsd}=require('../lib/market/csd-coefficients');
+const {extract}=require('./market-csd-check');
+const {priceKey}=require('../lib/market/quotes');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function db(){const d=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])d.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));return d;}
+async function run(){
+ const {MARKET_CACHE_REPO:repo,MARKET_CACHE_TOKEN:token,MARKET_CACHE_KEY:key}=process.env;
+ if(!repo||!token||!key||!/^[a-f0-9]{64}$/i.test(key))throw Error('CACHE_SECRETS_REQUIRED');
+ const transport=githubTransport({repo,token}),a=db(),b=db();
+ const results=[],now=new Date().toISOString(),today=now.slice(0,10),lastMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-2,1)).toISOString().slice(0,7);
+ try{
+  const local=createStore(a),p=createPersistence(local,transport,key,{maxWrites:12});
+  await p.restore();initializeReferenceData(p.store,now);
+  let requiredFailures=0;
+  async function probe(name,fn,required=true){
+   try{const rows=await fn();if(!Array.isArray(rows)||!rows.length)throw Error('SOURCE_EMPTY');p.store.write(rows);results.push({name,status:'ok',rows:rows.length,verified:rows.filter(r=>r.quality==='verified').length});return rows;}
+   catch(e){if(required)requiredFailures++;results.push({name,status:'unavailable',required,code:/^[A-Z_0-9:.-]+$/.test(e?.message??'')?e.message:'SOURCE_ERROR'});return [];}
+  }
+  const specs=publicListings();
+  for(const s of specs){await probe('quote:'+s.isin,()=>borsaQuote(s,new Date().toISOString()));await wait(1100);}
+  const foi=await probe('FOI:latest',()=>foiLatest(new Date().toISOString()),false),chamber=await probe('FOI:rolling',()=>foiChamber(new Date().toISOString()),false);
+  const latest=[...foi,...chamber].filter(r=>r.kind==='index'&&r.quality==='verified').map(r=>r.period).sort().at(-1);
+  const coverage=latest?checkFoiCoverage([...foiSeed(),...foi,...chamber],{end:latest}):{ok:false};
+  if(!coverage.ok||!latest||latest<lastMonth)requiredFailures++;
+  // Contractual vintage and revised series remain separate across the base change.
+  for(let y=2022;y<=Number(lastMonth.slice(0,4));y++){
+   const end=y===Number(lastMonth.slice(0,4))?lastMonth:y+'-12',base=y<2026?2015:2025;
+   for(const [name,fn] of [['first',hicpFirstHistory],['latest',hicpHistory]]){
+    const rows=await probe('HICP:'+name+':'+y,()=>fn({geo:'EA',base,start:y+'-01',end,now:new Date().toISOString()}),false);
+    results.at(-1).expected=Number(end.slice(5,7));await wait(1000);
+   }
+  }
+  const start=new Date(Date.parse(today+'T00:00:00Z')-30*86400000).toISOString().slice(0,10);
+  for(const s of specs.filter(x=>x.symbol)){await probe('history:'+s.isin,()=>yahooHistory(s,{start,end:today,now:new Date().toISOString()}),false);await wait(1000);}
+  // Current published BTP Italia month if supported by the CSD single-base
+  // document. Coupon months are not guessed; reconciliation fails closed.
+  const month=today.slice(0,7),dates=['2023-03-14','2023-09-14','2024-03-14','2024-09-14','2025-03-14','2025-09-14','2026-03-14','2026-09-14'];
+  const referenceDate=dates.filter(x=>x<month+'-01').at(-1);
+  if(month>='2026-10'&&month<'2027-03'){
+   await probe('CSD:FOI:'+month,async()=>{
+    const monthRows={};for(const r of [...foiSeed(),...foi,...chamber])if(r.kind==='index'&&r.quality==='verified'){const old=monthRows[r.period];if(old&&old.value!==r.value)throw Error('FOI_CONFLICT');monthRows[r.period]={value:r.value,base:Number(r.unit.slice(1)),verified:true};}
+    const series={months:monthRows,base:2025,links:[{from:2015,to:2025,factor:'1.214',verified:true}]},referenceIndex=floorReference(dates.filter(x=>x<=referenceDate),series);
+    const x=extract('FOI','IT0005532723',month);
+    return reconcileCsd(x.text,{isin:'IT0005532723',month,series,referenceDate,referenceIndex,now:new Date().toISOString(),sourceUrl:x.sourceUrl});
+   },false);
+  }
+  // Persist all validated observations, including explicit provisional quality.
+  // Bounded writes; no personal transactions, balances, or account identities.
+  let saved=0,cycles=0;
+  while(p.pendingCount()){
+   if(++cycles>15)throw Error('PERSIST_BATCH_LIMIT');
+   const r=await p.persist();if(r.results.some(x=>x.status!=='ok')||!r.results.length)throw Error('CACHE_PERSIST_FAILED');
+   saved+=r.results.length;
+  }
+  const restored=createPersistence(createStore(b),transport,key),report=await restored.restore();assert.equal(report.missing.length,0);
+  const count=d=>Number(d.prepare('SELECT count(*) AS n FROM market_observations').get().n);
+  assert.equal(count(a),count(b));
+  const rowsA=a.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate(),rowsB=b.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate();
+  for(const row of rowsA)assert.deepEqual(rowsB.next().value,row);assert.equal(rowsB.next().done,true);
+  console.log(JSON.stringify({quotes:specs.length,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
+  if(requiredFailures)process.exitCode=1;
+ }finally{a.close();b.close();}
+}
+run().catch(e=>{console.error(/^[A-Z_0-9]+$/.test(e?.message??'')?e.message:'BOOTSTRAP_FAILED');process.exitCode=1;});
