@@ -11,6 +11,8 @@ on:
       - 'lib/portfolio-summary.js'
       - 'lib/instrument-catalogue.js'
       - 'test/instrument-catalogue.test.js'
+      - 'lib/movement-register.js'
+      - 'test/movement-register.test.js'
       - 'server.js'
       - '.github/workflows/ui-smoke.yml'
 permissions:
@@ -29,9 +31,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - run: node --check server.js
       - run: node --check private/app.js
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js
       - run: node test/instrument-catalogue.test.js
+      - run: node test/movement-register.test.js
       - run: node test/ui-responsive.test.js
