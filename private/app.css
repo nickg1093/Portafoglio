@@ -253,3 +253,29 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important;transition:none!important;animation:none!important; } }
 
 #app[aria-busy=true]{cursor:progress}.skeleton .ic{margin-inline-end:6px}
+
+/* Sintesi: shared tokens, no separate theme. */
+.summary-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+.summary-toolbar a,.summary-toolbar button{min-height:var(--tap);text-decoration:none}
+.summary-toolbar form{margin:0}
+.summary-kpis,.summary-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;margin-top:16px}
+.summary-kpis>div,.summary-rates>div{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:3px;min-width:0}
+.summary-kpis strong,.summary-rates .num{font-size:var(--fs-lg);font-weight:700;white-space:normal;overflow-wrap:anywhere}
+.summary-kpis small,.summary-rates small,.summary-position small{display:block;color:var(--muted);font-size:var(--fs-xs);white-space:normal;overflow-wrap:anywhere}
+.summary-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.summary-controls label{flex:1;min-width:0;display:grid;gap:4px;font-size:var(--fs-sm);color:var(--muted)}
+.summary-controls select{width:100%;max-width:100%;background:var(--surface);color:var(--fg);padding:8px}
+.summary-mode{display:flex;gap:4px}
+.summary-details{border-top:1px solid var(--line);margin-top:8px}
+.summary-details summary{display:flex;align-items:center;gap:8px;min-height:var(--tap);cursor:pointer;padding:8px 4px;list-style:none;border-radius:var(--r-sm);overflow-wrap:anywhere}
+.summary-details summary::-webkit-details-marker{display:none}
+.summary-details summary>.ic:last-child{margin-inline-start:auto;flex:none}
+.summary-details[open] summary>.ic:last-child{transform:rotate(180deg)}
+.summary-details ul{font-size:var(--fs-sm);padding-inline-start:24px}
+.summary-position summary>span:first-child{flex:1;min-width:0}
+.summary-position-value{text-align:right;max-width:44%;min-width:0;overflow-wrap:anywhere}
+.summary-position dl{padding:8px 4px}
+.summary-allocation-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.summary-allocation-row small{grid-column:1/-1;color:var(--muted);font-size:var(--fs-xs)}
+.summary-allocation-row strong{text-align:right}
+@media(hover:hover){.summary-details summary:hover{background:var(--accent-soft);color:var(--accent)}}

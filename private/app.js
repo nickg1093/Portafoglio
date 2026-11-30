@@ -5,20 +5,23 @@ const pct = (v, d = 1) => v == null || isNaN(v) ? '–' : (v * 100).toLocaleStri
 const sgn = (v) => (v > 0 ? '+' : '');
 const cls = (v) => (v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : '');
 const num = (v, d = 4) => v == null ? '–' : v.toLocaleString('it-IT', { maximumFractionDigits: d, useGrouping: 'always' });
-const dt = (s, opt) => { if (!s) return '–'; const d = new Date(s); if (isNaN(d)) return String(s); return d.toLocaleDateString('it-IT', opt || { day: '2-digit', month: 'short', year: '2-digit' }); };
-const tm = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); };
+const dt = (s) => { if (!s) return '–'; const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s)); if(m)return m[3]+'/'+m[2]+'/'+m[1]; const d=new Date(s); return isNaN(d)?'–':d.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Europe/Rome'}); };
+const tm = (s) => { if(!s)return '–'; const d=new Date(s);return isNaN(d)?'–':d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Europe/Rome'}); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const COLORS = { A: 'var(--A)', O: 'var(--O)', C: 'var(--C)', M: 'var(--M)', L: 'var(--L)' };
 const INC = ['Dividendo', 'Cedola', 'Premio fedeltà', 'Altro provento'];
 const COST = ['Commissione/Spesa', 'Imposta di bollo'];
 const tkLink = (tk) => tk ? `<a class="tk-link" href="#/t/${encodeURIComponent(tk)}">${esc(tk)}</a>` : '<span class="muted">portafoglio</span>';
 
-let DATA = null;
+let DATA = null, SUMMARY = null, summaryMode='net', summaryScope='portfolio';
+const currentSection=()=>location.hash.replace(/^#\/?/,'').split('/')[0];
+const homeRoute=()=>!currentSection()||currentSection()==='home';
 const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, err: '' }, mvTipo: 'tutti', mvTk: '', mvAnno: '', mvShow: 60, range: 365, fiscoAnno: null };
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force, keep, button=null) {
+async function load(force,keep,button=null){return homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
  const app=document.getElementById('app');app.setAttribute('aria-busy','true');
@@ -33,7 +36,7 @@ async function load(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { document.getElementById('app').textContent = ''; DATA = null; }
+function clearAll() { document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -48,7 +51,8 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
-  if (!DATA) return;
+  if(homeRoute()){document.getElementById('app').dataset.view='home';setTab('home');if(SUMMARY)renderHome();else if(!PortfolioUI.isBusy('summary'))loadSummary(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
+  if(!DATA){if(!PortfolioUI.isBusy('data')){view('<p class="skeleton" role="status">Caricamento vista precedente…</p>');loadLegacy(false,keep);}return;}
   let h;try { h=decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch { h=''; }
   const [sec, arg] = h.split('/');
   const current=sec==='t'?'home':['movimenti','calendario','fisco','simula'].includes(sec)?sec:'home';
@@ -59,7 +63,7 @@ function route(keep) {
   else if (sec === 'calendario') renderCalendario();
   else if (sec === 'fisco') renderFisco();
   else if (sec === 'simula') renderSimula(arg, h.split('/')[2]);
-  else renderHome();
+  else renderLegacyHome();
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
@@ -69,8 +73,51 @@ function setTab(t) {
   });
 }
 
+// ---- Sintesi autonoma, formattazione decimale esatta.
+function summaryDecimal(v,percent=false){
+ if(v==null||!/^[-+]?\d+(?:\.\d{1,30})?$/.test(String(v)))return '–';
+ const s=String(v),[a,b='']=s.replace(/^[-+]/,'').split('.'),n=BigInt(a+b)*(percent?10000n:100n),d=10n**BigInt(b.length),c=(n+d/2n)/d;
+ const sign=s.startsWith('-')&&c!==0n?'−':'',whole=(c/100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'.'),fraction=(c%100n).toString().padStart(2,'0');
+ return sign+whole+','+fraction+(percent?'%':' €');
+}
+const summaryClass=v=>v==null?'':/^[-]/.test(v)?'neg':/^[+]?0(?:\.0+)?$/.test(v)?'':'pos';
+const summaryIcon=n=>'<svg class="ic sm" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-'+n+'"/></svg>';
+const summaryStatus=s=>({verified:'Verificato',calculated:'Calcolato',provisional:'Indicativo',stale:'Ultimo disponibile',undated:'Data non nota',missing:'Non disponibile',unavailable:'Non disponibile',conflict:'Da verificare'})[s]??'Da verificare';
+const summarySource=s=>({BORSA_LAST:'Borsa Italiana',BORSA_REFERENCE:'Borsa Italiana',AUTHORIZED_HISTORY:'Storico autorizzato',BROKER_EXPORT:'Intermediario'})[s]??'';
+function summaryRow(label,v){return '<dt>'+esc(label)+'</dt><dd class="num">'+summaryDecimal(v)+'</dd>';}
+function summaryRate(v){return '<span class="num '+summaryClass(v?.value)+'">'+summaryDecimal(v?.value,true)+'</span><small class="muted">'+esc(summaryStatus(v?.status??'missing'))+'</small>';}
+async function loadSummary(force,keep,button=null){
+ const finish=PortfolioUI.busy('summary',force?'Aggiornamento sintesi…':'Caricamento patrimonio e rendimenti…',button);if(!finish)return false;
+ const app=document.getElementById('app');app.setAttribute('aria-busy','true');
+ if(!SUMMARY&&homeRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento patrimonio e rendimenti…</p>');
+ try{
+  SUMMARY=await PortfolioUI.request('/api/summary');
+  if(homeRoute()){app.dataset.view='home';setTab('home');renderHome();if(keep!==true)window.scrollTo(0,0);}
+  if(force)PortfolioUI.notify(SUMMARY.status==='ready'?'Sintesi aggiornata.':'Archivio gestionale non ancora collegato.',SUMMARY.status==='ready'?'success':'info');
+  return SUMMARY.status==='ready';
+ }catch(e){if(homeRoute()){if(SUMMARY){renderHome();PortfolioUI.notify('Aggiornamento non riuscito. Restano visibili i dati precedenti.','error');}else view('<section class="block dashboard-full"><h2>Sintesi non disponibile</h2><p>Riprova tra poco.</p><button class="btn primary" data-act="reload">Riprova</button> <a class="btn" href="#/legacy">Vista precedente</a></section>');}return false;}
+ finally{app.removeAttribute('aria-busy');finish();}
+}
+function renderHome(){
+ const d=SUMMARY;if(!d)return;
+ const actions='<div class="summary-toolbar"><button class="btn primary" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button><a class="btn" href="#/legacy">Vista precedente '+summaryIcon('chevron-right')+'</a><form method="post" action="/logout"><button class="btn">'+summaryIcon('logout')+' Esci</button></form></div>';
+ if(d.status!=='ready'){view('<h1 class="page">Sintesi</h1><header class="hero"><p class="label">Patrimonio complessivo</p><p class="total">–</p><p class="meta">Archivio gestionale non ancora collegato.</p></header><section class="block dashboard-full"><h2>Dati non disponibili</h2><p>La sintesi autonoma richiede il database del portafoglio. La vista precedente rimane disponibile.</p></section>'+actions);return;}
+ const s=d.securities,t=d.tax,groups=d.performance?.groups??{};
+ const options=[['portfolio','Patrimonio'],['securities','Investimenti'],...d.allocation.map(a=>['class:'+a.key,a.name]),...d.positions.map(p=>['instrument:'+p.id,p.ticker])];
+ if(!options.some(o=>o[0]===summaryScope))summaryScope='portfolio';
+ const perf=groups[summaryScope]?.[summaryMode];
+ const info=d.warnings.length?'<details class="summary-details"><summary>'+summaryIcon('alert')+' Dati da verificare ('+d.warnings.length+') '+summaryIcon('chevron-down')+'</summary><ul>'+d.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'';
+ view('<h1 class="page">Sintesi patrimoniale</h1><header class="hero"><p class="label">Patrimonio complessivo</p><p class="total num">'+summaryDecimal(d.total)+'</p><p class="meta">'+dt(d.asOf)+' · '+summaryStatus(d.totalStatus)+'</p><div class="summary-kpis"><div><small>Investimenti</small><strong>'+summaryDecimal(s.value)+'</strong><small>'+s.covered+'/'+s.total+' posizioni valorizzate</small></div><div><small>Liquidità</small><strong>'+summaryDecimal(d.liquidity.value)+'</strong><small>'+summaryStatus(d.liquidity.status)+'</small></div><div><small>Costo di carico</small><strong>'+summaryDecimal(s.cost)+'</strong><small>Posizioni aperte</small></div></div>'+(s.value==null&&s.covered?'<p class="note">Controvalore parziale: '+summaryDecimal(s.partial)+'</p>':'')+info+'</header>'+
+ '<section class="block dashboard-half"><h2>Allocazione investimenti</h2><p class="note">Peso sui soli titoli, liquidità esclusa.</p><div class="summary-allocation">'+d.allocation.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+summaryDecimal(a.weight,true)+'</strong><small>'+summaryDecimal(a.value)+'</small></div>').join('')+'</div></section>'+
+ '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p></section>'+
+ '<section class="block dashboard-full"><h2>Posizioni aperte</h2>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
+ '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+summaryRow('Minusvalenze disponibili',t.availableLosses)+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale precedente '+summaryIcon('chevron-right')+'</a></section>'+
+ '<section class="block dashboard-half"><h2>Liquidità</h2>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati, non ancora riconciliati.</p></section>'+
+ '<section class="block dashboard-full"><h2>Storico patrimoniale registrato</h2>'+(d.history.length?'<details class="summary-details"><summary>Ultime '+d.history.length+' rilevazioni '+summaryIcon('chevron-down')+'</summary>'+d.history.map(r=>'<div class="summary-allocation-row"><span>'+dt(r.date)+'</span><strong>'+summaryDecimal(r.total)+'</strong><small>Indicativo</small></div>').join('')+'</details>':'<p class="note">Valorizzazioni storiche non disponibili.</p>')+'</section>'+actions);
+}
+
 // ---------------------------------------------------------------- panoramica
-function renderHome() {
+function renderLegacyHome() {
   const d = DATA, k = d.kpi;
   const [int, cent] = eur(k.patrimonio, 2).split(',');
   const classi = Object.entries(d.classi).filter(([, c]) => c.valore > 0 || c.target > 0);
@@ -79,7 +126,7 @@ function renderHome() {
   const pos = d.posizioni;
   const maxW = Math.max(...pos.map((p) => p.peso), 0.0001);
   const fromExcel = pos.filter((p) => /Excel/.test(p.fonte)).length;
-  view(`${normBanner()}
+  view(`<div class="banner" role="status">Vista precedente · dati da Excel. <a href="#/">Torna alla sintesi SQLite</a></div>${normBanner()}
   <header class="hero">
     <p class="label">Patrimonio totale</p>
     <p class="total num">${int}<span class="cent">,${(cent || '00').replace(/\s*€/, '')} €</span></p>
@@ -712,6 +759,7 @@ document.addEventListener('click', (e) => {
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
   if (a === 'reload') load(true,false,b);
+  else if(a==='summarymode'){summaryMode=b.dataset.k;const y=window.scrollY;renderHome();window.scrollTo(0,y);document.querySelector('[data-act=summarymode][aria-pressed=true]')?.focus();}
   if (a === 'pkshow') uiAction('passkeys','Caricamento…',b,showPasskeys);
   if (a === 'pkcopy') uiAction('copy','Copia…',b,async()=>{const t=document.getElementById('pkval2');if(!t)return;try{await navigator.clipboard.writeText(t.value);PortfolioUI.notify('Valore copiato.');}catch{t.select();PortfolioUI.notify('Copia automatica non disponibile. Copia il testo selezionato.','info');}});
   else if (a === 'upload') document.getElementById('file').click();
@@ -735,6 +783,7 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', (e) => {
   const s = e.target.closest('select[data-act]');
   if (!s) return;
+  if(s.dataset.act==='summaryscope'){summaryScope=s.value;const y=window.scrollY;renderHome();window.scrollTo(0,y);document.querySelector('[data-act=summaryscope]')?.focus();return;}
   if (s.dataset.act === 'simtk') { UI.sim.tk = s.value; UI.sim.res = null; UI.sim.quote = null; UI.sim.err = ''; renderSimula(); return; }
   if (s.dataset.act === 'mvtk') UI.mvTk = s.value;
   if (s.dataset.act === 'mvanno') UI.mvAnno = s.value;
