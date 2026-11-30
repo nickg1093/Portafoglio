@@ -1,7 +1,7 @@
 'use strict';
 const {borsaHistory}=require('../lib/market/history');
 const {yahooHistory}=require('../lib/market/quotes');
-const {hicpHistory,hicpFirstHistory}=require('../lib/market/indices');
+const {hicpHistory,hicpFirstHistory,foiChamber}=require('../lib/market/indices');
 const {foiSeed}=require('../lib/market/foi-seed');
 const {normalize}=require('../lib/market-store');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -20,6 +20,7 @@ async function run(){
  for(const [isin,venue,symbol] of [['IT0003132476','MTAA','ENI.MI'],['IT0003128367','MTAA','ENEL.MI'],['IE00B4L5Y983','ETFP','SWDA.MI'],['IE00BKM4GZ66','ETFP','EIMI.MI'],['JE00BN2CJ301','ETFP','WGLD.MI'],['LU0290358497','ETFP','XEON.MI']]){
   await probe('YAHOO_'+symbol,()=>yahooHistory({isin,venue,symbol,exchangeName:'MIL',currency:'EUR',quotation:'unit'},{start,end,now}));await wait(1000);
  }
+ await probe('FOI_CHAMBER_ROLLING',()=>foiChamber(now));
  await probe('HICP_2015_HISTORY',()=>hicpHistory({geo:'EA',base:2015,start:'2023-01',end:'2023-12',now}));
  await probe('HICP_FIRST_2015',()=>hicpFirstHistory({geo:'EA',base:2015,start:'2025-01',end:'2025-12',now}));
  await probe('HICP_FIRST_2025',()=>hicpFirstHistory({geo:'EA',base:2025,start:'2026-01',end:'2026-10',now}));

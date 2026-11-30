@@ -50,7 +50,7 @@ async function run(){
  eq(valuation.valueHolding(bond,'2026-11-27').value,'1019.8');eq(valuation.valueHolding({...bond,coefficient:null},'2026-11-27').value,null);
  eq(valuation.valueScope([{id:1,quantity:'100',quotation:'unit',currency:'EUR'}],'2026-11-27').value,null);
  eq(valuation.twrInputs({start:{timing:'prePeriod',status:'verified',value:'100'},end:{timing:'postPeriod',status:'verified',value:'110'},checkpoints:[{timing:'endOfDay',status:'verified',key:'k',value:'100'}],source:'test'}),null);
- eq(sync.months('2025-12','2026-02'),['2025-12','2026-01','2026-02']);eq(pipeline.tasksFor({instruments:[cert]}).length,2);
+ eq(sync.months('2025-12','2026-02'),['2025-12','2026-01','2026-02']);eq(pipeline.tasksFor({instruments:[cert]}).length,3);
  // Simulate partial provider, restart-independent cursor and failure backoff.
  const state=new Map(),blocks=new Map(),calls=[];let tick=Date.parse(now);
  const mock={state:k=>state.get(k),reserve:(s,n)=>!blocks.has(s)||blocks.get(s)<=n,covered:()=>new Set(),write:r=>r.length,block:(s,n)=>blocks.set(s,n),setState:r=>state.set(r.key,{last_success:r.success,retry_after:r.retry,failures:r.failures,cursor:r.cursor})};
