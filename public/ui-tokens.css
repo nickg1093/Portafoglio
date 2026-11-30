@@ -1,0 +1,56 @@
+/* Shared tokens adapted from Intranet-BIS; matching Venezia TPL. */
+:root {
+  color-scheme: light;
+  --fs-xs: .8125rem;
+  --fs-sm: .875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 24px;
+  --gap: 12px;
+  --tap: 48px;
+  --bg: #e9eef4;
+  --surface: #ffffff;
+  --surface-2: #eef2f7;
+  --glass: rgba(255,255,255,.94);
+  --fg: #0b1520;
+  --muted: #475467;
+  --line: rgba(11,21,32,.14);
+  --line-strong: rgba(11,21,32,.32);
+  --accent: #0b62c4;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(11,98,196,.12);
+  --late: #b42318;
+  --ok: #067647;
+  --warn: #9a5b00;
+  --shadow: 0 8px 28px rgba(11,21,32,.16),0 1px 3px rgba(11,21,32,.12);
+  --ui-gap: clamp(8px, 1.4vw, 14px);
+  --ui-pad: clamp(10px, 1.6vw, 18px);
+  --ui-radius: 14px;
+  --ui-separator: var(--line);
+  --control-border: #728096;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a1019;
+  --surface: #121a28;
+  --surface-2: #1a2436;
+  --glass: rgba(18,26,40,.94);
+  --fg: #eef3f9;
+  --muted: #a8b5c7;
+  --line: rgba(238,243,249,.16);
+  --line-strong: rgba(238,243,249,.4);
+  --accent: #6cb2ff;
+  --on-accent: #04121f;
+  --accent-soft: rgba(108,178,255,.18);
+  --late: #ff8f85;
+  --ok: #5ed39a;
+  --warn: #ffbf5e;
+  --shadow: 0 10px 32px rgba(0,0,0,.55),0 1px 3px rgba(0,0,0,.5);
+  --control-border: #7c90ab;
+}
+
+:root { --fs-hero:2.75rem; }
+@media (prefers-contrast:more) { :root { --line:var(--line-strong); } }

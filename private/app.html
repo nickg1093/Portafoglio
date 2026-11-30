@@ -3,25 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14213D">
+<meta name="theme-color" content="#e9eef4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Portafoglio">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <title>Portafoglio</title>
+<script src="/theme-init.js"></script>
+<link rel="stylesheet" href="/ui-tokens.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<main id="app">
-  <p class="skeleton">Carico prezzi e posizioni…</p>
+<a class="skip-link" href="#app">Vai al contenuto</a>
+<header class="shell-header">
+  <a class="brand" href="#/" aria-label="Portafoglio, sintesi"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-chart"/></svg><span>Portafoglio</span></a>
+  <div class="shell-actions">
+    <button class="ibtn" type="button" id="theme-toggle" aria-label="Cambia tema"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-monitor"/></svg></button>
+  </div>
+</header>
+<nav class="tabs desktop-nav" aria-label="Sezioni principali"><a href="#/" data-tab="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-chart"/></svg><span>Sintesi</span></a>
+<a href="#/movimenti" data-tab="movimenti"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-list"/></svg><span>Movimenti</span></a>
+<a href="#/calendario" data-tab="calendario"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calendar"/></svg><span>Calendario</span></a>
+<a href="#/simula" data-tab="simula"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calculator"/></svg><span>Simula</span></a>
+<a href="#/fisco" data-tab="fisco"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-shield"/></svg><span>Fisco</span></a></nav>
+<main id="app" tabindex="-1" data-view="home">
+  <p class="skeleton" role="status">Carico prezzi e posizioni…</p>
 </main>
-<nav class="tabs" aria-label="Sezioni">
-  <a href="#/" data-tab="home">Sintesi</a>
-  <a href="#/movimenti" data-tab="movimenti">Movimenti</a>
-  <a href="#/calendario" data-tab="calendario">Calendario</a>
-  <a href="#/simula" data-tab="simula">Simula</a>
-  <a href="#/fisco" data-tab="fisco">Fisco</a>
+<nav class="tabs mobile-nav" aria-label="Sezioni principali">
+  <a href="#/" data-tab="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-chart"/></svg><span>Sintesi</span></a>
+<a href="#/movimenti" data-tab="movimenti"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-list"/></svg><span>Movimenti</span></a>
+<a href="#/calendario" data-tab="calendario"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calendar"/></svg><span>Calendario</span></a>
+  <a href="#/simula" data-tab="simula" class="wide-only"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calculator"/></svg><span>Simula</span></a>
+<a href="#/fisco" data-tab="fisco" class="wide-only"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-shield"/></svg><span>Fisco</span></a>
+  <details class="nav-more">
+    <summary><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-more"/></svg><span>Altro</span></summary>
+    <div class="more-menu"><a href="#/simula" data-tab="simula"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calculator"/></svg><span>Simula</span></a>
+<a href="#/fisco" data-tab="fisco"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-shield"/></svg><span>Fisco</span></a></div>
+  </details>
 </nav>
 <input type="file" id="file" accept=".xlsx" class="hidden">
 <script src="/app.js"></script>

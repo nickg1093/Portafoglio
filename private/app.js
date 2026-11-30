@@ -37,6 +37,7 @@ function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
   paint(app);
+  app.querySelectorAll('.row .tk,.back a').forEach(el => { const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('class','ic sm');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');const use=document.createElementNS(svg.namespaceURI,'use');use.setAttribute('href','/ui-icons.svg#i-'+(el.matches('.back a')?'back':'chevron-right'));svg.append(use);if(el.matches('.back a'))el.prepend(svg);else el.append(svg); });
 }
 function paint(root) {
   root.querySelectorAll('[data-w]').forEach((el) => { el.style[el.classList.contains('seg') ? 'flexBasis' : 'width'] = el.dataset.w + '%'; });
@@ -47,9 +48,11 @@ function paint(root) {
 // ---------------------------------------------------------------- router
 function route(keep) {
   if (!DATA) return;
-  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  let h;try { h=decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch { h=''; }
   const [sec, arg] = h.split('/');
-  setTab(sec === 't' ? '' : sec || 'home');
+  const current=sec==='t'?'home':['movimenti','calendario','fisco','simula'].includes(sec)?sec:'home';
+  document.getElementById('app').dataset.view=sec==='t'&&arg?'instrument':current;
+  setTab(current);
   if (sec === 't' && arg) renderInstrument(arg);
   else if (sec === 'movimenti') renderMovimenti();
   else if (sec === 'calendario') renderCalendario();
@@ -59,6 +62,7 @@ function route(keep) {
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
+  document.querySelector('.nav-more')?.classList.toggle('is-current',['simula','fisco'].includes(t));
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -91,7 +95,7 @@ function renderHome() {
     <p class="note">Le tacche segnano dove finirebbe ogni classe se fossi esattamente sui target.</p>
   </div>
 
-  <section class="block">
+  <section class="block dashboard-half">
     <h2>Se vendessi tutto oggi</h2>
     <dl class="kv">
       <dt>Incasso netto</dt><dd class="big num">${eur(k.incassoNetto)}</dd>
@@ -103,7 +107,7 @@ function renderHome() {
     </dl>
   </section>
 
-  <section class="block">
+  <section class="block ${d.incassi.length ? 'dashboard-half' : 'dashboard-full'}">
     <h2>Posizioni</h2>
     ${pos.map((p) => `
     <a class="row" href="#/t/${encodeURIComponent(p.tk)}">
@@ -113,7 +117,7 @@ function renderHome() {
     </a>`).join('')}
   </section>
 
-  ${d.incassi.length ? `<section class="block">
+  ${d.incassi.length ? `<section class="block dashboard-half">
     <h2>Prossimi incassi</h2>
     ${eventList(d.incassi.slice(0, 5))}
     <p class="more"><a href="#/calendario">Tutto il calendario</a></p>
@@ -723,7 +727,13 @@ document.addEventListener('change', (e) => {
   UI.mvShow = 60;
   renderMovimenti();
 });
-window.addEventListener('hashchange', () => route());
+const moreNav=document.querySelector('.nav-more');
+function closeMore(restore=false){if(moreNav?.open){moreNav.open=false;if(restore)moreNav.querySelector('summary')?.focus();}}
+document.addEventListener('click',e=>{if(moreNav?.open&&(!moreNav.contains(e.target)||e.target.closest('a[data-tab]')))closeMore();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMore(true);});
+window.addEventListener('hashchange', () => {closeMore();route();});
+window.matchMedia('(min-width:600px)').addEventListener('change',()=>closeMore());
+document.querySelector('.skip-link')?.addEventListener('click',e=>{e.preventDefault();document.getElementById('app').focus();});
 document.getElementById('file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const r = await fetch('/api/upload', { method: 'POST', body: f, credentials: 'same-origin' });
