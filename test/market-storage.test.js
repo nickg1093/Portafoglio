@@ -25,3 +25,6 @@ async function run(){
  console.log('PASS: SQLite cache, transaction validation, snapshot AES-GCM tamper detection and restore');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
+
+const {armor,unarmor}=require('../lib/market-snapshot');
+const sample=Buffer.alloc(64,0xa9);assert.ok(unarmor(armor(sample)).equals(sample));assert.ok(unarmor(sample).equals(sample));assert.throws(()=>unarmor(Buffer.from('PORTAFOGLIO-CACHE-AESGCM-V1\ninvalid!\n')),/ARMOR_FORMAT/);

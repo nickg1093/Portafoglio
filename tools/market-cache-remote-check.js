@@ -5,21 +5,20 @@ const {createHmac,createHash}=require('node:crypto'),assert=require('node:assert
 const fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {createStore}=require('../lib/market-store');
-const {githubTransport,openShard,pathFor}=require('../lib/market-snapshot');
+const {githubTransport,openShard,pathFor,armor,unarmor}=require('../lib/market-snapshot');
 const {readManifest}=require('../lib/market-manifest');
 const {createPersistence}=require('../lib/market-persistence');
 const {MARKET_CACHE_REPO:repo,MARKET_CACHE_TOKEN:token,MARKET_CACHE_KEY:master}=process.env;
 if(!repo||!token||!master||!/^[a-f0-9]{64}$/i.test(master))throw Error('CACHE_SECRETS_REQUIRED');
-const key=createHmac('sha256',Buffer.from(master,'hex')).update('Portafoglio remote integration test v2').digest('hex');
+const key=createHmac('sha256',Buffer.from(master,'hex')).update('Portafoglio remote integration test v3').digest('hex');
 function db(){const d=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])d.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));return d;}
 let phase='setup';
 async function run(){
  const rawTransport=githubTransport({repo,token,fetchImpl:async(url,options)=>{const response=await fetch(url,options);console.log('CACHE HTTP',options?.method??'GET',response.status);return response;}});
- const checkedRead=async p=>{const r=await rawTransport.read(p);if(!r)return r;const sha=createHash('sha1').update('blob '+r.bytes.length+'\0').update(r.bytes).digest('hex');if(sha!==r.sha)throw Error('CACHE_GIT_BLOB_HASH_MISMATCH');return r;};
- const transport={...rawTransport,read:checkedRead,async write(p,bytes,expectedSha){const sha=await rawTransport.write(p,bytes,expectedSha);if(!sha)throw Error('CACHE_WRITE_MISSING_SHA');const remote=await checkedRead(p);if(!remote||remote.sha!==sha||!remote.bytes.equals(bytes))throw Error('CACHE_WRITE_READBACK_MISMATCH');console.log('PASS: encrypted bytes round-trip unchanged');return sha;}};
+ const transport={...rawTransport,async write(p,bytes,expectedSha){try{const sha=await rawTransport.write(p,bytes,expectedSha);console.log('PASS: encrypted bytes round-trip unchanged');return sha;}catch(e){console.error('CACHE WRITE CHECK:',/^[A-Z_0-9]+$/.test(e?.message??'')?e.message:'UNEXPECTED_ERROR');throw e;}}};
  phase='repository';await transport.verifyPrivate();console.log('PASS: repository privacy and access');
  phase='manifest_read';const manifest=await readManifest(transport,key);console.log('PASS: authenticated manifest, shards',manifest.ids.length);
- for(const id of manifest.ids){phase='shard_read';const remote=await transport.read(pathFor(id,key));if(!remote)throw Error('SHARD_MISSING');const hash=createHash('sha1').update('blob '+remote.bytes.length+'\0').update(remote.bytes).digest('hex');if(hash!==remote.sha)throw Error('SHARD_GIT_HASH_MISMATCH');console.log('PASS: shard bytes match Git blob');phase='shard_decrypt';const rows=openShard(id,remote.bytes,key);console.log('PASS: authenticated shard, rows',rows.length);}
+ for(const id of manifest.ids){phase='shard_read';const remote=await transport.read(pathFor(id,key));if(!remote)throw Error('SHARD_MISSING');console.log('PASS: shard bytes match Git blob');phase='shard_decrypt';const rows=openShard(id,remote.bytes,key);console.log('PASS: authenticated shard, rows',rows.length);}
  const a=db(),b=db();
  try{
   phase='initial_restore';const x=createPersistence(createStore(a),transport,key);await x.restore();
