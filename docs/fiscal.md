@@ -31,3 +31,32 @@ Per il secondo comando serve una copia leggibile (non cifrata). Stampa solo cont
 ## Condizioni ancora aperte
 
 Confermare regime, rapporti fiscali e saldi certificati, date di regolamento, trattamento dei certificati e ritenute effettive, ratei/disaggi e quote white list storiche. Integrare la serie ufficiale FOI/HICP e verificare le condizioni di emissione prima del ricalcolo dei flussi indicizzati. Integrare determinazione delle basi con ledger/database e simulatore prima dell'attivazione in produzione. Nessuna riscrittura dello storico, nessun accesso a servizi esterni o deploy da questo modulo.
+
+## Integrazione contabile (completamento incrementale)
+
+`lib/fiscal-ledger.js` espone `reconstruct` e `buildFiscalEvent`. La prima legge gli strumenti e i movimenti importati, tramite il ledger calcola la contabilità in ordine operazione, quindi riordina gli eventi fiscali per data e sequenza. Non scrive sul DB e non usa la quotazione attuale per ricostruire un dato storico. Per archivi molto grandi usare il costruttore per evento e un ordinamento persistente prima del replay; l'attuale replay offline conserva una lista compatta degli eventi e dei risultati (O(n)).
+
+### Contratto degli input
+
+- `profileFor(instrument,movement)`: profilo riferito alla data dell'evento, `kind: equity|bond|fund|derivative|etc`, `treatment: ordinary|public|fund`, `source`, `verified`. Non usare lo status white list o la residenza fiscale dedotti solo dall'ISIN. La classificazione automatica da anagrafica è esclusivamente provvisoria.
+- `inputFor(movement,instrument)`: `date` fiscale effettiva, `fiscalSequence` nell'ordine dell'intermediario a parità di data, `scope` (rapporto fiscale confermato), `basesSource`, `basesConfirmed`. Se la data fiscale manca, data operazione come proxy con avviso.
+- `bases`: importi EUR in stringhe decimali, `capital` (reddito di capitale non negativo), `other` (reddito diverso con segno), `adjustment` (conguaglio documentato). Per un'obbligazione in vendita/rimborso servono sia la componente diversa sia quella capitale/conguaglio, incluso zero esplicito se assente. Per un acquisto con conguaglio, usare adjustment, non other. Alternativa: `bondCalculation` con `equalization: {interest,discount}` e, in cessione, `disposal: {proceeds,cost,accruedAtSale,accruedAtCost,expenses}`. Corrispettivo e costo devono essere lordi per la quantità ceduta; le spese non vanno conteggiate due volte.
+- `fundDifference`: differenziale fiscale certificato dell'OICR con segno, non P/L contabile generico; `whiteListShare` quota fiscalmente applicabile al periodo di realizzo tra 0 e 1. Il guadagno OICR è capitale e la perdita è diversa. Per le ritenute estere occorrono la base imponibile italiana e gli importi esteri documentati: non inferire la base dal lordo o dalla residenza supposta.
+- `ftt`: esito documentato di assoggettabilità, data regolamento, categoria mercato, identificativo gruppo univoco. Base netta verificata oppure eseguiti completi dello stesso gruppo con quantità, prezzo EUR in acquisto, lato, data e mercato. Art. 4 DM 21/02/2013: saldo positivo per soggetto/strumento/regolamento per prezzo medio ponderato di acquisto; art. 6 aliquota per mercato. Dal 2026: anche D.Lgs.174/2024 art.42 come modificato dalla L.199/2025. Operazioni miste tra categorie di mercato, derivati soggetti a FTT e casi speciali richiedono un calcolo verificato separatamente. La FTT stimata non sovrascrive i costi contabilizzati dal ledger.
+- `scopes`: uno per rapporto amministrato con saldo di chiusura certificato, anno di origine e residuo equivalente 26%. Non sommare automaticamente rapporti diversi dello stesso intermediario. Un saldo importato non certificato può essere usato soltanto in una preview esplicitamente separata.
+
+### Regole e output
+
+Art.68 c.6 TUIR: ai fini dei redditi diversi, rimuovere i redditi di capitale maturati e non riscossi dal corrispettivo e dal costo. Il conguaglio sul rateo e sullo scarto, se il meccanismo D.Lgs.239/1996 è applicabile e confermato, è una componente distinta; un accredito è negativo. Per titoli indicizzati la quantificazione storica degli importi richiede ancora gli indici FOI/HICP e le condizioni ufficiali (fase 8). Per gli ETF armonizzati non compensare un guadagno OICR come reddito diverso; usare la quota white list storica, non quella corrente. Per azioni/ETC/derivati la base diversa deve essere confermata, inclusi costi fiscalmente rilevanti.
+
+Ogni riga distingue `actual` (imposta registrata), `estimated` (calcolo), `original` (vecchia formula), `effective` (registrata se presente, altrimenti calcolo), `gross`, `netEffective`, `fttActual`, `fttLegacy`, `fttEstimated`, data fiscale, sequenza e flags. Lo stato è calculated, provisional, pending oppure reconcile. I valori null sono indisponibili, non zero; i netti calcolati non sono saldi bancari certificati. La sintesi annuale restituisce totali separati e conteggi di copertura, non interpreta una somma parziale come un totale completo. Lo zainetto si blocca per i movimenti incerti che possono modificarlo o per una differenza di imposta sui redditi diversi; il residuo mostrato di un pool bloccato non è affidabile per nuove compensazioni.
+
+### Verifiche
+
+```
+node test/fiscal.test.js
+node test/fiscal-ledger.test.js
+python test/fiscal_ledger_excel_test.py "Investimenti_Pro.xlsx" "/percorso/privato/profili.json"
+```
+
+Il secondo argomento Python è facoltativo: JSON locale indicizzato per ISIN con profili documentati, non versionare il file. I test stampano solo conteggi; il confronto non certifica le imposte né ricostruisce da solo perdite pregresse non documentate. Sono stati verificati sia il percorso contabile sia il nuovo replay integrato. La serie storica di indici e le basi mancanti restano prerequisiti per il collaudo finale. Riferimenti ufficiali aggiuntivi: [DM 21/02/2013 art.4](https://def.finanze.it/DocTribFrontend/getArticoloDetailFromResultList.do?codiceOrdinamento=200000400000000&id=%7BA53D271A-BF66-41E9-88D3-A402A409B915%7D&idAttoNormativo=%7B8B13A8C1-E520-48E4-92EB-32FC53F2208A%7D), [art.6](https://def.finanze.it/DocTribFrontend/getAttoNormativoDetail.do?ACTION=getArticolo&articolo=Articolo+6&codiceOrdinamento=200000600000000&id=%7B8B13A8C1-E520-48E4-92EB-32FC53F2208A%7D), [L.199/2025](https://www.normattiva.it/eli/id/2025/12/30/25G00212/ORIGINAL). Nessuna attivazione server o modifica dell'interfaccia in questa fase.
