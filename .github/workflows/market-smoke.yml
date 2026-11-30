@@ -7,6 +7,8 @@ on:
       - '.github/workflows/market-smoke.yml'
       - 'lib/market/**'
       - 'tools/market-live-check.js'
+      - 'tools/market-backfill-check.js'
+      - 'test/market-backfill.test.js'
 concurrency:
   group: market-smoke-${{ github.ref }}
   cancel-in-progress: true

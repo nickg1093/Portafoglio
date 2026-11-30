@@ -1,5 +1,6 @@
 'use strict';
 const {borsaHistory}=require('../lib/market/history');
+const {yahooHistory}=require('../lib/market/quotes');
 const {hicpHistory,hicpFirstHistory}=require('../lib/market/indices');
 const {foiSeed}=require('../lib/market/foi-seed');
 const {normalize}=require('../lib/market-store');
@@ -9,12 +10,16 @@ async function run(){
  const results=[];let failures=0;
  const probe=async(name,fn)=>{try{const rows=(await fn()).map(normalize);if(!rows.length)throw Error('EMPTY');results.push({name,status:'ok',rows:rows.length,start:rows[0].period,end:rows.at(-1).period,quality:[...new Set(rows.map(r=>r.quality))]});}catch(e){failures++;results.push({name,status:'failed',error:e.status?'HTTP_'+e.status:e.cause?.code||(/^[A-Z_0-9]+$/.test(e.message)?e.message:'SOURCE_ERROR')});}};
  // Representative public market listings, no personal holdings.
- for(const s of [
+ if(process.argv.includes('--check-borsa-chart'))for(const s of [
  {isin:'IT0003128367',venue:'MTAA',historyExchange:'XMIL',quotation:'unit'},
  {isin:'IE00B4L5Y983',venue:'ETFP',historyExchange:'XMIL',quotation:'unit'},
  {isin:'IT0005532723',venue:'MOTX',historyExchange:'XMIL',quotation:'nominal100'},
  {isin:'IT0005525552',venue:'ETLX',historyExchange:'ETLX',quotation:'unit'}
  ]){await probe('CHART_'+s.venue,()=>borsaHistory({...s,currency:'EUR'},{start,end,now,period:'1M'}));await wait(1500);}
+ // Alternative public chart data for unit-quoted instruments; no bypass of Borsa 401.
+ for(const [isin,venue,symbol] of [['IT0003132476','MTAA','ENI.MI'],['IT0003128367','MTAA','ENEL.MI'],['IE00B4L5Y983','ETFP','SWDA.MI'],['IE00BKM4GZ66','ETFP','EIMI.MI'],['JE00BN2CJ301','ETFP','WGLD.MI'],['LU0290358497','ETFP','XEON.MI']]){
+  await probe('YAHOO_'+symbol,()=>yahooHistory({isin,venue,symbol,exchangeName:'MIL',currency:'EUR',quotation:'unit'},{start,end,now}));await wait(1000);
+ }
  await probe('HICP_2015_HISTORY',()=>hicpHistory({geo:'EA',base:2015,start:'2023-01',end:'2023-12',now}));
  await probe('HICP_FIRST_2015',()=>hicpFirstHistory({geo:'EA',base:2015,start:'2025-01',end:'2025-12',now}));
  await probe('HICP_FIRST_2025',()=>hicpFirstHistory({geo:'EA',base:2025,start:'2026-01',end:'2026-10',now}));
