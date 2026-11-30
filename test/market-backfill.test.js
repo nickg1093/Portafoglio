@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {foiSeed}=require('../lib/market/foi-seed');
+const {coefficient,floorReference}=require('../lib/market/mef');
+const {parseChartHistory}=require('../lib/market/history');
+const rows=foiSeed();assert.equal(rows.length,202);
+for(let i=0;i<rows.length;i++){assert.equal(rows[i].period,new Date(Date.UTC(2010,i,1)).toISOString().slice(0,7));}
+const months=Object.fromEntries(rows.map(r=>[r.period,{base:Number(r.unit.slice(1)),value:r.value,verified:true}]));
+// Banca d'Italia BTP Italia 2023-2026 PDFs: coupon per 1000 nominal
+// divided by 10 EUR base semiannual coupon of this 2% issue.
+const dates=['2023-03-14','2023-09-14','2024-03-14','2024-09-14','2025-03-14','2025-09-14','2026-03-14','2026-09-14'];
+const expected=['1.00339','1.00358','1.00545','1.00649','1.00849','1.00119','1.02709'];
+for(let i=1;i<dates.length;i++){
+ const series={months,base:i>=6?2025:2015,links:[{from:2015,to:2025,factor:'1.214',verified:true}]};
+ assert.equal(coefficient({day:dates[i],referenceIndex:floorReference(dates.slice(0,i),series),series}).value,expected[i-1]);
+}
+const s={isin:'IT0005532723',venue:'MOTX',historyExchange:'XMIL',currency:'EUR',quotation:'nominal100'};
+const range={start:'2026-11-01',end:'2026-11-30',now:'2026-11-30T20:00:00.000Z'};
+const payload={transco:{code:s.isin,exchCode:'XMIL'},history:{currency:'EUR',historyDt:[{dt:'20261126',closePx:101.25,qty:1000},{dt:'20261127',closePx:101.25,qty:0},{dt:'20261130',closePx:101.26,qty:1000}]}};
+const r=parseChartHistory(JSON.stringify(payload),s,range);assert.equal(r.length,1);assert.equal(r[0].value,'101.25');assert.equal(r[0].quality,'provisional');
+assert.throws(()=>parseChartHistory(JSON.stringify(payload),{...s,historyExchange:'ETLX'},range),/IDENTITY/);
+console.log('PASS: 202 continuous FOI months, seven published BTP Italia coupons, history identity and no-trade filtering');
