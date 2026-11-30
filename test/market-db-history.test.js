@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {createStore}=require('../lib/market-store');
+const {databaseHistory,readTwrCheckpoints}=require('../lib/market-db-history');
+const db=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+db.exec("INSERT INTO instruments(id,ticker,name,isin_held,isin_quote,instrument_type,quotation,currency,market_url) VALUES(1,'ABC','Synthetic','IE00B4L5Y983','IE00B4L5Y983','ETF','Unità','EUR','https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983-ETFP.html')");
+db.exec("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,commission_eur,tobin_eur) VALUES(1,'2026-11-25',1,1,'Acquisto','2','100','0','0'),(2,'2026-11-27',1,1,'Vendita','1','110','0','0')");
+const store=createStore(db),now='2026-11-30T20:00:00.000Z',base={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:now,quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'}};
+store.write([{...base,period:'2026-11-25',value:'101'},{...base,period:'2026-11-26',value:'102',metadata:{priceType:'lastTrade'}},{...base,period:'2026-11-27',value:'110'}]);
+const hist=[...databaseHistory(db,store,{days:['2026-11-25','2026-11-26','2026-11-27'],now})];
+assert.deepEqual(hist.map(x=>x.value),['202',null,'110']);assert.ok(hist.every(x=>x.exactTwrCheckpoint===false));
+db.exec("INSERT INTO valuation_checkpoints VALUES('securities','2026-11-27:1','net','220','2026-11-27','verified pre-flow broker report','verified')");
+const opts={scope:'securities',mode:'net',flows:[{date:'2026-11-27',key:'2026-11-27:1',amount:'110'}],start:{timing:'prePeriod',status:'verified',value:'200'},end:{timing:'postPeriod',status:'verified',value:'110'},source:'broker report',preFlowConfirmed:true,orderVerified:true};
+assert.equal(readTwrCheckpoints(db,opts).checkpoints[0].before,'220');assert.equal(readTwrCheckpoints(db,{...opts,preFlowConfirmed:false}),null);assert.equal(readTwrCheckpoints(db,{...opts,flows:[{...opts.flows[0],date:'2026-11-26'}]}),null);
+db.close();console.log('PASS: SQLite ledger history, exact close, missing-price propagation and verified pre-flow checkpoints');
