@@ -20,6 +20,7 @@ on:
       - 'tools/market-official-pdf.js'
       - 'tools/market-zip-probe.py'
       - 'tools/market-csd-check.js'
+      - 'tools/market-csd-backfill.js'
 concurrency:
   group: market-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -78,7 +79,7 @@ jobs:
       - run: node tools/market-official-pdf.js bdi 'https://www.bancaditalia.it/compiti/operazioni-mef/btp-indicizzati/documenti/BTP-Italia-2026.pdf' 2026
   coefficient-archive:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -89,3 +90,4 @@ jobs:
         with:
           node-version: '22'
       - run: node tools/market-csd-check.js
+      - run: node tools/market-csd-backfill.js 2026-01 2026-11
