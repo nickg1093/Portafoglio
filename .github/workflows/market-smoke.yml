@@ -61,7 +61,11 @@ jobs:
         with:
           node-version: '22'
       - run: node test/market-backfill.test.js
-      - run: node tools/market-backfill-check.js
+      - name: Live historical sources (rate-limit aware)
+        run: node tools/market-backfill-check.js
+      - name: Strict historical source diagnostics
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
+        run: node tools/market-backfill-check.js --diagnostics
       - name: Optional Euronext historical export diagnostic
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
         run: node tools/market-euronext-history-probe.js
