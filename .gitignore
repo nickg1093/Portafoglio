@@ -2,3 +2,11 @@ node_modules/
 *.xlsx
 .env
 *.log
+# Local financial data and SQLite sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+__pycache__/
