@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {createMarketRuntime}=require('../lib/market-runtime');
+const {instrumentsFromDatabase}=require('../lib/market-pipeline');
+const db=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+const now='2026-11-30T22:00:00.000Z';
+const rt=createMarketRuntime(db,{clock:()=>now});
+(async()=>{await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
+await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
+assert.equal(instrumentsFromDatabase(db).expected,0);
+console.log('PASS: database-only cache runtime bootstrap, no workbook and idempotent seed');})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
