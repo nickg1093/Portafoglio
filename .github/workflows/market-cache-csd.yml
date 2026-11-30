@@ -10,10 +10,6 @@ on:
         description: Last month (YYYY-MM)
         default: '2026-11'
         required: true
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/market-cache-csd.yml'
 permissions:
   contents: read
 concurrency:

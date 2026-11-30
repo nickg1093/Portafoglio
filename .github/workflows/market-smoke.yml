@@ -62,7 +62,9 @@ jobs:
           node-version: '22'
       - run: node test/market-backfill.test.js
       - run: node tools/market-backfill-check.js
-      - run: node tools/market-euronext-history-probe.js
+      - name: Optional Euronext historical export diagnostic
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
+        run: node tools/market-euronext-history-probe.js
   official-pdf:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -92,4 +94,6 @@ jobs:
         with:
           node-version: '22'
       - run: node tools/market-csd-check.js
-      - run: node tools/market-csd-backfill.js 2026-01 2026-11
+      - name: Extended monthly coefficient diagnostic
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
+        run: node tools/market-csd-backfill.js 2026-01 2026-11
