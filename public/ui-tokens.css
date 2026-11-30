@@ -54,3 +54,21 @@
 
 :root { --fs-hero:2.75rem; }
 @media (prefers-contrast:more) { :root { --line:var(--line-strong); } }
+
+[hidden]{display:none!important}
+.ui-feedback{position:fixed;z-index:35;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(80px + env(safe-area-inset-bottom,0px));width:min(420px,calc(100% - 24px));display:grid;gap:8px;pointer-events:none}
+.ui-progress-item,.ui-message{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--fg);font:500 var(--fs-sm)/1.4 system-ui,sans-serif;box-shadow:var(--shadow);overflow-wrap:anywhere;pointer-events:auto}
+.ui-message[data-type="success"]{border-inline-start:4px solid var(--ok)}
+.ui-message[data-type="error"]{border-inline-start:4px solid var(--late)}
+.ui-message[data-type="info"]{border-inline-start:4px solid var(--accent)}
+.ui-message>span{flex:1;min-width:0}
+.ui-feedback .ic,.ui-spinner,.ui-dismiss .ic{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.ui-message[data-type="success"]>.ic{color:var(--ok)}
+.ui-message[data-type="error"]>.ic{color:var(--late)}
+.ui-dismiss{display:grid;place-items:center;flex:none;width:48px;height:48px;margin:0;padding:0;border:0;border-radius:var(--r-sm);background:transparent;color:var(--fg);cursor:pointer}
+.ui-dismiss:focus-visible{outline:3px solid var(--accent)}
+.ui-spinner{animation:ui-spin .8s linear infinite}
+@keyframes ui-spin{to{transform:rotate(360deg)}}
+[aria-busy="true"]{cursor:progress}
+@media(min-width:1000px){.ui-feedback{bottom:24px}}
+@media(prefers-reduced-motion:reduce){.ui-spinner{animation:none}}

@@ -18,19 +18,20 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force, keep) {
-  try {
-    const r = await fetch('/api/data' + (force ? '?ricarica=1' : ''), { credentials: 'same-origin' });
-    if (r.status === 401) { clearAll(); location.href = '/'; return; }
-    const d = await r.json();
-    if (d.errore) throw new Error(d.errore);
-    DATA = d;
-    route(keep);
-  } catch (e) {
-    view(`<div class="err"><strong>Dati non disponibili.</strong><br>${esc(e.message)}</div>
-      <div class="actions"><button class="btn primary" data-act="reload">Riprova</button>
-      <button class="btn" data-act="upload">Carica il file Excel</button></div>`);
-  }
+async function load(force, keep, button=null) {
+ const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
+ if(!finish)return false;
+ const app=document.getElementById('app');app.setAttribute('aria-busy','true');
+ try {
+  DATA=await PortfolioUI.request('/api/data'+(force?'?ricarica=1':''));
+  route(keep);
+  if(force)PortfolioUI.notify('Dati aggiornati.');
+  return true;
+ }catch(e){
+  if(DATA){PortfolioUI.notify('Aggiornamento non riuscito. Restano visibili i dati precedenti.','error');}
+  else view('<div class="err" role="alert"><strong>Dati non disponibili.</strong><p>'+esc(e.message)+'</p></div><div class="actions"><button class="btn primary" data-act="reload">Riprova</button><button class="btn" data-act="upload">Carica il file Excel</button></div>');
+  return false;
+ }finally{app.removeAttribute('aria-busy');finish();}
 }
 function clearAll() { document.getElementById('app').textContent = ''; DATA = null; }
 function view(html) {
@@ -246,10 +247,13 @@ function renderInstrument(tk) {
   if (p && !unit) drawChart(tk, p);
 }
 
+let chartRequest=0;
 async function drawChart(tk, p) {
-  const box = document.getElementById('chart');
+  const box = document.getElementById('chart');if(!box)return;
+  const requestId=String(++chartRequest);box.dataset.requestId=requestId;box.setAttribute('aria-busy','true');box.replaceChildren(PortfolioUI.icon('loading'),document.createTextNode(' Caricamento storico prezzi…'));
   try {
-    const h = histCache[tk] || (histCache[tk] = await (await fetch('/api/history?tk=' + encodeURIComponent(tk), { credentials: 'same-origin' })).json());
+    const h = histCache[tk] || (histCache[tk] = await PortfolioUI.request('/api/history?tk='+encodeURIComponent(tk)));
+    if(!box.isConnected||box.dataset.requestId!==requestId)return;
     if (!h || !h.punti || h.punti.length < 2) { box.innerHTML = `<p class="note">Storico non disponibile: prezzo attuale ${num(p.prezzo)}.</p>`; return; }
     const cut = Date.now() - UI.range * 86400000;
     const pts = h.punti.filter((x) => x[0] >= cut);
@@ -271,7 +275,7 @@ async function drawChart(tk, p) {
       </svg>
       <p class="chart-legend"><span class="num ${cls(ch)}">${sgn(ch)}${pct(ch)} nel periodo</span> · min ${num(Math.min(...pts.map((q) => q[1])), 2)} · max ${num(Math.max(...pts.map((q) => q[1])), 2)} · <span class="gold">tratteggio = tuo prezzo medio ${num(pmcLocal, 2)}</span></p>
       <p class="src">Chiusure giornaliere da Yahoo Finance (${esc(h.simbolo)}).</p>`;
-  } catch { box.innerHTML = '<p class="note">Storico non disponibile.</p>'; }
+  } catch { if(box.isConnected&&box.dataset.requestId===requestId)box.innerHTML = '<p class="note">Storico non disponibile.</p>'; } finally {if(box.dataset.requestId===requestId)box.removeAttribute('aria-busy');}
 }
 
 const STRUTT_INFO = {
@@ -642,17 +646,28 @@ async function runSim(form) {
   if (body.tipo2) { body.tipoStrumento = body.tipo2; delete body.tipo2; }
   if (S.op === 'acquisto' && !body.importo && !body.quantita) { S.err = 'Indica un importo o una quantità.'; renderSimula(); return; }
   S.err = '';
-  const r = await postJ('/api/simula', body);
-  if (r.errore) { S.err = r.errore; S.res = null; } else S.res = r;
-  renderSimula();
-  const el = document.getElementById('simres'); if (el && S.res) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const finish=PortfolioUI.busy('simulation','Calcolo simulazione…',form.querySelector('[type=submit]'));
+  if(!finish)return;
+  const hash=location.hash;form.setAttribute('aria-busy','true');
+  const controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);controls.forEach(el=>el.disabled=true);
+  try{
+   const r=await postJ('/api/simula',body);
+   if(location.hash!==hash||!form.isConnected)return;
+   S.res=r;S.err='';renderSimula();PortfolioUI.notify('Simulazione completata. Nessuna operazione registrata.');
+   document.getElementById('simres')?.scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){if(location.hash===hash&&form.isConnected){S.err=e.message;S.res=null;document.getElementById('simres')?.replaceChildren();PortfolioUI.notify('Calcolo non riuscito: '+e.message,'error');}}
+  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');finish();}
 }
-async function lookupIsin() {
+async function lookupIsin(button) {
   const S = UI.sim, inp = document.querySelector('input[name=isin]');
   S.isin = (inp ? inp.value : '').trim().toUpperCase();
-  const r = await fetch('/api/quote?isin=' + encodeURIComponent(S.isin), { credentials: 'same-origin' });
-  S.quote = await r.json();
-  renderSimula();
+  if(!/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(S.isin)){PortfolioUI.notify('Inserisci un ISIN valido.','error');return;}
+  const finish=PortfolioUI.busy('quote','Ricerca strumento…',button);if(!finish)return;
+  const hash=location.hash,isin=S.isin;
+  try{const quote=await PortfolioUI.request('/api/quote?isin='+encodeURIComponent(isin));
+   if(location.hash!==hash||!inp?.isConnected||inp.value.trim().toUpperCase()!==isin)return;
+   S.quote=quote;renderSimula();PortfolioUI.notify(quote.prezzo!=null?'Quotazione recuperata.':'Strumento trovato, prezzo non disponibile.',quote.prezzo!=null?'success':'info');
+  }catch(e){if(location.hash===hash)PortfolioUI.notify('Ricerca non riuscita: '+e.message,'error');}finally{finish();}
 }
 
 // ---------------------------------------------------------------- dispositivi
@@ -660,27 +675,24 @@ async function loadDevices() {
   const box = document.getElementById('devlist');
   if (!box) return;
   try {
-    const j = await (await fetch('/api/devices', { credentials: 'same-origin' })).json();
+    const j = await PortfolioUI.request('/api/devices');
     box.innerHTML = `<div class="inc">${j.dispositivi.map((d, i) => `<span>${esc(d.name)}</span><span class="d">${d.salvato ? '' : '<span class="warn">non ancora salvato in PASSKEYS</span>'}</span><span class="a"><button class="link" data-act="rm" data-i="${i}">Rimuovi</button></span>`).join('')}</div>`;
   } catch { box.textContent = 'Elenco non disponibile.'; }
 }
 async function showPasskeys() {
   const box = document.getElementById('pkbox');
   try {
-    const j = await (await fetch('/api/devices', { credentials: 'same-origin' })).json();
+    const j = await PortfolioUI.request('/api/devices');
     box.innerHTML = `<textarea readonly rows="4" id="pkval2">${esc(j.passkeys)}</textarea><button class="btn primary" data-act="pkcopy">Copia</button>
       <p class="note">Incolla solo il valore (senza "PASSKEYS="). Su Render scegli "Save, rebuild, and deploy" e attendi che il servizio torni Live.</p>`;
   } catch { box.textContent = 'Valore non disponibile.'; }
 }
-async function postJ(url, body) {
-  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  if (r.status === 401) { clearAll(); location.href = '/'; throw new Error('sessione'); }
-  return r.json();
-}
+async function postJ(url,body){return PortfolioUI.request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});}
 async function invite() {
-  const j = await postJ('/api/invite');
+  const j = await postJ('/api/invite');if(!j.codice)throw Error('Invito non generato.');
   const box = document.getElementById('invite');
-  box.className = 'invite';
+  if(!box)return;box.className = 'invite';
+  PortfolioUI.notify('Codice di invito generato.');
   box.innerHTML = `<p>Sul nuovo dispositivo apri questa pagina, tocca <strong>Registra un nuovo dispositivo</strong> e inserisci il codice:</p>
     <p class="code num">${esc(j.codice)}</p><p class="note">Vale una sola volta, per ${j.scade} minuti.</p>`;
 }
@@ -688,22 +700,24 @@ async function removeDev(i) {
   if (!confirm('Rimuovere questo dispositivo? Dovrai aggiornare PASSKEYS su Render.')) return;
   const j = await postJ('/api/devices/remove', { index: i });
   const box = document.getElementById('invite');
-  box.className = 'invite';
+  if(!box)return;box.className = 'invite';
+  PortfolioUI.notify('Rimozione predisposta. Non ancora salvata sul server.','info');
   box.innerHTML = `<p>Su Render, in Environment, imposta <strong>PASSKEYS</strong> con questo valore e salva: il dispositivo sarà escluso dal prossimo riavvio.</p><textarea readonly rows="4">${esc(j.passkeys)}</textarea>`;
 }
 
 // ---------------------------------------------------------------- eventi
+async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
-  if (a === 'reload') load(true);
-  if (a === 'pkshow') showPasskeys();
-  if (a === 'pkcopy') { const t = document.getElementById('pkval2'); if (t) { t.select(); navigator.clipboard && navigator.clipboard.writeText(t.value).catch(() => {}); b.textContent = 'Copiato'; } }
+  if (a === 'reload') load(true,false,b);
+  if (a === 'pkshow') uiAction('passkeys','Caricamento…',b,showPasskeys);
+  if (a === 'pkcopy') uiAction('copy','Copia…',b,async()=>{const t=document.getElementById('pkval2');if(!t)return;try{await navigator.clipboard.writeText(t.value);PortfolioUI.notify('Valore copiato.');}catch{t.select();PortfolioUI.notify('Copia automatica non disponibile. Copia il testo selezionato.','info');}});
   else if (a === 'upload') document.getElementById('file').click();
-  else if (a === 'invite') invite();
-  else if (a === 'rm') removeDev(+b.dataset.i);
-  else if (a === 'quote') lookupIsin();
+  else if (a === 'invite') uiAction('invite','Generazione invito…',b,invite);
+  else if (a === 'rm') uiAction('remove-device','Preparazione rimozione…',b,()=>removeDev(+b.dataset.i));
+  else if (a === 'quote') lookupIsin(b);
   else if (a === 'mvtipo') { UI.mvTipo = b.dataset.k; UI.mvShow = 60; renderMovimenti(); }
   else if (a === 'more') { UI.mvShow += 60; const y = window.scrollY; renderMovimenti(); window.scrollTo(0, y); }
   else if (a === 'fanno') { UI.fiscoAnno = +b.dataset.y; const y = window.scrollY; renderFisco(); window.scrollTo(0, y); }
@@ -736,10 +750,12 @@ window.matchMedia('(min-width:600px)').addEventListener('change',()=>closeMore()
 document.querySelector('.skip-link')?.addEventListener('click',e=>{e.preventDefault();document.getElementById('app').focus();});
 document.getElementById('file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
-  const r = await fetch('/api/upload', { method: 'POST', body: f, credentials: 'same-origin' });
-  const j = await r.json();
-  if (j.errore) alert(j.errore); else load(true);
-  e.target.value = '';
+  const done=PortfolioUI.busy('upload','Caricamento e verifica del file…',document.querySelector('[data-act=upload]'));
+  if(!done){e.target.value='';return;}
+  try{const j=await PortfolioUI.request('/api/upload',{method:'POST',body:f});
+   if(j.ok!==true)throw Error('Caricamento non confermato.');
+   done();const refreshed=await load(true);PortfolioUI.notify(refreshed?'File acquisito e dati aggiornati. Salvataggio temporaneo.':'File acquisito temporaneamente; aggiornamento dei dati non riuscito.', 'info');
+  }catch(e){PortfolioUI.notify('Caricamento non riuscito: '+e.message,'error');}finally{done();e.target.value='';}
 });
 // blocco automatico: dopo 5 minuti in background la pagina si svuota e ricarica
 let hiddenAt = 0;

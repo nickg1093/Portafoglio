@@ -251,3 +251,5 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
   .tabs a,.nav-more summary { font-size:var(--fs-xs); }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important;transition:none!important;animation:none!important; } }
+
+#app[aria-busy=true]{cursor:progress}.skeleton .ic{margin-inline-end:6px}

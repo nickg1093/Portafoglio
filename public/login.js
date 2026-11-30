@@ -17,36 +17,42 @@ if (!browserSupportsWebAuthn()) {
 
 $('enter').addEventListener('click', async () => {
   showErr('');
-  $('enter').disabled = true;
+  const finish=PortfolioUI.busy('auth','Preparazione accesso…',$('enter'));if(!finish)return;
+  $('register').disabled=true;
   try {
     const opts = await post('/auth/login/options');
+    $('enter').lastChild.textContent='Verifica del dispositivo…';
     const resp = await startAuthentication({ optionsJSON: opts });
+    $('enter').lastChild.textContent='Accesso in corso…';
     await post('/auth/login/verify', resp);
     location.replace('/');
   } catch (e) {
     showErr(cancelled(e) ? 'Verifica annullata. Riprova.' : e.message);
-  } finally { $('enter').disabled = false; }
+  } finally { finish();$('register').disabled=false; }
 });
 
 $('register').addEventListener('click', async () => {
   showErr('');
   const code = $('code').value.trim();
   if (!code) { showErr('Inserisci il codice di registrazione.'); return; }
-  $('register').disabled = true;
+  const finish=PortfolioUI.busy('auth','Preparazione registrazione…',$('register'));if(!finish)return;
+  const enterDisabled=$('enter').disabled;$('enter').disabled=true;
   try {
     const opts = await post('/auth/register/options', { code, name: $('name').value });
+    $('register').lastChild.textContent='Verifica del dispositivo…';
     const resp = await startRegistration({ optionsJSON: opts });
+    $('register').lastChild.textContent='Registrazione in corso…';
     const r = await post('/auth/register/verify', resp);
     $('pkval').value = 'PASSKEYS=' + r.passkeys;
     $('login').hidden = true;
     $('done').hidden = false;
   } catch (e) {
     showErr(cancelled(e) ? 'Registrazione annullata.' : e.message);
-  } finally { $('register').disabled = false; }
+  } finally { finish();$('enter').disabled=enterDisabled; }
 });
 
 $('copy').addEventListener('click', async () => {
   const v = $('pkval').value.replace(/^PASSKEYS=/, '');
-  try { await navigator.clipboard.writeText(v); $('copy').textContent = 'Copiato'; } catch { $('pkval').select(); }
+  try { await navigator.clipboard.writeText(v); PortfolioUI.notify('Valore copiato.'); } catch { $('pkval').select();PortfolioUI.notify('Copia automatica non disponibile. Copia il testo selezionato.','info'); }
 });
 $('go').addEventListener('click', () => location.replace('/'));

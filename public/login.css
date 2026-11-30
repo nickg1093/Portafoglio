@@ -29,3 +29,5 @@ input,textarea { min-height:var(--tap);border:1px solid var(--control-border);bo
 summary { min-height:var(--tap);display:list-item;padding-block:12px; }
 :where(button,input,textarea,summary):focus-visible { outline:3px solid var(--accent);outline-offset:2px; }
 @media(hover:hover) { button.secondary:hover,summary:hover { color:var(--accent);background:var(--accent-soft); } }
+
+button[aria-busy=true]{display:inline-flex;align-items:center;justify-content:center;gap:8px}.ui-dismiss{width:48px!important;margin:0!important;padding:0!important;background:transparent!important;color:var(--fg)!important}

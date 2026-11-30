@@ -28,7 +28,7 @@
 <a href="#/simula" data-tab="simula"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-calculator"/></svg><span>Simula</span></a>
 <a href="#/fisco" data-tab="fisco"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-shield"/></svg><span>Fisco</span></a></nav>
 <main id="app" tabindex="-1" data-view="home">
-  <p class="skeleton" role="status">Carico prezzi e posizioni…</p>
+  <p class="skeleton" role="status"><svg class="ic ui-spinner" aria-hidden="true"><use href="/ui-icons.svg#i-loading"/></svg> Caricamento prezzi e posizioni…</p>
 </main>
 <nav class="tabs mobile-nav" aria-label="Sezioni principali">
   <a href="#/" data-tab="home"><svg class="ic" aria-hidden="true" focusable="false"><use href="/ui-icons.svg#i-chart"/></svg><span>Sintesi</span></a>
@@ -43,6 +43,8 @@
   </details>
 </nav>
 <input type="file" id="file" accept=".xlsx" class="hidden">
+<div class="ui-feedback"><div id="ui-progress" role="status" aria-live="polite" hidden></div><div id="ui-notice" class="ui-message" role="status" aria-live="polite" hidden></div><div id="ui-error" class="ui-message" role="alert" hidden></div></div>
+<script src="/ui-feedback.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

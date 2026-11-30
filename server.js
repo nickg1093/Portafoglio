@@ -74,6 +74,7 @@ const pub = (f) => (req, res) => res.sendFile(path.join(__dirname, 'public', f))
 app.get('/ui-tokens.css', pub('ui-tokens.css'));
 app.get('/ui-icons.svg', pub('ui-icons.svg'));
 app.get('/theme-init.js', pub('theme-init.js'));
+app.get('/ui-feedback.js', pub('ui-feedback.js'));
 app.get('/login.css', pub('login.css'));
 app.get('/login.js', pub('login.js'));
 app.get('/webauthn.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js')));
