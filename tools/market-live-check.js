@@ -2,8 +2,8 @@
 // Live, read-only source diagnostic. No production service, no Excel,
 // no database writes or authentication secrets. Run on a machine with HTTPS.
 const {borsaQuote,borsaSpec}=require('../lib/market/quotes');
-const {foiLatest,foiHistory,hicpHistory}=require('../lib/market/indices');
-const {foiCatalog}=require('../lib/market/catalog');
+const {foiLatest,foiHistory,hicpHistory,foiGazette}=require('../lib/market/indices');
+const {foiCatalog,foiGazetteCatalog}=require('../lib/market/catalog');
 const {ecbHistory}=require('../lib/market/ecb');
 const {instrumentsFromDatabase}=require('../lib/market-pipeline');
 const {normalize,select}=require('../lib/market-store');
@@ -41,6 +41,8 @@ async function run(){
    await probe('ISTAT_SDMX_'+x.base,()=>foiHistory({...x,start:x.end,end:x.end,now:now()}));
   }
  }else{failures++;results.push({name:'ISTAT_SDMX',status:'not_tested',error:'LATEST_MISSING'});}
+ // Check alternate official publication independently, without a workbook.
+ for(const s of foiGazetteCatalog()){await wait(1100);await probe('ISTAT_GU_'+s.end,()=>foiGazette({...s,now:now()}));}
  const end=last??italyDay().slice(0,7);await probe('EUROSTAT_HICP',()=>hicpHistory({geo:'EA',base:2025,start:end,end,now:now()}));
  const day=italyDay(),start=new Date(Date.parse(day+'T00:00:00Z')-7*86400000).toISOString().slice(0,10);
  await probe('ECB_USD',()=>ecbHistory({currency:'USD',start,end:day,now:now()}));

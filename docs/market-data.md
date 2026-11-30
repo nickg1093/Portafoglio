@@ -39,3 +39,12 @@ python test/performance_excel_test.py "Investimenti_Pro.xlsx" "/percorso/privato
 ```
 
 Verifiche eseguite: suite parser/aritmetica/gap/backoff su fixture; migrazione SQL 001→002 sul workbook reale (213 movimenti conservati, integrity_check ok); test SQLite/AES-GCM/ripristino con trasporto mock su Node 22.16; regressioni contabili/fiscali/rendimenti della fase 7 su copia offline. Il collaudo di tutte le fonti live, l'intera serie storica verificata, l'integrazione con i moduli legacy, l'acquisizione dei PDF MEF e il benchmark RAM del server attivo restano da effettuare. Nessuna modifica al frontend, render.yaml o keep-alive. Nessun dato patrimoniale reale pubblicato.
+
+
+## Verifica live del 30 novembre 2026
+
+Workflow [46521938429](https://github.com/nickg1093/Portafoglio/actions/runs/46521938429), commit 47e7acd: Node 22.23.5; 38+11 assertion superate. Richieste HTTP effettive dal runner GitHub, non da Render: certificato EuroTLX IT0005525552 1022.3 EUR, BTP Italia IT0005532723 101.26 per 100, ETF SWDA 128.65 (valuta non esplicita nella pagina, qualità provisional); ISTAT ultimo FOI 105.4 ottobre 2026 e raccordo 1.214; Eurostat HICP EA ex tabacchi ottobre 2026 104.78; BCE USD/EUR 1.0894, 30/11/2026. RSS diagnostica 79 MiB. Tutte le quattro richieste SDMX FOI storiche: HTTP 500, workflow rosso correttamente. Non significa che l'intero storico ufficiale sia indisponibile, solo che il contratto SDMX tentato non funziona.
+
+Il catalogo alternativo Gazzetta Ufficiale contiene comunicati ufficiali 2022-2026; il parser supporta due formati tabellari testuali e scarta grafici, duplicati e lacune. Attivazione task con `gazette:true`; non costituisce una serie storica completa dal 2010. Il confronto BTP Italia al 14/09/2026 con dati FOI ufficiali produce esattamente CI 1.02709, anche dopo cambio base. `createBondContext` collega la cache al motore obbligazionario su percorso opt-in, applica massimo storico di riferimento BTP Italia e richiede conferma MEF di default; niente fallback manuale/CI=1 in tale percorso. Restano da verificare la copertura di tutti i coupon date, l'acquisizione MEF e la produzione.
+
+Per provare tutti gli strumenti da SQLite, su un ambiente Node 22 con rete: `node tools/market-live-check.js --db /percorso/portafoglio.db`. Il programma non legge Excel, non usa saldi/quantità, non modifica il database; lo smoke test CI usa solo tre strumenti rappresentativi e non carica il database personale. Non è stato attivato il nuovo scheduler in produzione.
