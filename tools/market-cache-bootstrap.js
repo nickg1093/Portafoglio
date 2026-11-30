@@ -3,7 +3,7 @@
 // This uses the operational market-cache namespace, NOT the synthetic test key.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {createStore,select}=require('../lib/market-store');
+const {createStore,select,positive}=require('../lib/market-store');
 const {createPersistence}=require('../lib/market-persistence');
 const {githubTransport}=require('../lib/market-snapshot');
 const {publicListings}=require('../lib/market-public-listings');
@@ -53,7 +53,7 @@ async function run(){
   const referenceDate=dates.filter(x=>x<month+'-01').at(-1);
   if(month>='2026-10'&&month<'2027-03'){
    await probe('CSD:FOI:'+month,async()=>{
-    const monthRows={};for(const r of [...foiSeed(),...foi,...chamber])if(r.kind==='index'&&r.quality==='verified'){const old=monthRows[r.period];if(old&&old.value!==r.value)throw Error('FOI_CONFLICT');monthRows[r.period]={value:r.value,base:Number(r.unit.slice(1)),verified:true};}
+    const monthRows={};for(const r of [...foiSeed(),...foi,...chamber])if(r.kind==='index'&&r.quality==='verified'){const old=monthRows[r.period];if(old&&old.value!==positive(r.value))throw Error('FOI_CONFLICT');monthRows[r.period]={value:positive(r.value),base:Number(r.unit.slice(1)),verified:true};}
     const series={months:monthRows,base:2025,links:[{from:2015,to:2025,factor:'1.214',verified:true}]},referenceIndex=floorReference(dates.filter(x=>x<=referenceDate),series);
     const x=extract('FOI','IT0005532723',month);
     return reconcileCsd(x.text,{isin:'IT0005532723',month,series,referenceDate,referenceIndex,now:new Date().toISOString(),sourceUrl:x.sourceUrl});

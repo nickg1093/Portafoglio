@@ -1,0 +1,41 @@
+name: Market cache official coefficients
+on:
+  workflow_dispatch:
+    inputs:
+      start_month:
+        description: First month (YYYY-MM)
+        default: '2026-01'
+        required: true
+      end_month:
+        description: Last month (YYYY-MM)
+        default: '2026-11'
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/market-cache-csd.yml'
+permissions:
+  contents: read
+concurrency:
+  group: market-cache-bootstrap
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils)
+      - run: node tools/market-cache-csd.js "$START_MONTH" "$END_MONTH"
+        env:
+          START_MONTH: ${{ inputs.start_month || '2026-01' }}
+          END_MONTH: ${{ inputs.end_month || '2026-11' }}
+          MARKET_CACHE_REPO: ${{ secrets.MARKET_CACHE_REPO }}
+          MARKET_CACHE_TOKEN: ${{ secrets.MARKET_CACHE_TOKEN }}
+          MARKET_CACHE_KEY: ${{ secrets.MARKET_CACHE_KEY }}
