@@ -25,7 +25,7 @@ async function run(){
  const results=[],now=new Date().toISOString(),today=now.slice(0,10),lastMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-2,1)).toISOString().slice(0,7);
  try{
   const local=createStore(a),p=createPersistence(local,transport,key,{maxWrites:12});
-  await p.restore();initializeReferenceData(p.store,now);
+  const initial=await p.restore();console.log('Initial restore:',JSON.stringify({restored:initial.restored,missing:initial.missing.length}));initializeReferenceData(p.store,now);
   let requiredFailures=0;
   async function probe(name,fn,required=true){
    try{const rows=await fn();if(!Array.isArray(rows)||!rows.length)throw Error('SOURCE_EMPTY');p.store.write(rows);results.push({name,status:'ok',rows:rows.length,verified:rows.filter(r=>r.quality==='verified').length});return rows;}
@@ -64,7 +64,8 @@ async function run(){
   let saved=0,cycles=0;
   while(p.pendingCount()){
    if(++cycles>15)throw Error('PERSIST_BATCH_LIMIT');
-   const r=await p.persist();if(r.results.some(x=>x.status!=='ok')||!r.results.length)throw Error('CACHE_PERSIST_FAILED');
+   const r=await p.persist();if(r.results.some(x=>x.status!=='ok')||!r.results.length){console.error('Cache persistence:',JSON.stringify({pending:r.pending,errors:r.results.filter(x=>x.status!=='ok').map(x=>x.error)}));throw Error('CACHE_PERSIST_FAILED');}
+   console.log('Cache batch:',JSON.stringify({processed:r.results.length,pending:r.pending}));
    saved+=r.results.length;
   }
   const restored=createPersistence(createStore(b),transport,key),report=await restored.restore();assert.equal(report.missing.length,0);

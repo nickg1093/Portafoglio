@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/market-cache-bootstrap.yml'
+      - 'tools/market-cache-bootstrap.js'
 permissions:
   contents: read
 concurrency:
