@@ -1,0 +1,69 @@
+'use strict';
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process');
+const root=path.resolve(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const browser=process.env.CHROME_BIN||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(f=>fs.existsSync(f));
+if(!browser)throw Error('CHROME_BIN_REQUIRED');
+const data={kpi:{patrimonio:125000.12,varGiorno:100,incassoNetto:124000,guadagnoTot:5000,pl:3000,plp:.04,tasseTot:1000,tasseRisparmiate:10,premi:0,zainetto:100,bollo:250,speseAnno:22,ter:50},
+ classi:{A:{nome:'A — Azionario',valore:85000,peso:.68,target:.7},O:{nome:'O — Obbligazionario',valore:40000,peso:.32,target:.3}},
+ posizioni:[{tk:'TEST',nome:'Strumento sintetico con denominazione lunga per verificare la leggibilità',peso:.68,mkt:85000.12,pl:3000,plp:.04,cls:'A',fonte:'Test'}],
+ incassi:[{data:'2027-01-15',evento:'Cedola',tk:'TEST',lordo:100,netto:87.5}],movimenti:[],report:[],chiusi:[],zainetto:[],strumenti:[{tk:'TEST',nome:'Strumento sintetico',posseduto:true}],tipi:['Azione'],nomi:{TEST:'Strumento sintetico'},aggiornato:'2026-11-30T12:00:00Z',origine:'Fixture di test'};
+const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js'};
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
+let fail=false;
+const server=http.createServer((req,res)=>{
+ const url=new URL(req.url,'http://127.0.0.1').pathname;
+ res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/data'||url==='/api/devices'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail&&url==='/api/data'){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(url==='/api/data'?data:{dispositivi:[]}));},url==='/api/data'?700:0);}
+ if(url==='/login.js'||url==='/webauthn.js'){res.setHeader('Content-Type','application/javascript');return res.end('');}
+ if(!files[url]){res.statusCode=404;return res.end();}
+ res.setHeader('Content-Type',mime[path.extname(files[url])]);res.end(fs.readFileSync(path.join(root,files[url])));
+});
+async function until(fn,ms=12000){const end=Date.now()+ms;while(Date.now()<end){const v=await fn();if(v)return v;await wait(100);}throw Error('TIMEOUT');}
+async function run(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+server.address().port,profile=fs.mkdtempSync(path.join(os.tmpdir(),'portfolio-ui-'));
+ const chrome=spawn(browser,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+ let ws,serial=0;const pending=new Map(),errors=[];
+ try{
+  const port=await until(()=>{try{return fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]}catch{return null}});
+  const tab=await until(async()=>{try{return (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page')}catch{return null}});
+  ws=new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
+  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p)m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);});
+  const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++serial;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+  const ev=async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+  await send('Runtime.enable');await send('Page.enable');
+  for(const [w,h] of [[320,640],[390,844],[768,1024],[1024,768],[1440,900]]){
+   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+   await send('Page.navigate',{url:base+'/'});await until(()=>ev('!!document.querySelector(".hero")'));
+   for(const theme of ['light','dark']){
+    await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
+    for(const route of ['','#/movimenti','#/calendario','#/simula','#/fisco']){
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')));
+     const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
+     assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
+    }
+   }
+   console.log('PASS: '+w+'x'+h+' five views, light/dark, no horizontal overflow');
+  }
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));
+  await ev('document.querySelector(".nav-more summary").click()');assert.equal(await ev('document.querySelector(".nav-more").open'),true);
+  await ev('document.querySelector(".more-menu [data-tab=fisco]").click()');await until(()=>ev('document.getElementById("app").dataset.view==="fisco"'));
+  assert.equal(await ev('document.querySelector(".nav-more").open'),false);
+  await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));
+  await ev('document.querySelector("[data-act=reload]").click()');
+  assert.equal(await ev('document.querySelector("[data-act=reload]").disabled && !document.getElementById("ui-progress").hidden'),true);
+  await until(()=>ev('!document.getElementById("ui-notice").hidden && document.getElementById("ui-notice").textContent.includes("Dati aggiornati")'));
+  fail=true;await ev('document.querySelector("[data-act=reload]").click()');
+  await until(()=>ev('!document.getElementById("ui-error").hidden && !!document.querySelector(".hero")'));
+  assert.equal(await ev('document.getElementById("ui-progress").hidden && !document.querySelector("[data-act=reload]").disabled'),true);
+  console.log('PASS: mobile menu, busy spinner, confirmed success, error retains existing data and re-enables button');
+  await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);
+  assert.deepEqual(errors,[]);console.log('PASS: login layout, no emoji and no uncaught browser exceptions');
+ }finally{ws?.close();chrome.kill();server.close();await wait(500);fs.rmSync(profile,{recursive:true,force:true});}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

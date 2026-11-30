@@ -1,0 +1,30 @@
+name: Responsive UI smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'private/**'
+      - 'public/**'
+      - 'test/ui-responsive.test.js'
+      - '.github/workflows/ui-smoke.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ui-smoke
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --check private/app.js
+      - run: node --check public/ui-feedback.js
+      - run: node --check public/login.js
+      - run: node test/ui-responsive.test.js
