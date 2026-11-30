@@ -22,10 +22,10 @@ assert.throws(()=>parseChartHistory(JSON.stringify(payload),{...s,historyExchang
 console.log('PASS: 202 continuous FOI months, seven published BTP Italia coupons, history identity and no-trade filtering');
 
 const {parseHicp}=require('../lib/market/indices');
-const cube={id:['freq','time','geo','unit','coicop18'],size:[1,2,2,2,2],dimension:{
+const cube={id:['freq','time','geo','unit','coicop18','release'],size:[1,2,2,2,2,2],dimension:{
  freq:{category:{index:{M:0}}},time:{category:{index:{'2026-09':0,'2026-10':1}}},
  geo:{category:{index:{EU27_2020:0,EA:1}}},unit:{category:{index:{I15:0,I25:1}}},
- coicop18:{category:{index:{TOTAL:0,TOT_X_TBC:1}}}},value:{7:104.3,15:104.78},status:{7:'p'}};
+ coicop18:{category:{index:{TOTAL:0,TOT_X_TBC:1}}},release:{category:{index:{FIN:0,FLASH:1}}}},value:{14:104.3,15:999,30:104.78,31:999},status:{14:'p'}};
 const result=parseHicp(JSON.stringify(cube),{geo:'EA',base:2025,start:'2026-09',end:'2026-10',now:range.now,vintage:'first'});
 assert.deepEqual(result.map(r=>[r.period,r.value,r.quality,r.series_key]),[['2026-09','104.3','provisional','HICP_FIRST:EA:2025'],['2026-10','104.78','verified','HICP_FIRST:EA:2025']]);
 assert.throws(()=>parseHicp(JSON.stringify(cube),{geo:'EA20',base:2025,start:'2026-09',end:'2026-10',now:range.now}),/WRONG_SERIES/);
