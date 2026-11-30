@@ -22,4 +22,4 @@ jobs:
           node-version: '22'
       - run: node test/market.test.js
       - run: node test/market-live-format.test.js
-      - run: node tools/market-live-check.js --sample
+      - run: node tools/market-live-check.js --coverage

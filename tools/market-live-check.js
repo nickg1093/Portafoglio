@@ -14,14 +14,23 @@ async function run(){
   if(!process.argv[3])throw Error('DATABASE_PATH_REQUIRED');
   const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[3],{readOnly:true});
   try{const x=instrumentsFromDatabase(db);specs=x.instruments;expected=x.expected;errors=x.errors;}finally{db.close();}
- }else if(arg==='--sample'){
-  // Public representative instruments, not a portfolio export.
-  specs=[
-   borsaSpec({isin:'IT0005525552',currency:'EUR',quotation:'unit',url:'https://www.borsaitaliana.it/borsa/cw-e-certificates/eurotlx/scheda/IT0005525552-ETLX.html'}),
-   borsaSpec({isin:'IT0005532723',currency:'EUR',quotation:'nominal100',url:'https://www.borsaitaliana.it/borsa/obbligazioni/mot/btp/scheda/IT0005532723-MOTX.html'}),
-   borsaSpec({isin:'IE00B4L5Y983',currency:'EUR',quotation:'unit',url:'https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983-ETFP.html'})
-  ];expected=specs.length;
- }else throw Error('USE_--db_PATH_OR_--sample');
+ }else if(arg==='--sample'||arg==='--coverage'){
+  // Public quote requests only, independent of any workbook or personal database.
+  const universe=[
+   ['IT0005525552','cw-e-certificates/eurotlx','Unità'],
+   ['IT0005532723','obbligazioni/mot/btp','% nominale'],
+   ['IE00B4L5Y983','etf','Unità'],
+   ['IE00BKM4GZ66','etf','Unità'],
+   ['IT0003132476','azioni','Unità'],
+   ['IT0003128367','azioni','Unità'],
+   ['JE00BN2CJ301','etc-etn','Unità'],
+   ['LU0290358497','etf','Unità'],
+   ['IT0005565400','obbligazioni/mot/btp','% nominale'],
+   ['IT0005594483','obbligazioni/mot/btp','% nominale'],
+   ['BE0000351602','obbligazioni/mot/euro-obbligazioni','% nominale']
+  ];
+  specs=(arg==='--sample'?universe.slice(0,3):universe).map(([isin,path,quotation])=>borsaSpec({isin,currency:'EUR',quotation,url:'https://www.borsaitaliana.it/borsa/'+path+'/scheda/'+isin+(path.endsWith('eurotlx')?'-ETLX':'')+'.html'}));expected=specs.length;
+ }else throw Error('USE_--db_PATH_OR_--sample_OR_--coverage');
  const now=()=>new Date().toISOString();
  const italyDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const results=[];let failures=0;
