@@ -21,6 +21,7 @@ on:
       - 'tools/market-zip-probe.py'
       - 'tools/market-csd-check.js'
       - 'tools/market-csd-backfill.js'
+      - 'tools/market-euronext-history-probe.js'
 concurrency:
   group: market-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -61,6 +62,7 @@ jobs:
           node-version: '22'
       - run: node test/market-backfill.test.js
       - run: node tools/market-backfill-check.js
+      - run: node tools/market-euronext-history-probe.js
   official-pdf:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
