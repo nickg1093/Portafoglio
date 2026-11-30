@@ -301,3 +301,6 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 .catalogue-plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
 .catalogue-form h3{font-size:var(--fs-md);color:var(--accent)}
 @media(hover:hover){.catalogue-row:hover{background:var(--accent-soft);color:var(--accent)}}
+
+/* Phase 9.4: shared controls and bounded movement rows. */
+#movement-form label[hidden]{display:none!important}.movement-check{display:flex!important;align-items:center;gap:8px;margin-block:12px}.movement-check input[type=checkbox]{width:20px;min-height:20px;flex:none}.movement-detail-value{overflow-wrap:anywhere;min-width:0}.movement-row .catalogue-value{max-width:48%;overflow-wrap:anywhere}

@@ -11,12 +11,18 @@ const data={kpi:{patrimonio:125000.12,varGiorno:100,incassoNetto:124000,guadagno
 const summary={status:'ready',asOf:'2026-11-30',total:'125430.50',totalStatus:'provisional',securities:{value:'110000',partial:'110000',covered:1,total:1,status:'verified',cost:'100000'},liquidity:{value:'15430.50',status:'provisional',accounts:[{name:'Conto sintetico',currency:'EUR',value:'15430.50',date:'2026-11-30',status:'provisional'}]},positions:[{id:1,ticker:'TEST',name:'Strumento sintetico con denominazione lunga',value:'110000',cost:'100000',unrealized:'10000',proceedsGross:'100',proceedsNet:'75',status:'verified',priceDate:'2026-11-30',priceAt:'2026-11-30T18:35:00Z',priceStatus:'verified',source:'AUTHORIZED_HISTORY'}],allocation:[{key:'A',name:'Azionario',weight:'1',value:'110000'}],performance:{period:{start:'2025-01-01',end:'2026-11-30'},groups:{portfolio:{net:{xirr:{value:null,status:'unavailable'},twr:{value:null,status:'unavailable'}}},securities:{gross:{xirr:{value:'0.0425',status:'provisional'},twr:{value:null,status:'unavailable'}}}}},tax:{year:'2026',actual:'75',estimated:'75',ftt:'0',stamp:null,availableLosses:null,pending:1,reconcile:0},history:[],warnings:['Liquidità non riconciliata']};
 const catalogue={status:'ready',asOf:'2026-11-30',classes:[{value:'A',label:'Azionario'}],types:['ETF','Titolo di Stato'],structures:['Fisso','Step-up'],items:[{id:1,fields:{ticker:'TEST',name:'Titolo sintetico',isin_held:'IE00B4L5Y983',instrument_type:'ETF',asset_class:'A',quotation:'Unità',currency:'EUR'},plans:[],locked:true,revision:'rev1',position:{quantity:'2',cost:'100',value:'110',status:'verified',price:'55',priceDate:'2026-11-30'}},{id:2,fields:{ticker:'BOND',name:'Titolo obbligazionario sintetico',isin_held:'IT0005532723',instrument_type:'Titolo di Stato',asset_class:'O',quotation:'% nominale',currency:'EUR',structure:'Fisso',coupon_rate:'0.03',coupons_per_year:2,accrual_start:'2023-03-14',maturity_date:'2028-03-14'},plans:[],locked:false,revision:'rev2',position:null}]};
 let rejectSave=false;
+const {DatabaseSync}=require('node:sqlite'),register=require('../lib/movement-register');
+const movementDb=new DatabaseSync(':memory:');
+for(const f of ['001_initial.sql','002_market_data.sql'])movementDb.exec(fs.readFileSync(path.join(root,'db/migrations',f),'utf8'));
+movementDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'TEST','Titolo sintetico','ETF','Unità','EUR')");
+register.save(movementDb,{fields:{operation_date:'2026-01-05',instrument_id:1,operation:'Acquisto',quantity:'10',price:'100',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'}},'2026-12-01T10:00:00Z');
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/movements'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(register.save(movementDb,JSON.parse(raw),'2026-12-01T10:00:00Z')));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(register.list(movementDb)));}
  if(url==='/api/instruments'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{const b=JSON.parse(raw);setTimeout(()=>{if(rejectSave){res.statusCode=409;res.end(JSON.stringify({errore:'Anagrafica aggiornata altrove.'}));return;}if(b.id===1&&b.fields.name&&Object.keys(b.fields).length===1){catalogue.items[0].fields.name=b.fields.name;res.end(JSON.stringify({ok:true,id:1,storage:'sqlite_local'}));}else{res.statusCode=400;res.end(JSON.stringify({errore:'Richiesta non valida.'}));}},350);});return;}return res.end(JSON.stringify(catalogue));}
  if(url==='/api/summary'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(summary));},700);}
  if(url==='/api/data'||url==='/api/devices'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail&&url==='/api/data'){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(url==='/api/data'?data:{dispositivi:[]}));},url==='/api/data'?700:0);}
@@ -112,6 +118,24 @@ async function run(){
   await until(()=>ev('document.getElementById("ui-error").textContent.includes("aggiornata altrove")'));
   assert.equal(await ev('document.querySelector("#catalogue-form").elements.namedItem("name").value'),"Non salvato");
   console.log('PASS: catalogue search, detail, custom date field, local-save confirmation and conflict preserves input');
+  await ev('location.hash="#/movimenti"');await until(()=>ev('!!document.querySelector("#movement-filters")'));
+  await ev('location.hash="#/movimenti/nuovo"');await until(()=>ev('!!document.querySelector("#movement-form")'));
+  await ev('(()=>{const f=document.querySelector("#movement-form");f.elements.operation.value="Vendita";f.elements.operation.dispatchEvent(new Event("change",{bubbles:true}));f.elements.instrument_id.value="1";f.elements.instrument_id.dispatchEvent(new Event("change",{bubbles:true}));f.elements.operation_date.value="05/03/2026";f.elements.quantity.value="11";f.elements.price.value="110,50";f.elements.commission_eur.value="0";f.elements.tobin_eur.value="0";f.requestSubmit()})()');
+  await until(()=>ev('document.getElementById("ui-error").textContent.includes("Quantità superiore")'));
+  assert.equal(await ev('document.querySelector("#movement-form").elements.quantity.value'),"11");
+  await ev('(()=>{const f=document.querySelector("#movement-form");f.elements.quantity.value="2";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/movimenti/2"&&document.querySelector("h1.page")?.textContent==="Vendita"'));
+  assert.equal(await ev('document.getElementById("app").textContent.includes("05/03/2026")'),true);
+  assert.equal(register.list(movementDb).items.length,2);
+  await ev('location.hash="#/movimenti/2/modifica"');await until(()=>ev('!!document.querySelector("#movement-form")'));
+  await ev('(()=>{const f=document.querySelector("#movement-form");f.elements.quantity.value="3";f.elements.reason.value="Rettifica test";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/movimenti/2"&&document.querySelector("h1.page")?.textContent==="Vendita"'));
+  assert.equal(register.list(movementDb).items[0].fields.quantity,"3");
+  await ev('location.hash="#/movimenti"');await until(()=>ev('!!document.querySelector("#movement-filters")'));
+  await ev('(()=>{const f=document.querySelector("#movement-filters");f.elements.operation.value="Vendita";f.requestSubmit()})()');
+  assert.equal(await ev('document.querySelectorAll(".movement-row").length'),1);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: movement form, oversell rollback, Italian decimals/dates, save, correction and filters');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

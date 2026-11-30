@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(movementRoute()){document.getElementById('app').dataset.view='movimenti';setTab('movimenti');if(MOVEMENTS)renderMovementRegister();else if(!PortfolioUI.isBusy('movements'))loadMovements(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(catalogueRoute()){document.getElementById('app').dataset.view='strumenti';setTab('strumenti');if(CATALOGUE)renderCatalogue();else if(!PortfolioUI.isBusy('catalogue'))loadCatalogue(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(homeRoute()){document.getElementById('app').dataset.view='home';setTab('home');if(SUMMARY)renderHome();else if(!PortfolioUI.isBusy('summary'))loadSummary(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(!DATA){if(!PortfolioUI.isBusy('data')){view('<p class="skeleton" role="status">Caricamento vista precedente…</p>');loadLegacy(false,keep);}return;}
@@ -833,12 +834,89 @@ async function saveCatalogue(form){
 document.addEventListener('invalid',e=>{const panel=e.target.closest?.('details');if(panel)panel.open=true;},true);
 document.addEventListener('input',e=>{if(e.target.id==='catalogue-search'){catalogueQuery=e.target.value;listCatalogue();}});
 
+
+let MOVEMENTS=null,movementFilters={},movementLimit=60;
+const movementRoute=()=>currentSection()==='movimenti';
+const movementHref=(id='',edit=false)=> '#/movimenti'+(id?'/'+id:'')+(edit?'/modifica':'');
+const movementFields={operation_date:'Data operazione',settlement_date:'Data valuta (se nota)',instrument_id:'Strumento',account_id:'Conto (se associato)',operation:'Operazione',quantity:'Quantità / nominale',price:'Prezzo di eseguito',amount_eur:'Importo lordo (€)',accrued_eur:'Rateo (€)',commission_eur:'Commissioni (€)',tobin_eur:'Tobin tax (€)',fx_rate:'Cambio: valuta per EUR',actual_tax_eur:'Imposta effettiva (€; vuoto = non nota)',index_ratio:'Coefficiente di indicizzazione',issue_discount_eur:'Disaggio (€; se pertinente)',notes:'Note'};
+const movementNumbers=new Set(['quantity','price','amount_eur','accrued_eur','commission_eur','tobin_eur','fx_rate','actual_tax_eur','index_ratio','issue_discount_eur']);
+const mvTrade=op=>['Acquisto','Vendita','Rimborso'].includes(op);
+const mvIncome=op=>INC.includes(op);
+function movementOptions(k,value,options,required=false){
+ return '<label>'+esc(movementFields[k]??k)+'<select name="'+k+'" '+(required?'required':'')+'>'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(value??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+function movementInput(k,v,required=false){
+ const isDate=['operation_date','settlement_date','from','to'].includes(k),isNumeric=movementNumbers.has(k);
+ return '<label data-movement-field="'+k+'">'+esc(movementFields[k]??({from:'Dal',to:'Al',sequence:'Sequenza giornaliera (facoltativa)',reason:'Motivazione della rettifica / duplicato'}[k]??k))+'<input name="'+k+'" value="'+esc(v==null?'':isDate?PortfolioControls.displayDate(v):isNumeric?String(v).replace('.',','):v)+'" '+(required?'required ':'')+(isDate?'data-picker="date" ':isNumeric?'inputmode="decimal" ':k==='sequence'?'inputmode="numeric" ':'')+'maxlength="'+(['notes','reason'].includes(k)?500:80)+'" autocomplete="off"></label>';
+}
+async function loadMovements(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('movements',force?'Aggiornamento movimenti…':'Caricamento registro movimenti…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!MOVEMENTS&&movementRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento registro…</p>');
+ try{MOVEMENTS=await PortfolioUI.request('/api/movements');if(movementRoute()){a.dataset.view='movimenti';setTab('movimenti');renderMovementRegister();if(!keep)window.scrollTo(0,0);}if(force)PortfolioUI.notify(MOVEMENTS.status==='ready'?'Registro aggiornato.':'Archivio gestionale non collegato.',MOVEMENTS.status==='ready'?'success':'info');return MOVEMENTS.status==='ready';}
+ catch(e){if(movementRoute()&&!MOVEMENTS)view('<h1 class="page">Movimenti</h1><section class="block"><p>Registro non disponibile.</p><button class="btn primary" data-act="reload">Riprova</button></section>');PortfolioUI.notify('Caricamento non riuscito: '+e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function movementInstrument(id){return MOVEMENTS.instruments.find(i=>i.id===id);}
+function movementAccount(id){return MOVEMENTS.accounts.find(i=>i.id===id);}
+function renderMovementRegister(){
+ if(!MOVEMENTS)return;
+ if(MOVEMENTS.status!=='ready'){view('<h1 class="page">Movimenti</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Il registro richiede il database SQLite. Nessun movimento è stato salvato.</p><button class="btn" data-act="reload">Riprova</button> <a class="btn" href="#/legacy">Vista precedente</a></section>');return;}
+ const [,arg,edit]=location.hash.replace(/^#\/?/,'').split('/'),item=MOVEMENTS.items.find(i=>String(i.id)===arg);
+ if(arg==='nuovo'||item&&edit==='modifica'&&item.editable){renderMovementForm(item);return;}
+ if(item){const f=item.fields,c=item.calculation;
+  const detail=Object.entries(f).filter(([k,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+esc(movementFields[k]??k)+'</dt><dd class="movement-detail-value">'+esc(k.endsWith('_date')?dt(v):k==='instrument_id'?(movementInstrument(v)?.ticker??'–'):k==='account_id'?(movementAccount(v)?.name??'–'):movementNumbers.has(k)?String(v).replace('.',','):v)+'</dd>').join('');
+  view('<p class="back"><a href="'+movementHref()+'">Movimenti</a></p><h1 class="page">'+esc(f.operation)+'</h1><section class="block"><dl class="kv">'+detail+'<dt>Sequenza</dt><dd>'+item.sequence+'</dd><dt>Flusso lordo</dt><dd>'+summaryDecimal(c.gross)+'</dd><dt>Flusso netto effettivo</dt><dd>'+summaryDecimal(c.net)+'</dd><dt>Quantità precedente</dt><dd>'+esc(c.qtyBefore)+'</dd></dl><p class="note">'+(item.imported?'Importato da Excel. Le stime storiche non sono imposte effettive.':'Registrazione gestionale SQLite.')+'</p>'+(item.editable?'<a class="btn primary" href="'+movementHref(item.id,true)+'">Rettifica movimento</a>':'<p class="note">Movimento di liquidità: modifica prevista nel relativo modulo.</p>')+'</section>');return;}
+ if(arg){view('<h1 class="page">Movimento non trovato</h1><a class="btn" href="'+movementHref()+'">Torna al registro</a>');return;}
+ const f=movementFilters,types=[...new Set([...MOVEMENTS.operations,...MOVEMENTS.items.map(i=>i.fields.operation)])],instruments=[['','Tutti'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
+ const items=MOVEMENTS.items.filter(i=>{const m=i.fields;return(!f.operation||m.operation===f.operation)&&(!f.instrument_id||String(m.instrument_id)===f.instrument_id)&&(!f.from||m.operation_date>=f.from)&&(!f.to||m.operation_date<=f.to);});
+ view('<h1 class="page">Movimenti</h1><div class="catalogue-toolbar"><a class="btn primary" href="'+movementHref('nuovo')+'">'+summaryIcon('list')+' Nuovo movimento</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="movement-filters" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',f.operation,[['','Tutte'],...types.map(t=>[t,t])])+movementOptions('instrument_id',f.instrument_id,instruments)+movementInput('from',f.from)+movementInput('to',f.to)+'</div><div class="actions"><button type="submit" class="btn">Filtra</button><button type="button" class="btn" data-act="movement-reset">Azzera filtri</button></div></form></section><section class="block"><h2>Registro · '+items.length+' operazioni</h2>'+(items.length?items.slice(0,movementLimit).map(i=>{const m=i.fields,c=i.calculation;return '<a class="catalogue-row movement-row" href="'+movementHref(i.id)+'"><span><strong>'+esc(m.operation)+' · '+esc(movementInstrument(m.instrument_id)?.ticker??movementAccount(m.account_id)?.name??'Portafoglio')+'</strong><small>'+dt(m.operation_date)+(m.settlement_date?' · Valuta '+dt(m.settlement_date):'')+'</small><small>'+esc(m.quantity!=null?'Quantità '+String(m.quantity).replace('.',','):m.notes??'')+'</small></span><span class="catalogue-value"><strong class="'+summaryClass(c.net)+'">'+summaryDecimal(c.net??c.gross)+'</strong><small>'+esc(c.net==null?'Lordo · netto non noto':'Netto effettivo')+'</small></span>'+summaryIcon('chevron-right')+'</a>';}).join(''):'<p class="note">Nessun movimento corrispondente.</p>')+(items.length>movementLimit?'<button class="btn" data-act="movement-more">Mostra altri</button>':'')+'</section>');
+}
+function renderMovementForm(item){
+ const f=item?.fields??{},ops=MOVEMENTS.operations,accounts=[['','Non associato'],...MOVEMENTS.accounts.map(i=>[i.id,i.name])],instruments=[['','Seleziona strumento'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
+ const op=f.operation??'Acquisto';
+ view('<p class="back"><a href="'+movementHref(item?.id)+'">Annulla e torna indietro</a></p><h1 class="page">'+(item?'Rettifica movimento':'Nuovo movimento')+'</h1><section class="block"><p class="note">Registra esclusivamente dati di eseguito o documentati. Il campo imposta vuoto significa non nota; zero significa confermata assente. I salvataggi sono locali al database SQLite: la persistenza remota patrimoniale sarà collaudata nella fase 10.</p>'+(item?.imported?'<p class="note">La rettifica conserva il riferimento originale nell’audit e non riutilizza le stime Excel. Verifica costi, cambio e coefficiente contro la documentazione dell’intermediario.</p>':'')+'<form id="movement-form" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',op,ops.map(o=>[o,o]),true)+movementInput('operation_date',f.operation_date,true)+movementInput('settlement_date',f.settlement_date)+movementOptions('instrument_id',f.instrument_id,instruments)+movementOptions('account_id',f.account_id,accounts)+[...movementNumbers].map(k=>movementInput(k,f[k])).join('')+movementInput('sequence',item?.sequence)+movementInput('notes',f.notes)+movementInput('reason',null,!!item)+'</div><p class="note">Sequenza vuota: inserimento in coda alla giornata. In rettifica, la sequenza originale è mantenuta se la data non cambia; per una nuova data lascia vuoto per accodare.</p><label class="movement-check"><input type="checkbox" name="confirmDuplicate"> Confermo un possibile duplicato, motivandolo</label>'+(item?.imported?'<label class="movement-check"><input type="checkbox" name="confirmImported" required> Confermo di aver verificato i valori importati</label>':'')+'<div class="actions"><button class="btn primary" type="submit">Salva '+(item?'rettifica':'movimento')+'</button><a class="btn" href="'+movementHref(item?.id)+'">Annulla</a></div></form></section>');
+ refreshMovementFields();
+}
+function refreshMovementFields(){
+ const form=document.getElementById('movement-form');if(!form)return;
+ const op=form.elements.operation.value,i=movementInstrument(Number(form.elements.instrument_id.value)),trade=mvTrade(op),income=mvIncome(op),split=op==='Frazionamento';
+ const allowed=new Set(trade?['quantity','price','commission_eur','tobin_eur','actual_tax_eur',...(i?.quotation==='% nominale'?['accrued_eur',...(op==='Acquisto'?[]:['issue_discount_eur'])]:[]),...(i?.currency&&i.currency!=='EUR'?['fx_rate']:[]),...(i?.indexed?['index_ratio']:[])]:split?['quantity']:income?['amount_eur','actual_tax_eur']:['amount_eur']);
+ const required=new Set(trade?['quantity','price','commission_eur','tobin_eur',...(i?.quotation==='% nominale'?['accrued_eur']:[]),...(i?.currency&&i.currency!=='EUR'?['fx_rate']:[]),...(i?.indexed?['index_ratio']:[])]:split?['quantity']:['amount_eur']);
+ for(const k of movementNumbers){const input=form.elements.namedItem(k);input.disabled=!allowed.has(k);input.required=required.has(k);input.closest('label').hidden=!allowed.has(k);}
+ form.elements.instrument_id.required=trade||income||split;
+}
+function movementValue(raw,k){
+ const v=String(raw??'').trim();if(!v)return null;
+ if(['operation_date','settlement_date','from','to'].includes(k)){const d=PortfolioControls.isoDate(v);if(!d)throw Error('Data non valida: '+v);return d;}
+ if(['instrument_id','account_id','sequence'].includes(k)){if(!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v)))throw Error('Identificativo o sequenza non validi.');return Number(v);}
+ if(movementNumbers.has(k)){if(!/^-?\d+(?:,\d+)?$/.test(v))throw Error('Usa la virgola come separatore decimale: '+movementFields[k]);return v.replace(',','.');}
+ return v;
+}
+async function saveMovement(form){
+ const done=PortfolioUI.busy('movement-save','Verifica e salvataggio movimento…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash,item=MOVEMENTS.items.find(i=>String(i.id)===hash.split('/')[2]);
+ const controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ try{
+  const fields={};for(const k of Object.keys(movementFields)){const el=form.elements.namedItem(k);if(el&&!el.disabled)fields[k]=movementValue(el.value,k);}
+  const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
+  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+  const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;
+  PortfolioUI.notify('Movimento salvato nel database locale.','success');
+  if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
+ }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+
 // ---------------------------------------------------------------- eventi
 async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='movement-reset'){movementFilters={};movementLimit=60;renderMovementRegister();return;}
+  if(a==='movement-more'){movementLimit+=60;const y=window.scrollY;renderMovementRegister();window.scrollTo(0,y);return;}
   if(a==='catalogue-filter'){catalogueFilter=b.dataset.k;document.querySelectorAll('[data-act=catalogue-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));listCatalogue();return;}
   if(a==='catalogue-add-plan'){const box=document.getElementById('catalogue-plans');if(box.children.length<60){box.insertAdjacentHTML('beforeend',planRow());PortfolioControls.mount(box);box.lastElementChild.querySelector('input').focus();}return;}
   if(a==='catalogue-remove-plan'){b.closest('.catalogue-plan')?.remove();return;}
@@ -862,10 +940,13 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='movement-form'){e.preventDefault();saveMovement(e.target);return;}
+  if(e.target.id==='movement-filters'){e.preventDefault();try{const f=e.target.elements,from=movementValue(f.from.value,'from'),to=movementValue(f.to.value,'to');if(from&&to&&from>to)throw Error('Intervallo date non valido.');movementFilters={operation:f.operation.value,instrument_id:f.instrument_id.value,from,to};movementLimit=60;renderMovementRegister();}catch(err){PortfolioUI.notify(err.message,'error');}return;}
   if(e.target.id==='catalogue-form'){e.preventDefault();saveCatalogue(e.target);return;}
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
+  if(e.target.closest('#movement-form')&&['operation','instrument_id'].includes(e.target.name)){refreshMovementFields();return;}
   const s = e.target.closest('select[data-act]');
   if (!s) return;
   if(s.dataset.act==='summaryscope'){summaryScope=s.value;const y=window.scrollY;renderHome();window.scrollTo(0,y);document.querySelector('[data-act=summaryscope]')?.focus();return;}
