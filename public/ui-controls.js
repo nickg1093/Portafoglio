@@ -52,7 +52,7 @@ window.PortfolioControls=(()=>{
   input.value=kind==='date'?displayDate(initial):time(initial);
   const wrap=document.createElement('div');wrap.className='control-picker';input.before(wrap);wrap.append(input);
   const valid=()=>{const v=input.value.trim(),ok=!v||(kind==='date'?isoDate(v):time(v));input.setCustomValidity(ok?'':kind==='date'?'Inserisci una data valida (GG/MM/AAAA).':'Inserisci un orario valido (HH:MM).');return ok;};
-  input.addEventListener('input',valid);input.addEventListener('change',valid);
+  input.addEventListener('input',valid);input.addEventListener('change',()=>{if(valid()&&kind==='date'&&input.value.trim())input.value=displayDate(input.value.trim());});
   function commit(v){input.value=v;valid();close();input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
   const trigger=button('',()=>open(trigger,title,root=>{
    if(kind==='date'){

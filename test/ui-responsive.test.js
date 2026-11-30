@@ -28,10 +28,16 @@ async function until(fn,ms=12000){const end=Date.now()+ms;while(Date.now()<end){
 async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const base='http://127.0.0.1:'+server.address().port,profile=fs.mkdtempSync(path.join(os.tmpdir(),'portfolio-ui-'));
- const chrome=spawn(browser,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+ let chrome,chromeLog='';
+ function launch(){chromeLog='';const p=spawn(browser,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});p.stderr.on('data',b=>{chromeLog=(chromeLog+b.toString()).slice(-4000);});return p;}
  let ws,serial=0;const pending=new Map(),errors=[];
  try{
-  const port=await until(()=>{try{return fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]}catch{return null}});
+  let port;
+  for(let attempt=0;attempt<2&&!port;attempt++){
+   chrome=launch();
+   try{port=await until(()=>{if(chrome.exitCode!=null)throw Error('CHROME_EXIT_'+chrome.exitCode);try{return fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]}catch{return null}},30000);}
+   catch(e){console.error('Chrome startup attempt '+(attempt+1)+': '+e.message+'\n'+chromeLog);chrome.kill('SIGKILL');await wait(700);fs.rmSync(path.join(profile,'DevToolsActivePort'),{force:true});if(attempt===1)throw e;}
+  }
   const tab=await until(async()=>{try{return (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page')}catch{return null}});
   ws=new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
@@ -45,7 +51,7 @@ async function run(){
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
     for(const route of ['','#/movimenti','#/calendario','#/simula','#/fisco','#/strumenti']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')));
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
@@ -110,6 +116,6 @@ async function run(){
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);
   assert.deepEqual(errors,[]);console.log('PASS: login layout, no emoji and no uncaught browser exceptions');
- }finally{ws?.close();chrome.kill();server.close();await wait(500);fs.rmSync(profile,{recursive:true,force:true});}
+ }finally{ws?.close();chrome?.kill();server.close();await wait(500);fs.rmSync(profile,{recursive:true,force:true});}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
