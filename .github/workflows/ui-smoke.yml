@@ -9,6 +9,8 @@ on:
       - 'test/ui-responsive.test.js'
       - 'test/portfolio-summary.test.js'
       - 'lib/portfolio-summary.js'
+      - 'lib/instrument-catalogue.js'
+      - 'test/instrument-catalogue.test.js'
       - 'server.js'
       - '.github/workflows/ui-smoke.yml'
 permissions:
@@ -31,4 +33,5 @@ jobs:
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js
+      - run: node test/instrument-catalogue.test.js
       - run: node test/ui-responsive.test.js

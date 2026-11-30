@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {save,list}=require('../lib/instrument-catalogue');
+const db=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+const fields={ticker:'TEST',name:'Titolo sintetico',isin_held:'IE00B4L5Y983',instrument_type:'ETF',quotation:'Unità',currency:'EUR'};
+const a=save(db,{fields});assert.equal(a.ok,true);assert.equal(a.storage,'sqlite_local');
+assert.throws(()=>save(db,{fields}),/già presente/);
+assert.throws(()=>save(db,{fields:{...fields,ticker:'INVALID',isin_held:'IE00B4L5Y984'}}),/controllo/);
+assert.throws(()=>save(db,{id:a.id,revision:'old',fields}),/aggiornata altrove/);
+const b=save(db,{id:a.id,revision:a.revision,fields:{...fields,name:'Titolo aggiornato'}});
+db.exec("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,1,'Acquisto','2','100','1','0','0')");
+assert.throws(()=>save(db,{id:a.id,revision:b.revision,fields:{...fields,currency:'USD'}}),/protette/);
+const c=save(db,{id:a.id,revision:b.revision,fields:{name:'Nome corretto'}});assert.equal(c.ok,true);
+const r=list(db,{now:'2026-12-01T10:00:00.000Z'});assert.equal(r.items[0].locked,true);assert.equal(r.items[0].fields.name,'Nome corretto');assert.equal(r.items[0].position.cost,'201');
+assert.equal(db.prepare('SELECT count(*) AS n FROM audit_log').get().n,3);
+db.close();console.log('PASS: catalogue validation, duplicate prevention, revision conflicts, linked history protection, transaction and audit log');

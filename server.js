@@ -256,6 +256,30 @@ app.post('/api/simula', requireAuth, sameOrigin, json, async (req, res) => {
 
 // Phase 9.2: opt-in, read-only SQLite; no automatic migration or Excel fallback.
 // A missing database is an explicit state, never an empty portfolio.
+// Catalogue; only the configured local database, never the workbook or public cache.
+function instrumentDb(req,res,write){
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename)){res.status(write?409:200).json(write?{errore:'Archivio gestionale non collegato.'}:{status:'unconfigured'});return;}
+ if(process.memoryUsage.rss()>350*1024*1024){res.status(503).json({errore:'Archivio temporaneamente non disponibile.'});return;}
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:!write});
+  db.exec('PRAGMA foreign_keys=ON;PRAGMA busy_timeout=1000');
+  if(db.prepare('PRAGMA user_version').get().user_version!==2)throw Error('DATABASE_MIGRATION_REQUIRED');
+  const catalogue=require('./lib/instrument-catalogue');
+  if(!write)db.exec('PRAGMA query_only=ON;BEGIN');
+  const result=write?catalogue.save(db,req.body):catalogue.list(db);
+  if(!write)db.exec('COMMIT');
+  res.json(result);
+ }catch(e){res.status([400,404,409].includes(e.status)?e.status:503).json({errore:[400,404,409].includes(e.status)?e.message:'Anagrafica non disponibile.'});}
+ finally{db?.close();}
+}
+app.get('/api/instruments',requireAuth,(req,res)=>instrumentDb(req,res,false));
+app.post('/api/instruments',requireAuth,sameOrigin,json,(req,res)=>{
+ if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
+ instrumentDb(req,res,true);
+});
+
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});
