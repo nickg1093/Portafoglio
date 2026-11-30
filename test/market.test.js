@@ -22,7 +22,7 @@ async function run(){
  eq(http.lexicalJSON('{"x":1.123456789012345678}').x,'1.123456789012345678');
  const foi=idx.parseFoiLatest('<p>Periodo di riferimento: OTTOBRE 2026 (aggiornamento mensile)</p><p>Indice generale FOI (base di riferimento 2025=100)<sup>*</sup> 105,4</p><p>base di riferimento 2025=100, il coefficiente di raccordo con la precedente base 2015=100 è 1,214</p>',now);
  eq(foi.map(r=>r.value),['105.4','1.214']);eq(cat.foiRebases(now).map(r=>r.value),['1.373','1.071','1.214']);
- eq(cat.foiCatalog('2026-10').map(x=>x.base),[2010,2015,2025]);
+ eq(cat.foiCatalog('2026-10').map(x=>x.base),[1995,2010,2015,2025]);
  const spec={selectors:{FREQ:'M',REF_AREA:'IT',DATA_TYPE:'55',MEASURE:'4',E_COICOP_REV_ISTAT:'00ST'},base:2015,start:'2025-12',end:'2025-12',now,finalStatuses:['A']};
  const csv='FREQ,REF_AREA,DATA_TYPE,MEASURE,E_COICOP_REV_ISTAT,TIME_PERIOD,OBS_VALUE,OBS_STATUS\nM,IT,55,4,00ST,2025-12,121.5,A\nM,IT,55,4,00,2025-12,120,A';
  eq(idx.parseFoiCSV(csv,spec).map(r=>r.value),['121.5']);fail(()=>idx.parseFoiCSV(csv,{...spec,selectors:{REF_AREA:'XX'}}),/EMPTY/);
