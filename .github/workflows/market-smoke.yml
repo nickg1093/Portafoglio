@@ -19,6 +19,7 @@ on:
       - 'test/market-official-pdf.test.js'
       - 'tools/market-official-pdf.js'
       - 'tools/market-zip-probe.py'
+      - 'tools/market-csd-check.js'
 concurrency:
   group: market-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -83,4 +84,7 @@ jobs:
           persist-credentials: false
       - name: Install system PDF extractor only on CI runner
         run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils)
-      - run: python3 tools/market-zip-probe.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node tools/market-csd-check.js

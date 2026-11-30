@@ -22,7 +22,8 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-def probe(series, url):
+def probe(series, url, target=None):
+    target=target or TARGETS[series]
     req = Request(url, headers={"User-Agent": "Portafoglio personal market-data/1.0", "Accept": "application/zip,application/octet-stream"})
     with build_opener(NoRedirect()).open(req, timeout=15) as r:
         raw = r.read(LIMIT+1)
@@ -35,7 +36,7 @@ def probe(series, url):
         result=[]
         for i in members:
             name=PurePosixPath(i.filename).name
-            if name != TARGETS[series]+'.pdf':
+            if name != target+'.pdf':
                 continue
             if i.flag_bits & 1 or i.file_size>500_000:
                 raise ValueError("ZIP_MEMBER_LIMIT")
@@ -53,6 +54,17 @@ def probe(series, url):
             result.append(record)
         return {"series":series,"member_count":len(members),"members":result,"target_found":bool(result)}
 if __name__=="__main__":
+    if len(sys.argv)==4:
+        series, target, month=sys.argv[1:]
+        if series not in URLS or not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}\d",target) or not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",month):
+            sys.exit("INVALID_ARGUMENT")
+        # Known monthly archive path structure; HTTP absence is not a data value.
+        y,m=month.split("-")
+        url=URLS[series].replace("/2026/11/",f"/{y}/{m}/").replace("20261101",f"{y}{m}01")
+        result=probe(series,url,target)
+        if not result["target_found"]: sys.exit("ISIN_NOT_IN_ARCHIVE")
+        print(json.dumps({"sourceUrl":url,"text":result["members"][0]["pdf_text"]},ensure_ascii=False))
+        sys.exit(0)
     failed=False
     for series,url in URLS.items():
         try: print(json.dumps(probe(series,url),ensure_ascii=False))
