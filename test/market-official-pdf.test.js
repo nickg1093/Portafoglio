@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {parseMefText,parseBdiPayments}=require('../lib/market/official-pdf');
+const now='2026-11-30T00:00:00.000Z',url='https://www.dt.mef.gov.it/export/sites/sitodt/modules/documenti_it/debito_pubblico/coefficienti_indicizzazione/btp_italia_20300628/Coefficienti-di-indicizzazione-BTP-Italia-dicembre-2023-28.06.2030.pdf';
+const spec={isin:'IT0005496994',month:'2023-12',base:2015,now,sourceUrl:url};
+const first='1,00794 1,00791 1,00789 1,00786 1,00783 1,00781 1,00778 1,00775 1,00772 1,00770 1,00767 1,00764 1,00762 1,00759 1,00756 1,00754 1,00751 1,00748 1,00745 1,00743 1,00740 1,00737 1,00735 1,00732 1,00729 1,00727 1,00724'.split(' ');
+const text='COEFFICIENTI di INDICIZZAZIONE\nIT0005496994\n(base 28/06/2023) (base 28/12/2023)\n'+first.map((v,i)=>String(i+1).padStart(2,'0')+'/12/2023 '+v).join('\n')+'\n28/12/2023 1,00721* 1,00000\n29/12/2023 0,99997\n30/12/2023 0,99995\n31/12/2023 0,99992\n espresso in base 2015=100';
+const rows=parseMefText(text,spec);assert.equal(rows.length,32);assert.equal(rows[27].metadata.role,'coupon');assert.equal(rows[28].metadata.referenceDate,'2023-12-28');assert.equal(rows[28].value,'1');assert.equal(rows[31].value,'0.99992');
+assert.throws(()=>parseMefText(text.replace('29/12/2023 0,99997',''),spec),/INCOMPLETE/);
+const b=parseBdiPayments('BTP ITALIA - IMPORTI IN PAGAMENTO\nIT0005532723 BTP ITALIA EX 14.03.2023/28 16-03-2026 10,0119000000 1,1900000000',{year:2026,sourceUrl:'https://www.bancaditalia.it/compiti/operazioni-mef/btp-indicizzati/documenti/BTP-Italia-2026.pdf'});
+assert.deepEqual([b[0].paymentDate,b[0].interestPer1000,b[0].capitalPer1000],['2026-03-16','10.0119','1.19']);
+console.log('PASS: MEF month coverage and distinct coupon/trading reference, BDI payment extraction');
