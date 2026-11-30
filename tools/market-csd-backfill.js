@@ -8,10 +8,11 @@ const {floorReference}=require('../lib/market/mef');
 const {reconcileCsd}=require('../lib/market/csd-coefficients');
 const {contract,contractFor,couponDates,ISIN}=require('../lib/market-contracts');
 const {months}=require('../lib/market-sync');
+const {positive}=require('../lib/market-store');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function acquire(start,end,{extractImpl=extract,observations=foiSeed(),now=new Date().toISOString()}={}){
  const window=months(start,end);if(window.length>12||start<'2023-03'||end>now.slice(0,7))throw Error('CSD_RANGE');
- const table={};for(const r of observations){if(r.kind!=='index'||!r.series_key.startsWith('FOI:')||r.quality!=='verified')continue;const x={value:r.value,base:Number(r.unit.slice(1)),verified:true},old=table[r.period];if(old&&(old.value!==x.value||old.base!==x.base)){delete table[r.period];continue;}table[r.period]=x;}
+ const table={},conflicts=new Set();for(const r of observations){if(r.kind!=='index'||!r.series_key.startsWith('FOI:')||r.quality!=='verified')continue;if(conflicts.has(r.period))continue;const x={value:positive(r.value),base:Number(r.unit.slice(1)),verified:true},old=table[r.period];if(old&&(old.value!==x.value||old.base!==x.base)){delete table[r.period];conflicts.add(r.period);continue;}table[r.period]=x;}
  const dates=couponDates(),rows=[],report=[];
  for(const month of window){
   // A single-reference CSD parser cannot verify a two-reference coupon month.

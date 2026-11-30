@@ -17,6 +17,9 @@ async function run(){
  const key='11'.repeat(32),id=shardFor(rows[0]);const a=createPersistence(store,transport,key);
  a.store.write(rows);assert.equal((await a.persist()).pending,1);fail=false;assert.equal((await a.persist()).pending,0);assert.equal(writes,2);
  db.exec('DELETE FROM market_observations');const b=createPersistence(store,transport,key);assert.equal((await b.restore()).restored,1);assert.equal(store.exact('price',rows[0].series_key,rows[0].period)[0].value,'101.26');assert.equal(b.pendingCount(),0);
+ const same={...rows[0],fetched_at:'2026-11-30T23:00:00.000Z'};
+ assert.equal(b.store.write([same]),0);assert.equal(b.pendingCount(),0);
+ assert.equal(b.store.write([{...same,value:'101.27'}]),1);assert.equal(b.pendingCount(),1);
  console.log('PASS: authorized history validation, retry and restore with encrypted mock transport');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
