@@ -9,9 +9,11 @@ from zipfile import ZipFile
 import re
 import sys
 import json
+from subprocess import run, PIPE
 
-LIMIT = 2_000_000
-EXPANDED = 10_000_000
+LIMIT = 8_000_000
+EXPANDED = 80_000_000
+TARGETS = {'FOI': 'IT0005532723', 'HICP': 'IT0004545890'}
 URLS = {
     "FOI": "https://www.euronext.com/sites/default/files/MONTE_TITOLI/Coefficienti_Istat/2026/11/Istat_20261101.zip",
     "HICP": "https://www.euronext.com/sites/default/files/MONTE_TITOLI/Coefficienti_Eurostat/2026/11/Eurostat_Definitivo_20261101.zip",
@@ -28,14 +30,20 @@ def probe(series, url):
         raise ValueError("ZIP_LIMIT")
     with ZipFile(BytesIO(raw)) as z:
         members=[i for i in z.infolist() if not i.is_dir()]
-        if len(members)>100 or sum(i.file_size for i in members)>EXPANDED:
+        if len(members)>600 or sum(i.file_size for i in members)>EXPANDED:
             raise ValueError("ZIP_EXPANSION_LIMIT")
         result=[]
         for i in members:
-            if i.flag_bits & 1 or i.file_size>EXPANDED:
+            name=PurePosixPath(i.filename).name
+            if name != TARGETS[series]+'.pdf':
+                continue
+            if i.flag_bits & 1 or i.file_size>500_000:
                 raise ValueError("ZIP_MEMBER_LIMIT")
             data=z.read(i)
-            record={"name":PurePosixPath(i.filename).name,"bytes":len(data)}
+            record={"name":name,"bytes":len(data)}
+            result_pdf=run(['pdftotext','-layout','-enc','UTF-8','-','-'],input=data,stdout=PIPE,stderr=PIPE,timeout=15,check=True)
+            if len(result_pdf.stdout)>200_000: raise ValueError('PDF_TEXT_LIMIT')
+            record['pdf_text']=result_pdf.stdout.decode('utf-8')
             if PurePosixPath(i.filename).suffix.lower() in {".txt",".csv",".dat",".asc"}:
                 try: text=data.decode("utf-8-sig")
                 except UnicodeDecodeError: text=data.decode("cp1252")
@@ -43,12 +51,12 @@ def probe(series, url):
                 record["sample"]=lines[:3]
                 record["target"]=[line for line in lines if "IT0005532723" in line or "IT0005532715" in line][:4]
             result.append(record)
-        return {"series":series,"members":result}
+        return {"series":series,"member_count":len(members),"members":result,"target_found":bool(result)}
 if __name__=="__main__":
     failed=False
     for series,url in URLS.items():
         try: print(json.dumps(probe(series,url),ensure_ascii=False))
         except Exception as e:
             failed=True
-            print(json.dumps({"series":series,"error":type(e).__name__,"code":getattr(e,"code",None)}))
+            print(json.dumps({"series":series,"error":type(e).__name__,"code":getattr(e,"code",None),"detail":str(e)[:100]}))
     sys.exit(1 if failed else 0)
