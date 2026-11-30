@@ -10,3 +10,6 @@ const rt=createMarketRuntime(db,{clock:()=>now});
 await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
 assert.equal(instrumentsFromDatabase(db).expected,0);
 console.log('PASS: database-only cache runtime bootstrap, no workbook and idempotent seed');})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
+
+const {milanSession}=require('../lib/market-calendar');
+assert.equal(milanSession('2026-04-03'),false);assert.equal(milanSession('2026-06-02'),true);assert.equal(milanSession('2027-12-24'),true);assert.equal(milanSession('2025-08-15'),false);assert.throws(()=>milanSession('2028-01-03'),/UNCONFIRMED/);
