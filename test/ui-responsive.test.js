@@ -8,12 +8,14 @@ const data={kpi:{patrimonio:125000.12,varGiorno:100,incassoNetto:124000,guadagno
  classi:{A:{nome:'A — Azionario',valore:85000,peso:.68,target:.7},O:{nome:'O — Obbligazionario',valore:40000,peso:.32,target:.3}},
  posizioni:[{tk:'TEST',nome:'Strumento sintetico con denominazione lunga per verificare la leggibilità',peso:.68,mkt:85000.12,pl:3000,plp:.04,cls:'A',fonte:'Test'}],
  incassi:[{data:'2027-01-15',evento:'Cedola',tk:'TEST',lordo:100,netto:87.5}],movimenti:[],report:[],chiusi:[],zainetto:[],strumenti:[{tk:'TEST',nome:'Strumento sintetico',posseduto:true}],tipi:['Azione'],nomi:{TEST:'Strumento sintetico'},aggiornato:'2026-11-30T12:00:00Z',origine:'Fixture di test'};
+const summary={status:'ready',asOf:'2026-11-30',total:'125430.50',totalStatus:'provisional',securities:{value:'110000',partial:'110000',covered:1,total:1,status:'verified',cost:'100000'},liquidity:{value:'15430.50',status:'provisional',accounts:[{name:'Conto sintetico',currency:'EUR',value:'15430.50',date:'2026-11-30',status:'provisional'}]},positions:[{id:1,ticker:'TEST',name:'Strumento sintetico con denominazione lunga',value:'110000',cost:'100000',unrealized:'10000',proceedsGross:'100',proceedsNet:'75',status:'verified',priceDate:'2026-11-30',priceAt:'2026-11-30T18:35:00Z',priceStatus:'verified',source:'AUTHORIZED_HISTORY'}],allocation:[{key:'A',name:'Azionario',weight:'1',value:'110000'}],performance:{period:{start:'2025-01-01',end:'2026-11-30'},groups:{portfolio:{net:{xirr:{value:null,status:'unavailable'},twr:{value:null,status:'unavailable'}}},securities:{gross:{xirr:{value:'0.0425',status:'provisional'},twr:{value:null,status:'unavailable'}}}}},tax:{year:'2026',actual:'75',estimated:'75',ftt:'0',stamp:null,availableLosses:null,pending:1,reconcile:0},history:[],warnings:['Liquidità non riconciliata']};
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/summary'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(summary));},700);}
  if(url==='/api/data'||url==='/api/devices'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail&&url==='/api/data'){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(url==='/api/data'?data:{dispositivi:[]}));},url==='/api/data'?700:0);}
  if(url==='/login.js'||url==='/webauthn.js'){res.setHeader('Content-Type','application/javascript');return res.end('');}
  if(!files[url]){res.statusCode=404;return res.end();}
@@ -53,9 +55,14 @@ async function run(){
   await ev('document.querySelector(".more-menu [data-tab=fisco]").click()');await until(()=>ev('document.getElementById("app").dataset.view==="fisco"'));
   assert.equal(await ev('document.querySelector(".nav-more").open'),false);
   await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));
+  assert.equal(await ev('dt("2026-11-30")==="30/11/2026" && tm("2026-11-30T18:35:00Z")==="19:35" && tm("2026-07-01T18:35:00Z")==="20:35" && summaryDecimal("125430.50")==="125.430,50 €"'),true);
+  await ev('document.querySelector("[data-act=summaryscope]").value="securities";document.querySelector("[data-act=summaryscope]").dispatchEvent(new Event("change",{bubbles:true}))');
+  await ev('document.querySelector("[data-act=summarymode][data-k=gross]").click()');
+  assert.equal(await ev('document.querySelector(".summary-rates").textContent.includes("4,25%")'),true);
+  await ev('document.querySelector(".summary-position summary").click()');assert.equal(await ev('document.querySelector(".summary-position").open'),true);
   await ev('document.querySelector("[data-act=reload]").click()');
   assert.equal(await ev('document.querySelector("[data-act=reload]").disabled && !document.getElementById("ui-progress").hidden'),true);
-  await until(()=>ev('!document.getElementById("ui-notice").hidden && document.getElementById("ui-notice").textContent.includes("Dati aggiornati")'));
+  await until(()=>ev('!document.getElementById("ui-notice").hidden && document.getElementById("ui-notice").textContent.includes("Sintesi aggiornata")'));
   fail=true;await ev('document.querySelector("[data-act=reload]").click()');
   await until(()=>ev('!document.getElementById("ui-error").hidden && !!document.querySelector(".hero")'));
   assert.equal(await ev('document.getElementById("ui-progress").hidden && !document.querySelector("[data-act=reload]").disabled'),true);

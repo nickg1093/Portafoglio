@@ -279,3 +279,8 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 .summary-allocation-row small{grid-column:1/-1;color:var(--muted);font-size:var(--fs-xs)}
 .summary-allocation-row strong{text-align:right}
 @media(hover:hover){.summary-details summary:hover{background:var(--accent-soft);color:var(--accent)}}
+
+/* Full Italian dates must not be clipped in compact movement rows. */
+.mv{grid-template-columns:minmax(76px,auto) minmax(0,1fr) minmax(0,auto)}
+.mv-d{font-size:var(--fs-xs);white-space:normal;overflow-wrap:normal}
+@media(max-width:359px){.mv{grid-template-columns:minmax(0,1fr) auto}.mv-d{grid-column:1/-1}}

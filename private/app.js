@@ -1,7 +1,7 @@
 'use strict';
 // Portafoglio — piattaforma di consultazione (sola lettura). Viste: #/ (panoramica), #/t/TICKER, #/movimenti, #/calendario, #/fisco
-const eur = (v, d = 0) => v == null || isNaN(v) ? '–' : (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
-const pct = (v, d = 1) => v == null || isNaN(v) ? '–' : (v * 100).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+const eur = (v, d = 2) => v == null || isNaN(v) ? '–' : (Math.abs(v) < 0.005 ? 0 : v).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
+const pct = (v, d = 2) => v == null || isNaN(v) ? '–' : (v * 100).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
 const sgn = (v) => (v > 0 ? '+' : '');
 const cls = (v) => (v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : '');
 const num = (v, d = 4) => v == null ? '–' : v.toLocaleString('it-IT', { maximumFractionDigits: d, useGrouping: 'always' });
@@ -32,7 +32,7 @@ async function loadLegacy(force, keep, button=null) {
   return true;
  }catch(e){
   if(DATA){PortfolioUI.notify('Aggiornamento non riuscito. Restano visibili i dati precedenti.','error');}
-  else view('<div class="err" role="alert"><strong>Dati non disponibili.</strong><p>'+esc(e.message)+'</p></div><div class="actions"><button class="btn primary" data-act="reload">Riprova</button><button class="btn" data-act="upload">Carica il file Excel</button></div>');
+  else if(!homeRoute())view('<div class="err" role="alert"><strong>Dati non disponibili.</strong><p>'+esc(e.message)+'</p></div><div class="actions"><button class="btn primary" data-act="reload">Riprova</button><button class="btn" data-act="upload">Carica il file Excel</button></div>');
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
@@ -210,7 +210,7 @@ function renderInstrument(tk) {
   // proventi per anno
   const perAnno = {};
   for (const m of mv.filter((m) => INC.includes(m.op))) {
-    const y = new Date(m.data).getFullYear();
+    const y = Number(dt(m.data).slice(-4));
     (perAnno[y] = perAnno[y] || { lordo: 0, netto: 0 });
     perAnno[y].lordo += m.importo || 0; perAnno[y].netto += m.flussoNetto || 0;
   }
@@ -335,7 +335,7 @@ const STRUTT_INFO = {
   'CCTeu': 'Tasso variabile: Euribor 6 mesi + spread, rateo ACT/360. Le cedole future non sono note: stimate uguali a quella in corso.',
   'Variabile': 'Tasso variabile: cedola in corso; le future sono stimate uguali.',
 };
-const mese = (k) => { const [y, m] = String(k).split('-').map(Number); return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('it-IT', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(k); };
+const mese = (k) => { const m=/^(\d{4})-(\d{2})$/.exec(String(k));return m?m[2]+'/'+m[1]:'–'; };
 function strutturaSection(p) {
   const s = p.struttura, c = s.ci;
   return `<section class="block">
@@ -404,7 +404,7 @@ function movList(list, showTk, limit) {
   const shown = limit ? list.slice(0, limit) : list;
   let month = '';
   const out = shown.map((m) => {
-    const mo = dt(m.data, { month: 'long', year: 'numeric' });
+    const mo = dt(m.data).slice(3);
     const head = mo !== month ? `<p class="month">${esc(mo)}</p>` : '';
     month = mo;
     const extra = movExtra(m);
@@ -420,9 +420,9 @@ function movList(list, showTk, limit) {
 function renderMovimenti() {
   const all = DATA.movimenti;
   const tks = [...new Set(all.map((m) => m.tk).filter(Boolean))].sort();
-  const anni = [...new Set(all.map((m) => new Date(m.data).getFullYear()))].sort((a, b) => b - a);
+  const anni = [...new Set(all.map((m) => Number(dt(m.data).slice(-4))))].sort((a, b) => b - a);
   const tipo = { tutti: () => true, acquisti: (m) => m.op === 'Acquisto', vendite: (m) => m.op === 'Vendita' || m.op === 'Rimborso', proventi: (m) => INC.includes(m.op), spese: (m) => COST.includes(m.op) };
-  const list = all.filter((m) => tipo[UI.mvTipo](m) && (!UI.mvTk || m.tk === UI.mvTk) && (!UI.mvAnno || new Date(m.data).getFullYear() === +UI.mvAnno));
+  const list = all.filter((m) => tipo[UI.mvTipo](m) && (!UI.mvTk || m.tk === UI.mvTk) && (!UI.mvAnno || Number(dt(m.data).slice(-4)) === +UI.mvAnno));
   const S = (f, k) => list.filter(f).reduce((s, m) => s + (m[k] || 0), 0);
   view(`
   <h1 class="page">Movimenti</h1>
@@ -450,7 +450,7 @@ function renderMovimenti() {
 function renderCalendario() {
   const ev = DATA.incassi;
   const byYear = {};
-  for (const e of ev) { const y = new Date(e.data).getFullYear(); (byYear[y] = byYear[y] || []).push(e); }
+  for (const e of ev) { const y = Number(dt(e.data).slice(-4)); (byYear[y] = byYear[y] || []).push(e); }
   view(`
   <h1 class="page">Calendario</h1>
   <p class="intro">Cedole, rivalutazioni, premi e rimborsi previsti sulle quantità che possiedi oggi, alle date di pagamento (giorni lavorativi). "Stima" = importo che dipende da inflazione o tassi non ancora pubblicati. Dividendi delle azioni non inclusi.</p>
@@ -477,7 +477,7 @@ function renderFisco() {
     <h2>Minusvalenze (zainetto)</h2>
     <dl class="kv">
       <dt>Utilizzabili oggi</dt><dd class="big num gold">${eur(k.zainetto)}</dd>
-      ${d.zainetto.map((z) => `<dt>Nate nel ${z.origine}, scadono il 31/12/${z.scadenza}</dt><dd class="num ${z.scadenza <= new Date().getFullYear() + 1 ? 'warn' : ''}">${eur(z.residuo, 2)}</dd>`).join('')}
+      ${d.zainetto.map((z) => `<dt>Nate nel ${z.origine}, scadono il 31/12/${z.scadenza}</dt><dd class="num ${z.scadenza <= Number(dt(new Date()).slice(-4)) + 1 ? 'warn' : ''}">${eur(z.residuo, 2)}</dd>`).join('')}
       <dt>Tasse risparmiabili</dt><dd class="num">${eur(k.zainetto * 0.26)}</dd>
     </dl>
     <p class="note">Si usano contro plusvalenze di azioni, ETC, obbligazioni, titoli di Stato (al 48,08%) e certificati. Non contro i guadagni di ETF e fondi.</p>

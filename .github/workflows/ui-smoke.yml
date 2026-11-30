@@ -7,6 +7,9 @@ on:
       - 'private/**'
       - 'public/**'
       - 'test/ui-responsive.test.js'
+      - 'test/portfolio-summary.test.js'
+      - 'lib/portfolio-summary.js'
+      - 'server.js'
       - '.github/workflows/ui-smoke.yml'
 permissions:
   contents: read
@@ -27,4 +30,5 @@ jobs:
       - run: node --check private/app.js
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
+      - run: node test/portfolio-summary.test.js
       - run: node test/ui-responsive.test.js
