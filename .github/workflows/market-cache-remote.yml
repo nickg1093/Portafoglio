@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/market-cache-remote.yml'
+      - 'tools/market-cache-remote-check.js'
 permissions:
   contents: read
 concurrency:
