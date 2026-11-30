@@ -38,6 +38,8 @@ jobs:
       - run: node test/market-live-format.test.js
       - run: node test/market-backfill.test.js
       - run: node test/market-official-pdf.test.js
+      - run: node test/market-storage.test.js
+      - run: node test/market-persistence.test.js
       - run: node tools/market-live-check.js --coverage
       - name: Strict individual-source diagnostics
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
