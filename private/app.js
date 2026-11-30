@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(catalogueRoute()){document.getElementById('app').dataset.view='strumenti';setTab('strumenti');if(CATALOGUE)renderCatalogue();else if(!PortfolioUI.isBusy('catalogue'))loadCatalogue(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(homeRoute()){document.getElementById('app').dataset.view='home';setTab('home');if(SUMMARY)renderHome();else if(!PortfolioUI.isBusy('summary'))loadSummary(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(!DATA){if(!PortfolioUI.isBusy('data')){view('<p class="skeleton" role="status">Caricamento vista precedente…</p>');loadLegacy(false,keep);}return;}
   let h;try { h=decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch { h=''; }
@@ -68,7 +69,7 @@ function route(keep) {
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
-  document.querySelector('.nav-more')?.classList.toggle('is-current',['simula','fisco'].includes(t));
+  document.querySelector('.nav-more')?.classList.toggle('is-current',['calendario','simula','fisco'].includes(t));
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -111,7 +112,7 @@ function renderHome(){
  view('<h1 class="page">Sintesi patrimoniale</h1><header class="hero"><p class="label">Patrimonio complessivo</p><p class="total num">'+summaryDecimal(d.total)+'</p><p class="meta">'+dt(d.asOf)+' · '+summaryStatus(d.totalStatus)+'</p><div class="summary-kpis"><div><small>Investimenti</small><strong>'+summaryDecimal(s.value)+'</strong><small>'+s.covered+'/'+s.total+' posizioni valorizzate</small></div><div><small>Liquidità</small><strong>'+summaryDecimal(d.liquidity.value)+'</strong><small>'+summaryStatus(d.liquidity.status)+'</small></div><div><small>Costo di carico</small><strong>'+summaryDecimal(s.cost)+'</strong><small>Posizioni aperte</small></div></div>'+(s.value==null&&s.covered?'<p class="note">Controvalore parziale: '+summaryDecimal(s.partial)+'</p>':'')+info+'</header>'+
  '<section class="block dashboard-half"><h2>Allocazione investimenti</h2><p class="note">Peso sui soli titoli, liquidità esclusa.</p><div class="summary-allocation">'+d.allocation.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+summaryDecimal(a.weight,true)+'</strong><small>'+summaryDecimal(a.value)+'</small></div>').join('')+'</div></section>'+
  '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p></section>'+
- '<section class="block dashboard-full"><h2>Posizioni aperte</h2>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
+ '<section class="block dashboard-full"><h2>Posizioni aperte</h2><a class="btn" href="#/strumenti">Tutti gli strumenti '+summaryIcon('chevron-right')+'</a>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
  '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+summaryRow('Minusvalenze disponibili',t.availableLosses)+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale precedente '+summaryIcon('chevron-right')+'</a></section>'+
  '<section class="block dashboard-half"><h2>Liquidità</h2>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati, non ancora riconciliati.</p></section>'+
  '<section class="block dashboard-full"><h2>Storico patrimoniale registrato</h2>'+(d.history.length?'<details class="summary-details"><summary>Ultime '+d.history.length+' rilevazioni '+summaryIcon('chevron-down')+'</summary>'+d.history.map(r=>'<div class="summary-allocation-row"><span>'+dt(r.date)+'</span><strong>'+summaryDecimal(r.total)+'</strong><small>Indicativo</small></div>').join('')+'</details>':'<p class="note">Valorizzazioni storiche non disponibili.</p>')+'</section>'+actions);
@@ -753,12 +754,93 @@ async function removeDev(i) {
   box.innerHTML = `<p>Su Render, in Environment, imposta <strong>PASSKEYS</strong> con questo valore e salva: il dispositivo sarà escluso dal prossimo riavvio.</p><textarea readonly rows="4">${esc(j.passkeys)}</textarea>`;
 }
 
+
+let CATALOGUE=null,catalogueFilter='all',catalogueQuery='';
+const catalogueRoute=()=>currentSection()==='strumenti';
+const catalogueHref=id=>'#/strumenti'+(id==null?'':'/'+id);
+const fieldLabels={ticker:'Ticker',name:'Denominazione',isin_held:'ISIN detenuto',isin_quote:'ISIN quotazione',instrument_type:'Tipo',asset_class:'Classe',quotation:'Quotazione',currency:'Valuta',intermediary:'Intermediario',market_url:'Pagina Borsa Italiana',structure:'Struttura',coupon_rate:'Tasso cedolare (%)',coupons_per_year:'Cedole annue',maturity_date:'Scadenza',accrual_start:'Godimento',issue_price:'Prezzo emissione',nominal_unit:'Taglio nominale',loyalty_rate:'Premio fedeltà (%)',early_redemption_date:'Rimborso anticipato',base_index:'Indice base',buy_commission:'Commissione acquisto',sell_commission:'Commissione vendita',whitelist_share:'Quota white list (%)',ter:'TER (%)',target_weight:'Peso obiettivo (%)'};
+const dates=new Set(['maturity_date','accrual_start','early_redemption_date']);
+const percentages=new Set(['coupon_rate','loyalty_rate','whitelist_share','ter','target_weight','annual_rate']);
+const decimals=new Set(['issue_price','nominal_unit','base_index','buy_commission','sell_commission',...percentages]);
+function shiftDecimal(v,places){
+ if(v==null||v==='')return '';
+ const m=/^(\d+)(?:\.(\d+))?$/.exec(String(v));if(!m)throw Error('Numero non valido.');
+ const a=m[1],b=m[2]||'',s=a+b,k=a.length+places;
+ const result=k<=0?'0.'+'0'.repeat(-k)+s:k>=s.length?s+'0'.repeat(k-s.length):s.slice(0,k)+'.'+s.slice(k);
+ const [x,y='']=result.split('.'),f=y.replace(/0+$/,'');return x.replace(/^0+(?=\d)/,'')+(f?'.'+f:'');
+}
+function italianInput(v,k){if(v==null)return '';if(dates.has(k))return PortfolioControls.displayDate(v);if(percentages.has(k))return shiftDecimal(v,2).replace('.',',');return String(v).replace(decimals.has(k)?/\./g:/$^/g,',');}
+function inputValue(v,k){
+ v=String(v??'').trim();if(!v)return null;
+ if(dates.has(k)||k==='date_from'||k==='date_to'){const d=PortfolioControls.isoDate(v);if(!d)throw Error('Data non valida: '+v);return d;}
+ if(decimals.has(k)){if(!/^\d+(?:,\d+)?$/.test(v))throw Error('Usa la virgola come separatore decimale: '+(fieldLabels[k]??k));const n=v.replace(',','.');return percentages.has(k)?shiftDecimal(n,-2):n;}
+ return v;
+}
+async function loadCatalogue(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('catalogue',force?'Aggiornamento strumenti…':'Caricamento strumenti e anagrafica…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!CATALOGUE&&catalogueRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento strumenti…</p>');
+ try{CATALOGUE=await PortfolioUI.request('/api/instruments');if(catalogueRoute()){renderCatalogue();if(!keep)window.scrollTo(0,0);}if(force)PortfolioUI.notify(CATALOGUE.status==='ready'?'Strumenti aggiornati.':'Archivio gestionale non collegato.',CATALOGUE.status==='ready'?'success':'info');return CATALOGUE.status==='ready';}
+ catch(e){if(catalogueRoute()){if(CATALOGUE)renderCatalogue();else view('<h1 class="page">Strumenti</h1><section class="block"><p>Archivio non disponibile.</p><button class="btn primary" data-act="reload">Riprova</button></section>');}PortfolioUI.notify('Caricamento non riuscito: '+e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function listCatalogue(){
+ const root=document.getElementById('catalogue-list');if(!root||!CATALOGUE)return;
+ const q=catalogueQuery.toLocaleLowerCase('it-IT').trim();
+ const items=CATALOGUE.items.filter(i=>(catalogueFilter==='all'||(catalogueFilter==='open'?!!i.position:!i.position))&&[i.fields.ticker,i.fields.name,i.fields.isin_held,i.fields.isin_quote].some(v=>String(v??'').toLocaleLowerCase('it-IT').includes(q)));
+ root.innerHTML=items.length?items.map(i=>{const f=i.fields,p=i.position;return '<a class="catalogue-row" href="'+catalogueHref(i.id)+'"><span><strong>'+esc(f.ticker)+'</strong><small>'+esc(f.name)+'</small><small>'+esc(f.isin_held??'–')+' · '+esc(f.instrument_type)+'</small></span><span class="catalogue-value"><strong>'+summaryDecimal(p?.value)+'</strong><small>'+esc(p?summaryStatus(p.status):'Nessuna posizione aperta')+'</small></span>'+summaryIcon('chevron-right')+'</a>';}).join(''):'<p class="note">Nessuno strumento corrispondente.</p>';
+}
+function selectField(k,v,options,required=false){return '<label>'+esc(fieldLabels[k]??k)+'<select name="'+k+'" '+(required?'required':'')+'>'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';}
+function inputField(k,v,required=false){return '<label>'+esc(fieldLabels[k]??k)+'<input name="'+k+'" value="'+esc(italianInput(v,k))+'" '+(required?'required ':'')+(dates.has(k)?'data-picker="date" ':decimals.has(k)?'inputmode="decimal" ':'')+'maxlength="'+(k==='market_url'?500:160)+'" autocomplete="off"></label>';}
+function planRow(p={}){return '<div class="catalogue-plan"><label>Dal<input name="date_from" data-picker="date" value="'+esc(p.date_from??'')+'" required></label><label>Al<input name="date_to" data-picker="date" value="'+esc(p.date_to??'')+'" required></label><label>Tasso (%)<input name="annual_rate" inputmode="decimal" value="'+esc(italianInput(p.annual_rate,'annual_rate'))+'" required></label><label>Note<input name="notes" value="'+esc(p.notes??'')+'" maxlength="160"></label><button type="button" class="btn" data-act="catalogue-remove-plan">'+summaryIcon('close')+' Rimuovi periodo</button></div>';}
+function renderCatalogueForm(item){
+ const f=item?.fields??{},locked=item?.locked??false,opts=a=>a.map(x=>[x,x]),classes=[['','Non classificato'],...CATALOGUE.classes.map(c=>[c.value,c.label])];
+ if(f.asset_class&&!classes.some(x=>x[0]===f.asset_class))classes.push([f.asset_class,f.asset_class]);
+ const allTypes=[...CATALOGUE.types];if(f.instrument_type&&!allTypes.includes(f.instrument_type))allTypes.push(f.instrument_type);
+ const form=locked?inputField('name',f.name,true):inputField('ticker',f.ticker,true)+inputField('name',f.name,true)+inputField('isin_held',f.isin_held,true)+inputField('isin_quote',f.isin_quote)+selectField('instrument_type',f.instrument_type??'ETF',opts(allTypes),true)+selectField('asset_class',f.asset_class,classes)+selectField('quotation',f.quotation??'Unità',opts(['Unità','% nominale']),true)+inputField('currency',f.currency??'EUR',true)+inputField('intermediary',f.intermediary)+inputField('market_url',f.market_url);
+ const extra=locked?'':'<details class="summary-details"><summary>Condizioni contrattuali '+summaryIcon('chevron-down')+'</summary><div class="catalogue-form-grid">'+selectField('structure',f.structure,[['','Non applicabile'],...opts(CATALOGUE.structures)])+inputField('coupon_rate',f.coupon_rate)+selectField('coupons_per_year',f.coupons_per_year,[['','Non applicabile'],...opts(['0','1','2','3','4','6','12'])])+['accrual_start','maturity_date','issue_price','nominal_unit','loyalty_rate','early_redemption_date','base_index'].map(k=>inputField(k,f[k])).join('')+'</div><h3>Piano cedolare Step-up</h3><div id="catalogue-plans">'+(item?.plans??[]).map(planRow).join('')+'</div><button type="button" class="btn" data-act="catalogue-add-plan">'+summaryIcon('calendar')+' Aggiungi periodo</button></details><details class="summary-details"><summary>Costi e parametri '+summaryIcon('chevron-down')+'</summary><div class="catalogue-form-grid">'+['buy_commission','sell_commission','whitelist_share','ter','target_weight'].map(k=>inputField(k,f[k])).join('')+'</div></details>';
+ view('<p class="back"><a href="'+catalogueHref(item?.id)+'">Annulla</a></p><h1 class="page">'+(item?'Modifica anagrafica':'Nuovo strumento')+'</h1><section class="block">'+(locked?'<p class="note">Strumento associato allo storico: puoi correggere solo la denominazione.</p>':'<p class="note">Compila le condizioni come riportate nei documenti dello strumento.</p>')+'<form id="catalogue-form" class="catalogue-form"><div class="catalogue-form-grid">'+form+'</div>'+extra+'<p class="note">Salvataggio nel database locale. Il backup patrimoniale sarà attivato separatamente.</p><div class="actions"><button type="submit" class="btn primary">'+summaryIcon('check')+' Salva</button><a class="btn" href="'+catalogueHref(item?.id)+'">Annulla</a></div></form></section>');
+}
+function renderCatalogue(){
+ const app=document.getElementById('app');app.dataset.view='strumenti';setTab('strumenti');
+ const d=CATALOGUE;if(!d)return;
+ if(d.status!=='ready'){view('<h1 class="page">Strumenti</h1><section class="block"><h2>Archivio non collegato</h2><p>Il database gestionale non è ancora disponibile.</p><button class="btn primary" data-act="reload">Riprova</button> <a class="btn" href="#/legacy">Vista precedente</a></section>');return;}
+ const [,arg,edit]=location.hash.replace(/^#\/?/,'').split('/'),item=d.items.find(i=>String(i.id)===arg);
+ if(arg==='nuovo'||item&&edit==='modifica'){renderCatalogueForm(item);return;}
+ if(item){const f=item.fields,p=item.position;
+  const detail=Object.entries(f).filter(([k,v])=>v!=null&&v!==''&&k!=='name'&&k!=='ticker').map(([k,v])=>'<dt>'+esc(fieldLabels[k]??k)+'</dt><dd>'+esc(dates.has(k)?dt(v):percentages.has(k)?summaryDecimal(v,true):decimals.has(k)?String(v).replace('.',','):v)+'</dd>').join('');
+  view('<p class="back"><a href="#/strumenti">Strumenti</a></p><h1 class="page">'+esc(f.ticker)+'</h1><header class="hero"><p class="label">'+esc(f.name)+'</p><p class="total">'+summaryDecimal(p?.value)+'</p><p class="meta">'+(p?summaryStatus(p.status)+' · '+dt(d.asOf):'Nessuna posizione aperta')+'</p></header><section class="block"><h2>Posizione</h2><dl class="kv"><dt>Quantità</dt><dd>'+esc(p?.quantity?.replace('.',',')??'–')+'</dd>'+summaryRow('Costo di carico',p?.cost)+summaryRow('Plus/minus latente',p?.unrealized)+summaryRow('Proventi netti registrati',p?.proceedsNet)+'<dt>Prezzo</dt><dd>'+esc(p?.price?.replace('.',',')??'–')+' '+esc(f.quotation==='% nominale'?'%':f.currency??'')+'</dd><dt>Data prezzo</dt><dd>'+dt(p?.priceDate)+'</dd><dt>Rateo per 100 nominali</dt><dd>'+esc(p?.rateo?.replace('.',',')??'–')+'</dd><dt>Coefficiente</dt><dd>'+esc(p?.coefficient?.replace('.',',')??'–')+'</dd></dl></section><section class="block"><h2>Anagrafica</h2><dl class="kv">'+detail+'</dl>'+(item.plans.length?'<h3>Piano cedolare</h3>'+item.plans.map(x=>'<div class="summary-allocation-row"><span>'+dt(x.date_from)+' – '+dt(x.date_to)+'</span><strong>'+summaryDecimal(x.annual_rate,true)+'</strong></div>').join(''):'')+'<a class="btn" href="'+catalogueHref(item.id)+'/modifica">Modifica '+summaryIcon('chevron-right')+'</a></section>');return;
+ }
+ if(arg){view('<h1 class="page">Strumento non trovato</h1><a class="btn" href="#/strumenti">Torna agli strumenti</a>');return;}
+ view('<h1 class="page">Strumenti</h1><div class="catalogue-toolbar"><a class="btn primary" href="#/strumenti/nuovo">'+summaryIcon('list')+' Nuovo strumento</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><div class="catalogue-filter"><label>Ricerca<input id="catalogue-search" type="search" value="'+esc(catalogueQuery)+'" placeholder="Ticker, ISIN, denominazione" autocomplete="off"></label><div class="summary-mode" role="group" aria-label="Posizioni">'+[['all','Tutti'],['open','Aperte'],['other','Non detenuti']].map(([k,n])=>'<button class="chip" data-act="catalogue-filter" data-k="'+k+'" aria-pressed="'+(catalogueFilter===k)+'">'+n+'</button>').join('')+'</div></div><div id="catalogue-list"></div><p class="note">Valorizzazioni al '+dt(d.asOf)+'</p></section>');listCatalogue();
+}
+async function saveCatalogue(form){
+ const done=PortfolioUI.busy('catalogue-save','Salvataggio anagrafica…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash;const [,arg]=hash.replace(/^#\/?/,'').split('/'),item=CATALOGUE.items.find(i=>String(i.id)===arg);
+ const controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ try{
+  const values={};for(const k of Object.keys(fieldLabels)){const el=form.elements.namedItem(k);if(el)values[k]=inputValue(el.value,k);}
+  const body={id:item?.id??null,revision:item?.revision??null,fields:values};
+  if(!item?.locked)body.plans=[...form.querySelectorAll('.catalogue-plan')].map(row=>Object.fromEntries(['date_from','date_to','annual_rate','notes'].map(k=>[k,inputValue(row.querySelector('[name="'+k+'"]').value,k)])));
+  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+  const result=await postJ('/api/instruments',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+  SUMMARY=null;CATALOGUE=null;
+  PortfolioUI.notify('Anagrafica salvata nel database locale.','success');
+  if(location.hash===hash){location.hash=catalogueHref(result.id);await loadCatalogue(false,true);}
+ }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+document.addEventListener('input',e=>{if(e.target.id==='catalogue-search'){catalogueQuery=e.target.value;listCatalogue();}});
+
 // ---------------------------------------------------------------- eventi
 async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='catalogue-filter'){catalogueFilter=b.dataset.k;document.querySelectorAll('[data-act=catalogue-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));listCatalogue();return;}
+  if(a==='catalogue-add-plan'){const box=document.getElementById('catalogue-plans');if(box.children.length<60){box.insertAdjacentHTML('beforeend',planRow());PortfolioControls.mount(box);box.lastElementChild.querySelector('input').focus();}return;}
+  if(a==='catalogue-remove-plan'){b.closest('.catalogue-plan')?.remove();return;}
   if (a === 'reload') load(true,false,b);
   else if(a==='summarymode'){summaryMode=b.dataset.k;const y=window.scrollY;renderHome();window.scrollTo(0,y);document.querySelector('[data-act=summarymode][aria-pressed=true]')?.focus();}
   if (a === 'pkshow') uiAction('passkeys','Caricamento…',b,showPasskeys);
@@ -779,6 +861,7 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='catalogue-form'){e.preventDefault();saveCatalogue(e.target);return;}
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
@@ -814,5 +897,5 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
 });
 window.addEventListener('pagehide', clearAll);
-setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
 load();
