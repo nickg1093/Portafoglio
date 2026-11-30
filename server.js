@@ -253,6 +253,21 @@ app.post('/api/simula', requireAuth, sameOrigin, json, async (req, res) => {
   } catch (e) { res.status(400).json({ errore: e.message }); }
 });
 
+// Phase 9.2: opt-in, read-only SQLite; no automatic migration or Excel fallback.
+// A missing database is an explicit state, never an empty portfolio.
+app.get('/api/summary', requireAuth, (req,res)=>{
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});
+ if(process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Riepilogo temporaneamente non disponibile.'});
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');
+  db=new DatabaseSync(filename,{readOnly:true});db.exec('PRAGMA query_only=ON;PRAGMA busy_timeout=1000;BEGIN');
+  const result=require('./lib/portfolio-summary').querySummary(db);
+  db.exec('COMMIT');res.json(result);
+ }catch(e){console.error('[summary]',/^[A-Z_0-9]+$/.test(e.message)?e.message:'SUMMARY_ERROR');res.status(503).json({errore:'Riepilogo non disponibile. Verifica il database.'});}
+ finally{db?.close();}
+});
 app.get('/api/data', requireAuth, async (req, res) => {
   try {
     const { model, origine } = await loadModel(req.query.ricarica === '1');
