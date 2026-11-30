@@ -72,3 +72,31 @@
 [aria-busy="true"]{cursor:progress}
 @media(min-width:1000px){.ui-feedback{bottom:24px}}
 @media(prefers-reduced-motion:reduce){.ui-spinner{animation:none}}
+
+/* Custom calendar, 24-hour time and choice panels: Intranet-BIS shared pattern. */
+.control-original{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:0!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
+.control-select,.control-icon,.control-picker input{border:1px solid var(--control-border);border-radius:var(--r-sm);background:var(--surface);color:var(--fg);font:inherit;min-height:var(--tap)}
+.control-select{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;padding:10px 12px;text-align:left;cursor:pointer}
+.control-select span{min-width:0;overflow-wrap:anywhere}
+.control-select .ic,.control-icon .ic{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.control-icon{display:inline-grid;place-items:center;min-width:var(--tap);padding:8px;color:var(--accent);background:var(--accent-soft);cursor:pointer}
+.control-picker{display:flex;align-items:stretch;gap:4px;min-width:0}
+.control-picker input{flex:1;width:100%;min-width:0;padding:10px 12px}
+.control-popup{box-sizing:border-box;width:min(420px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:min(80dvh,620px);border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--surface);color:var(--fg);padding:12px;box-shadow:var(--shadow);overflow:auto;font:400 var(--fs-md)/1.4 system-ui,sans-serif}
+.control-popup::backdrop{background:rgba(0,0,0,.42)}
+.control-head,.control-calendar-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.control-head strong,.control-calendar-head strong{color:var(--accent)}
+.control-options{display:grid;gap:4px;max-height:52dvh;overflow:auto;overscroll-behavior:contain}
+.control-option,.control-day,.control-apply{border:1px solid transparent;border-radius:var(--r-sm);background:var(--surface);color:var(--fg);font:inherit;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
+.control-option{text-align:left;padding:10px 12px;width:100%}
+.control-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;margin-bottom:8px}
+.control-calendar>span{font-size:var(--fs-xs);color:var(--muted)}
+.control-day{padding:0;min-width:0;min-height:44px}
+.control-day.today{border-color:var(--accent)}
+.control-time-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.control-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;max-height:220px;overflow:auto;overscroll-behavior:contain}
+.control-apply{width:100%;margin-top:12px;background:var(--accent);color:var(--on-accent);font-weight:600}
+.control-popup [aria-current=date],.control-popup [aria-pressed=true],.control-popup [aria-selected=true]{background:var(--accent);color:var(--on-accent)}
+.control-select:disabled,.control-icon:disabled,.control-option:disabled{opacity:.55;cursor:not-allowed}
+.control-popup button:focus-visible,.control-select:focus-visible,.control-icon:focus-visible,.control-picker input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(hover:hover){.control-select:hover,.control-icon:hover,.control-option:not([aria-selected=true]):hover,.control-day:not([aria-current=date]):not([aria-pressed=true]):hover{background:var(--accent-soft);color:var(--accent)}}

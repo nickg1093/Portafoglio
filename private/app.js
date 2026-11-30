@@ -36,11 +36,12 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
   paint(app);
+  PortfolioControls.mount(app);
   app.querySelectorAll('.row .tk,.back a').forEach(el => { const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('class','ic sm');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');const use=document.createElementNS(svg.namespaceURI,'use');use.setAttribute('href','/ui-icons.svg#i-'+(el.matches('.back a')?'back':'chevron-right'));svg.append(use);if(el.matches('.back a'))el.prepend(svg);else el.append(svg); });
 }
 function paint(root) {
