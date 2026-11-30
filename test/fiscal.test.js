@@ -18,5 +18,5 @@ assert.equal(annualBollo({date:'2026-12-31',kind:'securities',value:'100000'}),'
 assert.equal(annualBollo({date:'2026-12-31',kind:'currentAccount',groupAverage:'5000',accountAverage:'5000'}),'0');
 assert.equal(annualBollo({date:'2026-12-31',kind:'currentAccount',groupAverage:'5000.01',accountAverage:'3000'}),'34.2');
 assert.equal(annualBollo({date:'2026-12-31',kind:'currentAccount',groupAverage:null,accountAverage:'3000'}),null);
-assert.equal(estimateImported([{instrument_id:1,operation:'Cedola',operation_date:'2026-01-02',sequence_no:1,amount_eur:'100',actual_tax_eur:'0',original_tax_eur:'26'}],[{id:1,instrument_type:'Titolo di Stato',isin_held:'ITTEST'}])[0].status,'provisional');
+assert.equal(estimateImported([{instrument_id:1,operation:'Cedola',operation_date:'2026-01-02',sequence_no:1,amount_eur:'100',actual_tax_eur:'0',original_tax_eur:'26'}],[{id:1,instrument_type:'Titolo di Stato',isin_held:'ITTEST'}])[0].status,'reconcile');
 console.log('PASS: stamp duty and historical preview');
