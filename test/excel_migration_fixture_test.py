@@ -90,6 +90,27 @@ def main():
         digest = hashlib.sha256(xlsx.read_bytes()).digest()
         check(xlsx)
         check_ledger(xlsx)
+        import os
+        env={**os.environ,'PORTAFOGLIO_SYNTHETIC_TEST':'1'}
+        prepared=d/'prepared'
+        cmd_prepare=[sys.executable,str(ROOT/'tools/prepare_migration.py'),str(xlsx),str(prepared)]
+        prep=subprocess.run(cmd_prepare,capture_output=True,text=True,env=env)
+        assert prep.returncode==0, prep.stderr+prep.stdout
+        report=json.loads(prep.stdout)
+        assert report['status']=='review_required' and not report['productionReady']
+        assert report['custodyIssues']==['custody-mapping']
+        assert report['sourceUnchanged'] and report['externalEvidenceRequired']
+        assert json.loads((prepared/'migration-report.json').read_text(encoding='utf-8'))==report
+        snapshots={f.name:f.read_bytes() for f in prepared.iterdir()}
+        again=subprocess.run(cmd_prepare,capture_output=True,text=True,env=env)
+        assert again.returncode==1 and snapshots=={f.name:f.read_bytes() for f in prepared.iterdir()}
+        assert hashlib.sha256(xlsx.read_bytes()).digest()==digest
+        corrupt=d/'corrupt.xlsx'
+        corrupt.write_bytes(b'not a workbook')
+        faildir=d/'failed-preparation'
+        failed=subprocess.run([sys.executable,str(ROOT/'tools/prepare_migration.py'),str(corrupt),str(faildir)],capture_output=True,text=True,env=env)
+        assert failed.returncode==1 and json.loads((faildir/'migration-report.json').read_text())['status']=='blocked'
+
         with sqlite3.connect(v1) as db:
             db.executescript(SCHEMA.read_text(encoding='utf-8'))
             migrate(xlsx, db)

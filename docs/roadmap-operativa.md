@@ -1,0 +1,21 @@
+# Roadmap operativa — sostituzione di Excel
+
+Decisione del 01/12/2026: privilegiare il gestionale quotidiano e una migrazione reversibile. Il capitolo 9 sulle funzioni ordinarie è implementato; le simulazioni di rettifica in sola lettura (casi terminali documentati) hanno superato il workflow 46740712647. Lo storno avanzato non diventa un requisito generale di lancio: resta bloccato. Non è autorizzata alcuna migrazione automatica.
+
+## Gate indispensabili (ordine operativo)
+
+1. Preparazione locale del workbook chiuso e delle copie SQLite indipendenti; parità tecnica import, formule contabili salvate e replay. Un unico comando: `python tools/prepare_migration.py "<copia.xlsx>" "<nuova-cartella-privata>"`. Richiede Python e Node 22, cartella esterna al repository e con accessi privati. Il report è preliminare: non autorizza la promozione. Nessun dato reale in GitHub o CI.
+2. Associazione documentata di depositi, intermediari, conti, date valuta, basi fiscali, minusvalenze, saldi iniziali e riscontro degli estratti. Controllo delle funzioni quotidiane realmente usate (acquisto, vendita, cedole, rimborso, fiscalità, prezzi, rendimento, calendario, import/export). Ogni divergenza materiale blocca il passaggio; non inventare valori mancanti.
+3. Persistenza cifrata dell'archivio privato su storage durevole, separato dalla cache mercati e dal codice; restore verificato, scritture confermate solo dopo persistenza, gestione conflitti, guasti e riavvio. Non abilitare v3 su Render prima di questi controlli.
+4. Sicurezza passkey, revoca, sessioni, isolamento dell'archivio, protezione dei segreti, carico compatibile con 512 MB; prova end-to-end con archivio sintetico remoto e ripristino.
+5. Confronto finale con il patrimonio reale, chiusura del workbook come fonte attiva, salvataggio copia immutabile e migrazione controllata previa approvazione. Excel rimane disponibile per rollback finché la nuova piattaforma non è validata.
+
+## Rinviato
+
+Storni societari complessi, rendimenti individuali di flussi non monetari non valutati, nuove casistiche societarie marginali, capacità oltre 100 strumenti/conti e 2.000 movimenti, analisi avanzate non necessarie al portafoglio corrente. Se un caso rinviato è effettivamente presente nel patrimonio o indispensabile alle operazioni normali, torna automaticamente tra i gate di lancio. Nessun valore fittizio o fallback silenzioso.
+
+## Stato
+
+- CI 46740712647: successo sul commit 82ea8ce (74 passaggi).
+- Preparazione locale in un comando: nuovo intervento da collaudare.
+- La v3 è ancora una copia di prova locale. Nessun nuovo deploy, attivazione, cancellazione di Excel o modifica dei dati reali.
