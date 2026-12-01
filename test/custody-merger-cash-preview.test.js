@@ -64,6 +64,12 @@ if(deferred){
  assert.ok(impact.candidates.some(x=>x.movementId===f.id&&x.reasons.includes('instrument')));
  assert.throws(()=>correction.preview(db,{revision:'stale',movementId:saved.id}),/Archivio cambiato/);
  assert.throws(()=>correction.preview(db,{revision:current.revision,movementId:1}),/non appartiene/);
+ const blocked=correction.simulate(db,{revision:current.revision,movementId:saved.id},now);assert.equal(blocked.status,'simulation_blocked');assert.equal(blocked.writeSupported,false);
+ const hypothetical=correction.simulate(db,{revision:current.revision,movementId:f.id},now);
+ assert.equal(hypothetical.status,'counterfactual_only');assert.equal(hypothetical.writeSupported,false);assert.equal(hypothetical.approval,null);assert.equal(hypothetical.fiscalReady,true);
+ assert.deepEqual(hypothetical.removedMovementIds,[f.id,f.id+1]);assert.deepEqual(hypothetical.hypothetical.aggregate.map(x=>[x.qty,x.cost,x.realized]),[['0','0','-26'],['24','1650','0']]);
+ assert.deepEqual(hypothetical.hypothetical.fiscalPools,[{relationshipId:1,status:'calculated',losses:[{year:2026,expires:2030,remaining:'36'}]}]);
+ assert.equal(hypothetical.before.accountFlows[0].net,'-1403.6');assert.equal(hypothetical.hypothetical.accountFlows[0].net,'-1678.6');
  assert.equal(snapshot(),beforeImpact);db.exec('PRAGMA query_only=OFF');
  const taxes=fiscal.list(db,{now});assert.deepEqual(taxes.certificates[0].losses,[{year:2026,expires:2030,remaining:'36'}]);
  assert.deepEqual(taxes.rows.filter(r=>r.operation.startsWith('Concambio')),mergerRows);
