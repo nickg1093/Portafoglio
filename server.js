@@ -349,6 +349,27 @@ app.post('/api/calendar',requireAuth,sameOrigin,json,(req,res)=>{
  if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
  calendarDb(req,res,true);
 });
+// Phase 9.7: simulations are strictly read-only, even for POST.
+function simulationDb(req,res,calculate){
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return res.status(calculate?409:200).json(calculate?{errore:'Archivio gestionale non collegato.'}:{status:'unconfigured'});
+ if(process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Simulazione temporaneamente non disponibile.'});
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:true});
+  db.exec('PRAGMA query_only=ON;PRAGMA busy_timeout=1000;BEGIN');
+  if(db.prepare('PRAGMA user_version').get().user_version!==2)throw Error('DATABASE_MIGRATION_REQUIRED');
+  const sim=require('./lib/portfolio-simulation');
+  const result=calculate?sim.simulate(db,req.body):sim.list(db);
+  db.exec('COMMIT');res.json(result);
+ }catch(e){const safe=[400,404,409].includes(e.status);res.status(safe?e.status:503).json({errore:safe?e.message:'Simulazione non disponibile. Verificare i dati.'});}
+ finally{db?.close();}
+}
+app.get('/api/simulation',requireAuth,(req,res)=>simulationDb(req,res,false));
+app.post('/api/simulation',requireAuth,sameOrigin,json,(req,res)=>{
+ if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
+ simulationDb(req,res,true);
+});
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});
