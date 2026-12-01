@@ -64,5 +64,26 @@ for(const [isin,period,value] of [['IE00B4L5Y983','2026-11-25','100'],['IE00B3RB
 const read=scope=>reportCustody(db,{now,from:'2026-11-25',to:'2026-11-30',frequency:'daily',scope});
 const s0=snapshot();db.exec('PRAGMA query_only=ON');const h=read('securities');assert.equal(h.points[0].value,'1430');assert.equal(h.points.at(-1).value,'1440');assert.equal(h.performance.net.profit,'10');
 assert.equal(read('deposit:1').performance.net.profit,'26');assert.equal(read('deposit:2').performance.net.profit,'-16');assert.equal(read('class:A').performance.net.profit,'10');assert.equal(read('instrument:1').performance.net.profit,null);assert.equal(read('instrument:2').performance.net.profit,null);assert.equal(read('position:2:1').performance.net.profit,null);assert.equal(read('portfolio').performance.net.profit,'10');assert.equal(snapshot(),s0);db.exec('PRAGMA query_only=OFF');
+// The parent's documented residual basis must survive a later pending capital credit and receipt.
+{
+ const capital=require('../lib/custody-capital-preview'),ac=require('../lib/custody-accounting'),tax=require('../lib/custody-fiscal');
+ const baseline=snapshot(),child=custody.inspect(db).aggregate.find(x=>x.id===2);
+ const legs=[{depositId:1,accountId:1,gross:'70',tax:'0',net:'70',costAfter:'630',documentRef:'Capitale A',claimRef:'Credito A'},{depositId:2,accountId:1,gross:'60',tax:'0',net:'60',costAfter:'540',documentRef:'Capitale B',claimRef:'Credito B'}];
+ const cp={revision:context(db).revision,instrumentId:1,date:'2026-11-29',confirmPending:true,source:'Emittente',reference:'Capitale dopo scissione',confirmQuantityUnchanged:true,confirmCapitalReduction:true,actor:'Operatore sintetico',reason:'Riconciliazione scissione',confirmNotPreviouslyRecorded:true,deposits:legs,fiscalEvidence:legs.map((l,j)=>({depositId:l.depositId,relationshipId:1,documentRef:l.documentRef,sourceFiscalCost:j?'600':'700',residualFiscalCost:l.costAfter,capitalReturned:l.gross,taxWithheld:'0',taxableCapital:'0',taxableOther:'0',lossCreated:'0',lossUsed:'0',confirmSameHolders:true,confirmCapitalOnly:true}))};
+ db.exec('PRAGMA query_only=ON');const p2=capital.preview(db,cp,now);assert.equal(p2.writeSupported,true);assert.equal(p2.creditStatus,'pending');assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+ const credit=capital.commit(db,cp,p2.approval,now);assert.equal(credit.event.status,'pending');
+ const c=context(db),pending=ac.at(db,c,'2026-11-30');assert.equal(pending.liquidity.value,'8170');assert.equal(pending.unknownSettlement.length,2);
+ assert.deepEqual(custody.inspect(db).aggregate.find(x=>x.id===2),child);assert.equal(custody.inspect(db).aggregate.find(x=>x.id===1).cost,'1170');
+ const receipt={kind:'receive',revision:c.revision,eventId:credit.id,date:'2026-12-01',source:'Estratto',reason:'Accredito effettivo',actor:'Operatore sintetico',confirmReceipt:true,receipts:legs.map(l=>({depositId:l.depositId,net:l.net,tax:'0',creditRef:'Ricezione '+l.depositId}))};
+ const beforeReceipt=snapshot(),rp=capital.preview(db,receipt,now);assert.equal(rp.writeSupported,true);assert.equal(snapshot(),beforeReceipt);
+ db.exec("CREATE TRIGGER fail_cross_receipt BEFORE INSERT ON audit_log WHEN NEW.action='receive' BEGIN SELECT RAISE(ABORT,'forced cross-event rollback'); END");
+ assert.throws(()=>capital.commit(db,receipt,rp.approval,now),/forced cross-event rollback/);db.exec('DROP TRIGGER fail_cross_receipt');assert.equal(snapshot(),beforeReceipt);
+ const received=capital.commit(db,receipt,rp.approval,now);assert.equal(received.event.status,'received');
+ const current=context(db);assert.equal(ac.at(db,current,'2026-11-30').liquidity.value,'8170');assert.equal(ac.at(db,current,'2026-11-30').pendingSettlement.length,2);assert.equal(ac.at(db,current,'2026-12-01').liquidity.value,'8300');
+ assert.deepEqual(tax.list(db,{now}).rows.filter(r=>r.operation.startsWith('Scissione')),fiscalRows);
+ assert.deepEqual(custody.inspect(db).aggregate.find(x=>x.id===2),child);
+ assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);
+ console.log('PASS: spin-off followed by capital claim and receipt, inherited basis, unchanged child holdings and tax history, atomic rollback');
+}
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: read-only spinoff allocation, preserved parent quantity, existing target holdings, exact total cost, documentary coverage, bounds, stale revision, pending settlement and no writes');
