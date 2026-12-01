@@ -207,3 +207,9 @@ Collaudo conclusivo 9e: https://github.com/nickg1093/Portafoglio/actions/runs/46
 ## 9.R.3d.9f.1 — Rimborso di capitale con accredito differito già avvenuto (in collaudo)
 
 Data evento e accredito effettivo distinte, nello stesso anno verificato, con conferma documentale dell'accredito. Riduzione del costo alla data evento; cassa e proiezione fiscale alla data di accredito. Saldi storici intermedi senza incasso anticipato e totale patrimoniale completo sospeso in presenza di regolamenti pendenti; controllo duplicati sulla data valuta. Audit e rollback, API/PWA e test sintetici. Nessuna scrittura di accrediti futuri o ignoti, nessuna assunzione fiscale automatica. Restano lifecycle di accredito non ancora ricevuto, conguagli/frazioni/diritti con regolamenti differiti, cross-year e riconciliazione reale.
+
+Collaudo conclusivo 9f.1: https://github.com/nickg1093/Portafoglio/actions/runs/46731770618.
+
+## 9.R.3d.9f.2 — Credito di capitale maturato e accredito effettivo (in collaudo, motore)
+
+Caso ristretto: importo documentato a costo fiscale coincidente, tutti i depositi, nessuna ritenuta prevista dal documento; apertura di credito con riduzione del costo alla data evento, data valuta e imposta effettiva assenti, nessun flusso monetario, patrimonio totale sospeso. Conferma separata dell'incasso integrale nella stessa annualità, importo esatto, riferimento effettivo, data valuta, revisione e audit append-only open/receive, aggiornamento atomico delle sole date/ritenute e impronte delle gambe. Nessun movimento sul titolo nel periodo pendente, nessuna ricezione parziale o divergente, nessun calcolo fiscale presunto; saldo ricostruito e rollback verificati. API esistente /capital-returns/preview e /commit con kind receive; interfaccia e collaudi completi da completare.
