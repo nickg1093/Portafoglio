@@ -76,6 +76,16 @@ let server;
  assert.equal((await get('/events')).mergers.length,1);const mr=await get('/movements');assert.equal(mr.aggregate.find(x=>x.id===dest.id).qty,'4');assert.equal(mr.aggregate.find(x=>x.id===dest.id).cost,'400');
  assert.equal((await request('/mergers/commit',{body:{plan:mplan,approval:pre.approval,confirm:true}})).status,409);
  for(const url of ['/instruments','/movements','/liquidity','/summary','/simulation','/fiscal','/calendar','/portfolio-history','/settings','/exchange','/quality'])await get(url);
+ const parent=await post('/instruments',{confirm:true,plan:{fields:{ticker:'PARENT',name:'Origine scissione',isin_held:'IE00B6R52259',instrument_type:'ETF',quotation:'Unità',currency:'EUR'}}});
+ const child=await post('/instruments',{confirm:true,plan:{fields:{ticker:'CHILD',name:'Derivato scissione',isin_held:'IE00B5BMR087',instrument_type:'ETF',quotation:'Unità',currency:'EUR'}}});
+ // Independent instruments: historical purchase before event date.
+ await apply('movements',{revision:(await get('/movements')).revision,depositId:1,source:'Eseguito',reason:'Acquisto',fields:{operation_date:today,settlement_date:today,instrument_id:parent.id,account_id:1,operation:'Acquisto',quantity:'4',price:'100',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'}});
+ const sp={revision:(await get('/events')).revision,fromInstrumentId:parent.id,toInstrumentId:child.id,date:'2026-12-01',numerator:1,denominator:2,source:'Emittente',reference:'Scissione',reason:'Documento',confirmNoCash:true,confirmCostContinuity:true,confirmSourceQuantityUnchanged:true,deposits:[{depositId:1,receivedQuantity:'2',sourceCostAfter:'300',allocatedCost:'100',documentRef:'A'}],fiscalEvidence:[{depositId:1,relationshipId:1,documentRef:'Fiscale A',sourceFiscalCost:'400',sourceFiscalCostAfter:'300',receivedFiscalCost:'100',taxWithheld:'0',realizedTaxable:'0',lossCreated:'0',lossUsed:'0',confirmContinuity:true,confirmSameHolders:true}]};
+ const spre=await post('/spinoffs/preview',{plan:sp});assert.equal(spre.writeSupported,true);assert.equal((await get('/events')).spinoffs.length,0);
+ assert.equal((await request('/spinoffs/commit',{session:token2,body:{plan:sp,approval:spre.approval,confirm:true}})).status,409);
+ assert.equal((await request('/spinoffs/commit',{body:{plan:sp,approval:spre.approval,confirm:false}})).status,400);
+ await post('/spinoffs/commit',{plan:sp,approval:spre.approval,confirm:true});const se=await get('/events');assert.equal(se.spinoffs.length,1);assert.equal(se.mergers.length,1);
+ const sr=await get('/movements');assert.deepEqual(sr.aggregate.filter(p=>[parent.id,child.id].includes(p.id)).map(p=>[p.qty,p.cost]),[['4','300'],['2','100']]);
  const csv=await request('/exchange/export/template');assert.equal(csv.status,200);assert.match(csv.headers['content-disposition'],/portafoglio-v3-template.csv/);assert.match(csv.value,/deposito_id/);
  assert.equal((await request('/exchange/export/bad')).status,404);
  assert.equal((await request('/unknown')).status,404);

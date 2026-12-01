@@ -51,11 +51,11 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
   const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
-  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview');
+  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview'),stageSpin=require('../lib/custody-spinoff-preview');
   if(req.method==='GET'&&endpoint==='/events')return respond(()=>{stageDb.exec('BEGIN');try{const r=require('../lib/custody-api').eventsOverview(stageDb);stageDb.exec('COMMIT');return r;}catch(e){stageDb.exec('ROLLBACK');throw e;}});
   if(req.method==='GET'&&endpoint==='/versions')return respond(()=>{const q=Object.fromEntries(new URL(req.url,'http://127.0.0.1').searchParams);return stageVersions.list(stageDb,Number(q.instrumentId),{asOf:q.asOf??'2026-12-01',...(q.recordedThrough!=null?{recordedThrough:Number(q.recordedThrough)}:{})});});
-  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
-   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
+  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|spinoffs|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/spinoffs')?stageSpin:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
   }
   const stageSettings=require('../lib/management-settings'),stageExchange=require('../lib/custody-exchange');
   if(req.method==='GET'&&endpoint==='/settings')return respond(()=>stageSettings.list(stageDb,{now:stageNow}));
@@ -514,6 +514,18 @@ async function run(){
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 merger form, fiscal document attestation, preview without writes, confirmation and persisted overview');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(4,'PARENT','Origine scissione','IE00B6R52259','ETF','Unità','EUR'),(5,'CHILD','Derivato scissione','IE00B5BMR087','ETF','Unità','EUR')");
+  const sp={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:4,quantity:'4'}};
+  co.commit(stageDb,sp,co.preview(stageDb,sp,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('spinoff');
+  await eventFill({fromInstrumentId:'4',toInstrumentId:'5',date:'01/12/2026',numerator:'1',denominator:'2',reference:'Scissione sintetica',source:'Emittente',reason:'Documento',received_1:'2',cost_1:'100',source_cost_after_1:'300',document_1:'Estratto titoli',fiscal_out_1:'400',fiscal_retained_1:'300',fiscal_in_1:'100',fiscal_ref_1:'Estratto fiscale'});
+  await eventPreview(['confirmNoCash','confirmCostContinuity','confirmSourceQuantityUnchanged','zero_1','continuity_1']);
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_spinoff_v1'").get().n,0);
+  assert.equal(await ev('document.querySelector("#stage-event-confirm").elements.confirm.checked'),false);
+  await eventConfirm();assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_spinoff_v1'").get().n,1);
+  const sx=require('../lib/custody-ledger').inspect(stageDb).positions.filter(x=>[4,5].includes(x.instrumentId));assert.deepEqual(sx.map(x=>[x.qty,x.cost]),[['4','300'],['2','100']]);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Scissione sintetica")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
+  console.log('PASS: v3 spinoff form, documented allocation, preview without writes, confirmation and persisted overview');
 
 
 

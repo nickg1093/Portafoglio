@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {DatabaseSync}=require('node:sqlite'),custody=require('../lib/custody-ledger'),{context}=require('../lib/custody-accounting'),{preview}=require('../lib/custody-spinoff-preview');
+const {DatabaseSync}=require('node:sqlite'),custody=require('../lib/custody-ledger'),{context}=require('../lib/custody-accounting'),{preview,commit}=require('../lib/custody-spinoff-preview');
 const db=new DatabaseSync(':memory:'),now='2026-12-01T10:00:00Z';
 for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
 db.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(1,'OLD','Synthetic old','IE00B4L5Y983','ETF','Unità','EUR'),(2,'NEW','Synthetic new','IE00B3RBWM25','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'A','EUR','10000','2026-11-24'); INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'A','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'A','Doc'),(2,1,1,'B','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-11-25',1,'2026-11-25',1,1,'Acquisto','10','100','0','0','0'),(2,'2026-11-25',2,'2026-11-25',1,1,'Acquisto','4','200','0','0','0'),(3,'2026-11-25',3,'2026-11-25',2,1,'Acquisto','3','10','0','0','0')");
@@ -43,5 +43,26 @@ try{
  db.prepare('UPDATE movements SET settlement_date=? WHERE id=1').run(original.settlement_date);
  db.prepare('UPDATE movement_custody SET movement_revision=? WHERE movement_id=1').run(mapping.movement_revision);
 }
-assert.equal(snapshot(),before);db.close();
+assert.equal(snapshot(),before);
+const plan={...b,fiscalEvidence:evidence,actor:'Operatore sintetico',reason:'Scissione documentata'};
+const approved=preview(db,plan,now);assert.equal(approved.writeSupported,true);
+assert.throws(()=>commit(db,{...plan,reason:'Altro'},approved.approval,now),/conferma/);
+db.exec("CREATE TRIGGER fail_spinoff BEFORE INSERT ON movements WHEN NEW.operation='Scissione titoli entrata' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
+assert.throws(()=>commit(db,plan,approved.approval,now),/forced rollback/);assert.equal(snapshot(),before);db.exec('DROP TRIGGER fail_spinoff');
+const saved=commit(db,plan,approved.approval,now);assert.equal(saved.status,'staged');const r=custody.inspect(db);
+assert.deepEqual(r.aggregate.map(p=>[p.qty,p.cost]),[['14','1300'],['10','530']]);
+assert.throws(()=>commit(db,plan,approved.approval,now),/Archivio cambiato/);
+assert.throws(()=>preview(db,{...plan,revision:context(db).revision},now),/già registrato/);
+const fiscalRows=require('../lib/custody-fiscal').list(db,{now}).rows.filter(r=>r.operation.startsWith('Scissione'));assert.equal(fiscalRows.length,4);assert.ok(fiscalRows.every(r=>r.effective==='0'&&r.evidenceStatus==='documented'));
+const inv=require('../lib/custody-register').inventory(db),leg=inv.movements.find(m=>m.id===saved.id);assert.equal(leg.spinoffId,saved.id);
+assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.revision,actor:'A',reason:'R',changes:[{kind:'mapping',action:'upsert',record:{movement_id:leg.id,deposit_id:2,movement_revision:leg.revision,source:'Altro'}}]},now),/protette/);
+db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.SPINOFF);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
+db.exec('BEGIN');db.prepare("UPDATE movements SET quantity='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
+db.exec("UPDATE instruments SET isin_quote=isin_held,asset_class='A',market_url='https://www.borsaitaliana.it/borsa/etf/scheda/'||isin_held||'-ETFP.html'");
+const {createStore}=require('../lib/market-store'),{reportCustody}=require('../lib/portfolio-history'),store=createStore(db),prices={kind:'price',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:now,quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'}};
+for(const [isin,period,value] of [['IE00B4L5Y983','2026-11-25','100'],['IE00B3RBWM25','2026-11-25','10'],['IE00B4L5Y983','2026-11-27','80'],['IE00B3RBWM25','2026-11-27','32'],['IE00B4L5Y983','2026-11-30','80'],['IE00B3RBWM25','2026-11-30','32']])store.write([{...prices,series_key:isin+':ETFP:EUR:unit',period,value}]);
+const read=scope=>reportCustody(db,{now,from:'2026-11-25',to:'2026-11-30',frequency:'daily',scope});
+const s0=snapshot();db.exec('PRAGMA query_only=ON');const h=read('securities');assert.equal(h.points[0].value,'1430');assert.equal(h.points.at(-1).value,'1440');assert.equal(h.performance.net.profit,'10');
+assert.equal(read('deposit:1').performance.net.profit,'26');assert.equal(read('deposit:2').performance.net.profit,'-16');assert.equal(read('class:A').performance.net.profit,'10');assert.equal(read('instrument:1').performance.net.profit,null);assert.equal(read('instrument:2').performance.net.profit,null);assert.equal(read('position:2:1').performance.net.profit,null);assert.equal(read('portfolio').performance.net.profit,'10');assert.equal(snapshot(),s0);db.exec('PRAGMA query_only=OFF');
+assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: read-only spinoff allocation, preserved parent quantity, existing target holdings, exact total cost, documentary coverage, bounds, stale revision, pending settlement and no writes');
