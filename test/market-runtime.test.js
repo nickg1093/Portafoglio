@@ -6,7 +6,12 @@ const {instrumentsFromDatabase}=require('../lib/market-pipeline');
 const db=new DatabaseSync(':memory:');for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
 const now='2026-11-30T22:00:00.000Z';
 const rt=createMarketRuntime(db,{clock:()=>now});
-(async()=>{await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
+(async()=>{
+const live={kind:'rebase',series_key:'FOI:2015:2025',period:'2026-01-01',source:'ISTAT',value:'1.214',unit:'old_over_new',fetched_at:'2026-11-29T22:00:00.000Z',quality:'verified'};
+rt.store.write([live]);
+const restored=rt.store.exact(live.kind,live.series_key,live.period);
+await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
+assert.deepEqual(rt.store.exact(live.kind,live.series_key,live.period),restored);
 await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
 assert.equal(instrumentsFromDatabase(db).expected,0);
 console.log('PASS: database-only cache runtime bootstrap, no workbook and idempotent seed');})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());

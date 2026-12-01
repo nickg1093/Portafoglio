@@ -74,8 +74,12 @@ async function run(){
   const count=d=>Number(d.prepare('SELECT count(*) AS n FROM market_observations').get().n);
   if(count(a)!==count(b))throw Error('CACHE_RESTORE_ROW_COUNT_MISMATCH');
   const rowsA=a.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate(),rowsB=b.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate();
-  try{for(const row of rowsA)assert.deepEqual(rowsB.next().value,row);assert.equal(rowsB.next().done,true);}
-  catch{throw Error('CACHE_RESTORE_ROW_MISMATCH');}
+  for(const row of rowsA){
+   const recovered=rowsB.next().value;
+   const columns=Object.keys(row).filter(k=>row[k]!==recovered?.[k]);
+   if(columns.length){console.error('Cache restore differs in columns:',columns.join(','));throw Error('CACHE_RESTORE_ROW_MISMATCH');}
+  }
+  assert.equal(rowsB.next().done,true);
   console.log(JSON.stringify({quotes:specs.length,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   if(requiredFailures)process.exitCode=1;
  }finally{a.close();b.close();}
