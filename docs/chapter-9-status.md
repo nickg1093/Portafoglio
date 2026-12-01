@@ -152,6 +152,12 @@ Anteprima e replay opt-in di concambio tra azioni unitarie EUR con ISIN distinti
 
 Collaudo 7a–7c: https://github.com/nickg1093/Portafoglio/actions/runs/46708464225.
 
-## 9.R.3d.7d–7f — Fiscalità, rendimenti e persistenza del concambio monetario (in collaudo)
+## 9.R.3d.7d–7f — Fiscalità, rendimenti e persistenza del concambio monetario (collaudo sintetico superato)
 
 Caso documentato di basi fiscali coincidenti e trattamento ordinario dei redditi diversi, ordine esplicito, ritenute e minusvalenze riconciliate con zainetto antecedente. La gamba ricevente resta neutra, la gamba uscente conserva il conguaglio. Flussi aggregati mantengono l'accredito senza apporto esterno, perimetri individuali sospesi senza valorizzazione non monetaria. Audit separato, manifest delle gambe, protezione delle revisioni, controllo duplicato e saldi, verifica della proiezione fiscale prima/dopo commit in transazione. Restano API/PWA, basi divergenti, conguagli a debito e regolamenti differiti. Nessuna certificazione reale.
+
+Collaudo 7d–7f: https://github.com/nickg1093/Portafoglio/actions/runs/46709843152.
+
+## 9.R.3d.7g — API e interfaccia PWA concambio con conguaglio (in collaudo)
+
+API locali /merger-cash/preview e /commit, conferma autenticata e actor lato server, registro dedicato, form italiano per azioni originaria/ricevente, ripartizione del costo, conguaglio facoltativo per deposito, evidenze fiscali e saldi. Anteprima senza scritture possibile anche senza evidenze fiscali; nessuna conferma se non riconciliato. Test HTTP e Chrome e convivenza con eventi precedenti. Nessuna promozione produttiva; restano basi divergenti, conguagli a debito e regolamenti differiti.
