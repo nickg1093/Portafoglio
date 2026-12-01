@@ -64,6 +64,14 @@ for(const [isin,period,value] of [['IE00B4L5Y983','2026-11-25','100'],['IE00B3RB
 const read=scope=>reportCustody(db,{now,from:'2026-11-25',to:'2026-11-30',frequency:'daily',scope});
 const s0=snapshot();db.exec('PRAGMA query_only=ON');const h=read('securities');assert.equal(h.points[0].value,'1430');assert.equal(h.points.at(-1).value,'1440');assert.equal(h.performance.net.profit,'10');
 assert.equal(read('deposit:1').performance.net.profit,'26');assert.equal(read('deposit:2').performance.net.profit,'-16');assert.equal(read('class:A').performance.net.profit,'10');assert.equal(read('instrument:1').performance.net.profit,null);assert.equal(read('instrument:2').performance.net.profit,null);assert.equal(read('position:2:1').performance.net.profit,null);assert.equal(read('portfolio').performance.net.profit,'10');assert.equal(snapshot(),s0);db.exec('PRAGMA query_only=OFF');
+{
+ const baseline=snapshot(),engine=require('../lib/custody-event-impact');
+ db.exec('PRAGMA query_only=ON');
+ const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
+ assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'spinoff');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
+ assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.qty,x.cost]),[['14','1800'],['3','30']]);assert.equal(sim.fiscalReady,false);
+ assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+}
 // The parent's documented residual basis must survive a later pending capital credit and receipt.
 {
  const capital=require('../lib/custody-capital-preview'),ac=require('../lib/custody-accounting'),tax=require('../lib/custody-fiscal');

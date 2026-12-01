@@ -40,6 +40,14 @@ assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.re
 db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.BOOT);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE movements SET amount_eur='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('"+settled+"',99,'"+settled+"',1,'Versamento','151.4')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CREDIT/);db.exec('ROLLBACK');
+{
+ const baseline=snapshot(),engine=require('../lib/custody-event-impact');
+ db.exec('PRAGMA query_only=ON');
+ const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
+ assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'cash_merger');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
+ assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.qty,x.cost]),[['14','1800'],['3','30']]);assert.deepEqual(sim.hypothetical.fiscalPools,[{relationshipId:1,status:'calculated',losses:[]}]);assert.equal(sim.fiscalReady,true);
+ assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+}
 // Follow the merger into a subsequent documented reverse split, preserving tax and cash history.
 if(deferred){
  const fraction=require('../lib/custody-fraction-preview'),ac=require('../lib/custody-accounting');

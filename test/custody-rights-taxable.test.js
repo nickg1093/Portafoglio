@@ -28,6 +28,14 @@ db.exec('PRAGMA query_only=OFF');
 db.exec("CREATE TRIGGER fail_tax_rights BEFORE INSERT ON movements WHEN NEW.operation='Vendita diritti' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");assert.throws(()=>commit(db,input,p.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_tax_rights');assert.equal(snapshot(),before);
 const saved=commit(db,input,p.approval,now);assert.equal(saved.status,'staged');const out=fiscal.list(db,{now});assert.equal(out.certificates[0].status,'calculated');assert.deepEqual(out.certificates[0].losses,[{year:2026,expires:2030,remaining}]);assert.equal(out.rows.find(r=>r.operation==='Vendita diritti').netEffective,net);assert.equal(out.rows.find(r=>r.operation==='Vendita diritti').estimated,actual);assert.equal(out.rows.find(r=>r.operation==='Scadenza diritti').created,'40');assert.equal(custody.inspect(db).aggregate.find(x=>x.id===3).realized,'-31');
 if(deferred){const ac=require('../lib/custody-accounting'),ctx=context(db),mid=ac.at(db,ctx,'2026-11-30');assert.equal(mid.liquidity.value,'7969');assert.equal(mid.pendingSettlement.length,1);assert.equal(ac.at(db,ctx,'2026-12-01').liquidity.value,'7998');const historical=fiscal.list(db,{now,asOf:'2026-11-30'}).rows.find(r=>r.operation==='Vendita diritti');assert.equal(historical.deferred,true);assert.equal(historical.fiscalDate,'2026-12-01');}
+{
+ const baseline=snapshot(),engine=require('../lib/custody-event-impact');
+ db.exec('PRAGMA query_only=ON');
+ const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
+ assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'rights');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
+ assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.qty,x.cost]),[['14','1800'],['3','30']]);assert.deepEqual(sim.hypothetical.fiscalPools,[{relationshipId:1,status:'calculated',losses:[{year:2025,expires:2029,remaining:'5'}]}]);assert.equal(sim.fiscalReady,true);
+ assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+}
 // Cross-event reconciliation: independent capital credit on the same cash account and tax relationship.
 if(deferred){
  const ac=require('../lib/custody-accounting'),capital=require('../lib/custody-capital-preview');

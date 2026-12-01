@@ -62,5 +62,13 @@ assert.equal(read('deposit:1').performance.net.profit,'50');assert.equal(read('d
 assert.equal(read('instrument:1').performance.net.profit,null);assert.equal(read('instrument:2').performance.net.profit,null);assert.equal(read('position:2:1').performance.net.profit,null);
 assert.equal(read('portfolio').performance.net.profit,'10');
 assert.equal(snapshot(),s0);db.exec('PRAGMA query_only=OFF');
+{
+ const baseline=snapshot(),engine=require('../lib/custody-event-impact');
+ db.exec('PRAGMA query_only=ON');
+ const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
+ assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'merger');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
+ assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.qty,x.cost]),[['14','1800'],['3','30']]);assert.equal(sim.fiscalReady,false);
+ assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+}
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: read-only documented merger preflight, exact quantities and cost across deposits, existing destination holdings, missing/duplicate evidence, stale revision, no writes or fiscal assumptions');

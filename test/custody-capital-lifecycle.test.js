@@ -17,6 +17,7 @@ assert.throws(()=>preview(db,{...plan,settlementDate:'2026-12-01'},now),/Stato/)
 const saved=commit(db,plan,p.approval,now);assert.equal(saved.event.status,'pending');let c=context(db),a=acc.at(db,c,'2026-12-01');assert.equal(a.aggregate[0].cost,'1620');assert.equal(a.liquidity.value,'8170');assert.equal(a.unknownSettlement.length,2);
 assert.ok(c.entries.filter(e=>e.capital).every(e=>e.movement.settlement_date===null&&e.movement.actual_tax_eur===null));
 const rows=tax.list(db,{now}).rows.filter(r=>r.operation==='Rimborso parziale capitale');assert.equal(rows.length,2);assert.ok(rows.every(r=>r.effective===null&&r.status==='pending'&&r.cashDateConfirmed===false));
+{const sim=require('../lib/custody-event-impact').simulate(db,{revision:c.revision,movementId:saved.id},now);assert.equal(sim.status,'simulation_blocked');assert.equal(sim.writeSupported,false);}
 const buy={revision:c.revision,depositId:1,source:'Eseguito',reason:'Test',actor:'Operatore',fields:{operation_date:'2026-12-01',settlement_date:'2026-12-01',instrument_id:1,account_id:1,operation:'Acquisto',quantity:'1',price:'100',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'}};
 assert.throws(()=>acc.preview(db,buy,now),/Replay/);
 const receipt={kind:'receive',revision:c.revision,eventId:saved.id,date:'2026-12-01',source:'Estratto',reason:'Accredito effettivo',actor:'Altro operatore',confirmReceipt:true,receipts:pending.deposits.map(x=>({depositId:x.depositId,net:x.net,tax:'0',creditRef:'Ricezione '+x.depositId}))};
@@ -24,6 +25,14 @@ const snap=snapshot();assert.throws(()=>preview(db,{...receipt,receipts:[{...rec
 const rp=preview(db,receipt,now);assert.equal(rp.writeSupported,true);assert.equal(rp.cashChecks[0].after,'8350');assert.equal(snapshot(),snap);
 db.exec("CREATE TRIGGER fail_received BEFORE INSERT ON audit_log WHEN NEW.action='receive' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");assert.throws(()=>commit(db,receipt,rp.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_received');assert.equal(snapshot(),snap);
 const result=commit(db,receipt,rp.approval,'2026-12-01T10:01:00Z');assert.equal(result.event.status,'received');c=context(db);assert.equal(acc.at(db,c,'2026-11-30').liquidity.value,'8170');assert.equal(acc.at(db,c,'2026-11-30').pendingSettlement.length,2);assert.equal(acc.at(db,c,'2026-12-01').liquidity.value,'8350');assert.equal(acc.at(db,c,'2026-12-01').unknownSettlement.length,0);
+{
+ const baseline=snapshot(),engine=require('../lib/custody-event-impact');
+ db.exec('PRAGMA query_only=ON');
+ const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
+ assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'capital');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
+ assert.equal(sim.hypothetical.aggregate[0].cost,'1800');assert.equal(sim.hypothetical.accountFlows[0].net,'-1830');assert.equal(sim.before.accountFlows[0].net,'-1650');assert.equal(sim.fiscalReady,false);
+ assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+}
 assert.throws(()=>preview(db,{...receipt,revision:c.revision},now),/non più pendente/);
 db.exec('BEGIN');db.prepare("DELETE FROM audit_log WHERE entity=? AND action='open'").run(custody.CAPITAL);assert.throws(()=>custody.inspect(db),/LIFECYCLE/);db.exec('ROLLBACK');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();console.log('PASS: pending capital claim, no premature cash or tax, immutable receipt audit, rollback and historical settlement');
