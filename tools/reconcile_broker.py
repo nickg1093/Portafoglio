@@ -1,0 +1,263 @@
+"""Local read-only reconciliation of Excel-derived v3 and intermediary exports.
+
+The Excel-derived archive remains authoritative for historical movements.
+A statement match is evidence, never an import or a tax certification.
+"""
+import argparse
+import collections
+import csv
+import datetime as dt
+from decimal import Decimal
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+TRADE = {'Acquisto', 'Vendita'}
+INCOME = {'Cedola obb.': 'Cedola', 'Incasso dividendi italia': 'Dividendo'}
+TAX = {'Rit. etf', 'Rit.cedola obb.', 'Ritenuta dividendi italia'}
+OPS = {**{k:k for k in TRADE}, **INCOME}
+CENT = Decimal('0.01')
+
+def number(value, italian=False):
+    v = str(value).strip()
+    if italian:
+        if not re.fullmatch(r'-?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?', v):
+            raise ValueError('DECIMAL_FORMAT')
+        v = v.replace('.', '').replace(',', '.')
+    if not re.fullmatch(r'-?\d+(?:\.\d+)?', v):
+        raise ValueError('DECIMAL_FORMAT')
+    d = Decimal(v)
+    if not d.is_finite() or abs(d)>Decimal('1e15'):
+        raise ValueError('DECIMAL_LIMIT')
+    return d
+
+def civil(value):
+    return dt.datetime.strptime(value.strip(), '%d-%m-%Y').date().isoformat()
+
+def read_export(path, header):
+    raw = Path(path).read_bytes()
+    if len(raw)>8*1024*1024:
+        raise ValueError('EXPORT_TOO_LARGE')
+    rows = list(csv.reader(io.StringIO(raw.decode('utf-8-sig')), delimiter=';', strict=True))
+    starts = [i for i,r in enumerate(rows) if r and r[0]==header]
+    if len(starts)!=1:
+        raise ValueError('EXPORT_HEADER')
+    start = starts[0]
+    meta = [r[0] for r in rows[:start] if r and r[0]]
+    account = [x.partition(':')[2].strip() for x in meta if x.startswith('Conto :')]
+    if len(account)!=1 or not account[0]:
+        raise ValueError('EXPORT_ACCOUNT')
+    fields = rows[start]
+    if len(set(fields))!=len(fields):
+        raise ValueError('EXPORT_HEADER')
+    data = []
+    for line,r in enumerate(rows[start+1:],start+2):
+        if not any(r):
+            continue
+        if len(r)!=len(fields):
+            raise ValueError('EXPORT_COLUMNS')
+        data.append((line, dict(zip(fields,r))))
+    return account[0],meta,data,hashlib.sha256(raw).hexdigest()
+
+def load_movements(path):
+    account,meta,raw,digest=read_export(path,'Data operazione')
+    start=[civil(x.partition(':')[2]) for x in meta if x.startswith('Dal :')]
+    end=[civil(x.partition(':')[2]) for x in meta if x.startswith('al :')]
+    if len(start)!=1 or len(end)!=1 or start[0]>end[0] or len(raw)>=3000:
+        raise ValueError('EXPORT_COVERAGE_UNCERTAIN')
+    rows=[]
+    for line,r in raw:
+        day,val=civil(r['Data operazione']),civil(r['Data valuta'])
+        if not start[0]<=day<=end[0] or r['Divisa']!='EUR':
+            raise ValueError('EXPORT_SCOPE')
+        isin=r['Isin'].strip()
+        if isin and not re.fullmatch(r'[A-Z0-9]{12}',isin):
+            raise ValueError('EXPORT_ISIN')
+        rows.append(dict(line=line,day=day,value_date=val,kind=r['Tipo operazione'].strip(),
+            isin=isin,qty=number(r['Quantità'],True),cash=number(r['Importo euro'],True),
+            order=r['Riferimento ordine'].strip(),protocol=r['Protocollo'].strip()))
+    return dict(account=account,start=start[0],end=end[0],rows=rows,sha256=digest)
+
+def load_positions(path):
+    account,meta,raw,digest=read_export(path,'Strumento')
+    extracted=[x.partition(':')[2].strip() for x in meta if x.startswith('Data estrazione :')]
+    if len(extracted)!=1:
+        raise ValueError('POSITION_DATE')
+    day=dt.datetime.strptime(extracted[0].split()[0],'%Y/%m/%d').date().isoformat()
+    rows={}
+    for line,r in raw:
+        isin=r['Isin'].strip()
+        if not isin and not r['Strumento'].strip() and not r['Ticker'].strip():
+            continue # export aggregate footer is not a security
+        if not re.fullmatch(r'[A-Z0-9]{12}',isin) or isin in rows or r['Divisa']!='EUR':
+            raise ValueError('POSITION_SCOPE')
+        rows[isin]=dict(line=line,qty=number(r['Quantita'],True),
+            cost=number(r['Valore di carico'],True),price=number(r['Prezzo'],True),
+            value=number(r['Valore attuale'],True))
+    if not rows:
+        raise ValueError('POSITION_EMPTY')
+    return dict(account=account,day=day,rows=rows,sha256=digest)
+
+def archive_replay(file):
+    # Use the same exact decimal ledger as the application, not floating-point
+    # or an alternative reimplementation of the portfolio accounting engine.
+    js = """
+const {DatabaseSync}=require('node:sqlite');
+const {inspect}=require('./lib/custody-ledger');
+const db=new DatabaseSync(process.argv[1],{readOnly:true});
+try{
+ db.exec('PRAGMA foreign_keys=ON;PRAGMA trusted_schema=OFF;PRAGMA query_only=ON;BEGIN');
+ if(db.prepare('PRAGMA user_version').get().user_version!==3||
+ db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok'||
+ db.prepare('PRAGMA foreign_key_check').get())throw Error('ARCHIVE_INTEGRITY');
+ const movements=db.prepare('SELECT m.*,i.isin_held FROM movements m LEFT JOIN instruments i ON i.id=m.instrument_id ORDER BY m.operation_date,m.sequence_no LIMIT 2001').all();
+ const instruments=db.prepare('SELECT id,isin_held FROM instruments ORDER BY id LIMIT 101').all();
+ if(movements.length>2000||instruments.length>100||movements.some(m=>m.import_batch_id==null))throw Error('INITIAL_IMPORT_REQUIRED');
+ const r=inspect(db);
+ process.stdout.write(JSON.stringify({movements,instruments,calculations:r.calculations,positions:r.aggregate}));
+}finally{db.close();}
+"""
+    p=subprocess.run(['node','-e',js,str(file)],cwd=ROOT,capture_output=True,text=True,timeout=180)
+    if p.returncode:
+        raise ValueError('ARCHIVE_REPLAY_FAILED')
+    return json.loads(p.stdout)
+
+def reconcile(archive, statement, positions):
+    if statement['account']!=positions['account']:
+        raise ValueError('ACCOUNT_MISMATCH')
+    if statement['end']!=positions['day']:
+        raise ValueError('SNAPSHOT_DATE_MISMATCH')
+    calc={r['movementId']:r for r in archive['calculations']}
+    movements=archive['movements']
+    if set(calc)!=set(m['id'] for m in movements):
+        raise ValueError('REPLAY_MOVEMENT_MISMATCH')
+    groups=collections.defaultdict(list)
+    for r in statement['rows']:
+        if r['kind'] in OPS:
+            group=r['order'] if r['kind'] in TRADE else r['protocol']
+            if group:
+                groups[(r['day'],r['isin'],OPS[r['kind']],group)].append(r)
+    by_day=collections.defaultdict(list)
+    for k,rs in groups.items():
+        by_day[k[:3]].append((k,rs))
+    candidates={}
+    for m in movements:
+        mid=m['id']; c=calc[mid]
+        possible=[]
+        for k,rs in by_day[(m['operation_date'],m['isin_held'],m['operation'])]:
+            if len({r['value_date'] for r in rs})!=1:
+                continue
+            cash=sum((r['cash'] for r in rs),Decimal(0))
+            qty=sum((r['qty'] for r in rs),Decimal(0))
+            if m['operation'] in TRADE:
+                sign=-1 if m['operation']=='Acquisto' else 1
+                if m['quantity'] is None or qty!=number(m['quantity']) or abs(cash-sign*number(c['ctv']))>CENT:
+                    continue
+            elif abs(cash-number(c['gross']))>CENT:
+                continue
+            possible.append((k,rs))
+        candidates[mid]=possible
+    claimed=collections.Counter(k for ps in candidates.values() for k,_ in ps)
+    result=[];used=set()
+    for m in movements:
+        mid=m['id']; c=calc[mid]; ps=candidates[mid]
+        fields=[]; matched=None
+        if m['operation_date']>positions['day']:
+            status='outside_snapshot'
+        elif m['operation_date']<statement['start']:
+            status='outside_statement'
+        elif len(ps)!=1 or claimed[ps[0][0]]!=1:
+            status='ambiguous' if ps else 'unmatched'
+        else:
+            status='candidate'
+            k,rs=ps[0]; used.update(r['line'] for r in rs)
+            val=rs[0]['value_date']
+            matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val)
+            if m['settlement_date'] is None:
+                fields.append(dict(field='settlement_date',status='documented_candidate',value=val))
+            elif m['settlement_date']!=val:
+                fields.append(dict(field='settlement_date',status='conflict',value=val))
+            # For trades, only identical order reference is a documented link.
+            # Income taxes are separate protocols: unique date, value date,
+            # ISIN, income type, and one unambiguous principal credit required.
+            tax_kind={'Cedola':'Rit.cedola obb.','Dividendo':'Ritenuta dividendi italia','Vendita':'Rit. etf'}.get(m['operation'])
+            if m['operation'] in TRADE:
+                linked=[r for r in statement['rows'] if r['day']==k[0] and r['isin']==k[1] and r['order']==k[3] and r['value_date']==val]
+            elif len(by_day[k[:3]])==1:
+                linked=[r for r in statement['rows'] if r['day']==k[0] and r['isin']==k[1] and r['value_date']==val and r['kind']==tax_kind]
+            else:
+                linked=[]
+            tax=[r for r in linked if r['kind']==tax_kind and r['cash']<0]
+            fees=[r for r in linked if r['kind']=='Commissioni' and r['cash']<0]
+            if tax:
+                amount=-sum((r['cash'] for r in tax),Decimal(0))
+                fields.append(dict(field='actual_tax_eur',status='conflict' if m['actual_tax_eur'] is not None and number(m['actual_tax_eur'])!=amount else 'documented_candidate',value=str(amount),rows=[r['line'] for r in tax]))
+                used.update(r['line'] for r in tax)
+            if fees:
+                amount=-sum((r['cash'] for r in fees),Decimal(0))
+                fields.append(dict(field='commission_eur',status='consistent' if abs(number(c['commission'])-amount)<=CENT else 'conflict',value=str(amount),rows=[r['line'] for r in fees]))
+                used.update(r['line'] for r in fees)
+            # Do not infer zero tax or zero commission from absence of a row.
+            if any(f['status']=='conflict' for f in fields):
+                status='conflict'
+        for field,doc in [('account_id','account relationship statement'),('deposit_id','custody relationship statement'),('settlement_date','execution statement'),('actual_tax_eur','tax statement or execution statement')]:
+            if field=='deposit_id' or m.get(field) is None:
+                if not any(f['field']==field for f in fields):
+                    fields.append(dict(field=field,status='missing',document=doc))
+        result.append(dict(movementId=mid,sourceRow=m['source_row'],isin=m['isin_held'],day=m['operation_date'],operation=m['operation'],status=status,match=matched,fields=fields))
+    by_isin=collections.defaultdict(list)
+    inst={i['id']:i['isin_held'] for i in archive['instruments']}
+    for p in archive['positions']:
+        if number(p['qty'])!=0:
+            by_isin[inst[p['id']]].append(p)
+    pos=[]
+    future=any(m['operation_date']>positions['day'] for m in movements)
+    for isin in sorted(set(positions['rows'])|set(k for k in by_isin if k)):
+        current=positions['rows'].get(isin); internal=by_isin.get(isin,[])
+        if future or current is None or len(internal)!=1:
+            pos.append(dict(isin=isin,status='review_required'));continue
+        p=internal[0]
+        qty=number(p['qty'])-current['qty']; cost=number(p['cost'])-current['cost']
+        pos.append(dict(isin=isin,status='quantity_match' if qty==0 else 'quantity_conflict',quantityDifference=str(qty),costDifference=str(cost),costStatus='match' if abs(cost)<=CENT else 'review_required'))
+    for p in by_isin.get(None,[]):
+        pos.append(dict(instrumentId=p['id'],status='missing_isin'))
+    return dict(status='review_required',productionReady=False,certified=False,
+        scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256']),
+        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
+        movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
+        independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','historical statements outside coverage','review of all ambiguous matches and cost differences'])
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('archive',type=Path);parser.add_argument('movements',type=Path)
+    parser.add_argument('positions',type=Path);parser.add_argument('report',type=Path)
+    args=parser.parse_args()
+    try:
+        if os.environ.get('RENDER') or os.environ.get('GITHUB_ACTIONS'):
+            raise ValueError('LOCAL_ONLY')
+        inputs=[p.resolve(strict=True) for p in (args.archive,args.movements,args.positions)]
+        report=args.report.parent.resolve(strict=True)/args.report.name
+        if any(ROOT in p.parents for p in inputs+[report]) or len(set(inputs+[report]))!=4:
+            raise ValueError('PRIVATE_DISTINCT_PATHS_REQUIRED')
+        if report.exists() or report.is_symlink():
+            raise ValueError('REPORT_EXISTS')
+        if not all(p.is_file() for p in inputs):
+            raise ValueError('INPUT_REQUIRED')
+        r=reconcile(archive_replay(inputs[0]),load_movements(inputs[1]),load_positions(inputs[2]))
+        fd=os.open(report,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w',encoding='utf-8') as f:
+            json.dump(r,f,ensure_ascii=False,indent=2)
+        print(json.dumps({'status':r['status'],'counts':r['counts'],'productionReady':False}))
+    except Exception as e:
+        print('Riconciliazione non riuscita: '+(str(e) if isinstance(e,ValueError) and re.fullmatch(r'[A-Z_]+',str(e)) else type(e).__name__),file=sys.stderr)
+        return 1
+    return 0
+
+if __name__=='__main__':
+    sys.exit(main())

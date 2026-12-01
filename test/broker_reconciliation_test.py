@@ -1,0 +1,46 @@
+import sys
+import tempfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from reconcile_broker import load_movements,load_positions,reconcile
+from decimal import Decimal
+
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/'mov.csv'; q=Path(d)/'pos.csv'
+    p.write_text("""Conto : synthetic;;;;;;;;;;;
+Dal : 01-01-2024;;;;;;;;;;;
+al : 31-12-2024;;;;;;;;;;;
+Data operazione;Data valuta;Tipo operazione;Ticker;Isin;Protocollo;Descrizione;Quantità;Importo euro;Importo Divisa;Divisa;Riferimento ordine
+02-01-2024;04-01-2024;Acquisto;TEST;XX0000000001;;Synthetic;2;-20;0;EUR;A
+02-01-2024;04-01-2024;Acquisto;TEST;XX0000000001;;Synthetic;3;-30;0;EUR;A
+02-01-2024;04-01-2024;Commissioni;TEST;XX0000000001;;Synthetic;0;-1;0;EUR;A
+03-02-2024;05-02-2024;Vendita;TEST;XX0000000001;;Synthetic;1;12;0;EUR;B
+03-02-2024;05-02-2024;Rit. etf;TEST;XX0000000001;;Synthetic;0;-0,50;0;EUR;B
+""",encoding='utf-8')
+    q.write_text("""Conto : synthetic;;;;;;;;;;;;;;
+Data estrazione : 2024/12/31 12:00:00;;;;;;;;;;;;;;
+Strumento;Ticker;Isin;Prezzo;Trend %;Quantita;Valore di carico;Valore attuale;Gain/Loss €;Gain/Loss %;Gain/Loss € Intraday;Prezzo medio;Bid;Ask;Divisa
+Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
+""",encoding='utf-8')
+    s=load_movements(p); h=load_positions(q)
+    def m(id,op,day,qty):
+        return dict(id=id,source_row=id+5,isin_held='XX0000000001',operation=op,operation_date=day,quantity=qty,settlement_date=None,account_id=None,actual_tax_eur=None)
+    def c(id,ctv,fee):
+        return dict(movementId=id,ctv=ctv,commission=fee,gross=ctv)
+    a=dict(movements=[m(1,'Acquisto','2024-01-02','5'),m(2,'Vendita','2024-02-03','1'),m(3,'Acquisto','2023-01-01','1')],calculations=[c(1,'50','1'),c(2,'12','0'),c(3,'10','0')],instruments=[dict(id=1,isin_held='XX0000000001')],positions=[dict(id=1,qty='4',cost='40')])
+    r=reconcile(a,s,h)
+    assert r['counts']['movementStatuses']=={'candidate':2,'outside_statement':1}
+    assert r['movements'][0]['match']['statementRows']==[5,6]
+    assert any(x['field']=='actual_tax_eur' and x['value']=='0.50' for x in r['movements'][1]['fields'])
+    assert any(x['field']=='actual_tax_eur' and x['status']=='missing' for x in r['movements'][0]['fields'])
+    assert r['positions'][0]['status']=='quantity_match'
+    assert not r['productionReady'] and not r['certified']
+    a['movements'].append(m(4,'Acquisto','2024-01-02','5'));a['calculations'].append(c(4,'50','1'))
+    r=reconcile(a,s,h)
+    assert r['counts']['movementStatuses']['ambiguous']==2
+    try:
+        reconcile(a,s,{**h,'account':'other'})
+        raise AssertionError('different account accepted')
+    except ValueError as e:
+        assert str(e)=='ACCOUNT_MISMATCH'
+print('Broker reconciliation synthetic fixture passed.')
