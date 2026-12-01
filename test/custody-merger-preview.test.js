@@ -50,5 +50,17 @@ assert.equal(leg.mergerId,saved.id);
 assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.revision,actor:'A',reason:'R',changes:[{kind:'mapping',action:'upsert',record:{movement_id:leg.id,deposit_id:2,movement_revision:leg.revision,source:'Altro'}}]},now),/protette/);
 db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.MERGER);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE movements SET quantity='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
+// Valuations use independently supplied synthetic market observations, not cost.
+db.exec("UPDATE instruments SET isin_quote=isin_held,asset_class='A',market_url='https://www.borsaitaliana.it/borsa/etf/scheda/'||isin_held||'-ETFP.html'");
+const {createStore}=require('../lib/market-store'),{reportCustody}=require('../lib/portfolio-history');
+const store=createStore(db),prices={kind:'price',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:now,quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'}};
+for(const [isin,period,value] of [['IE00B4L5Y983','2026-11-25','100'],['IE00B3RBWM25','2026-11-25','10'],['IE00B3RBWM25','2026-11-27','60'],['IE00B3RBWM25','2026-11-30','60']])store.write([{...prices,series_key:isin+':ETFP:EUR:unit',period,value}]);
+const read=scope=>reportCustody(db,{now,from:'2026-11-25',to:'2026-11-30',frequency:'daily',scope});
+const s0=snapshot();db.exec('PRAGMA query_only=ON');
+const history=read('securities');assert.equal(history.points[0].value,'1430');assert.equal(history.points.at(-1).value,'1440');assert.equal(history.performance.net.profit,'10');assert.equal(history.closed.length,0);
+assert.equal(read('deposit:1').performance.net.profit,'50');assert.equal(read('deposit:2').performance.net.profit,'-40');assert.equal(read('class:A').performance.net.profit,'10');
+assert.equal(read('instrument:1').performance.net.profit,null);assert.equal(read('instrument:2').performance.net.profit,null);assert.equal(read('position:2:1').performance.net.profit,null);
+assert.equal(read('portfolio').performance.net.profit,'10');
+assert.equal(snapshot(),s0);db.exec('PRAGMA query_only=OFF');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: read-only documented merger preflight, exact quantities and cost across deposits, existing destination holdings, missing/duplicate evidence, stale revision, no writes or fiscal assumptions');
