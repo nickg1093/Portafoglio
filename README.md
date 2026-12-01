@@ -1,5 +1,7 @@
 # Portafoglio — visualizzatore da smartphone
 
+> **Stato del progetto al 01/12/2026:** il gestionale SQLite v3 è disponibile in ambiente locale di prova, separato dal servizio attivo. Consultare [stato e procedura di riconciliazione del capitolo 9](docs/chapter-9-status.md) prima di usare i dati reali o migrare. Le indicazioni storiche sul visualizzatore Excel qui sotto descrivono il sistema precedente, non certificano la parità funzionale del nuovo gestionale.
+
 Pagina web (protetta da password) che mostra il portafoglio con **prezzi aggiornati in automatico**,
 per qualsiasi strumento presente nel foglio Anagrafica di `Investimenti_Pro.xlsx`.
 

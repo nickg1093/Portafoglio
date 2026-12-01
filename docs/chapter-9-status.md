@@ -1,0 +1,43 @@
+# Capitolo 9 — Stato al 01/12/2026
+
+## Perimetro e stato
+
+Il gestionale SQLite v3 è un ambiente locale di prova separato dal gestionale attivo. Non è un archivio certificato, né un sistema già autorizzato alla sostituzione di Excel. Il capitolo 9 ha completato le funzioni ordinarie del gestionale e i relativi collaudi sintetici; la chiusura integrale resta condizionata ai limiti espliciti sotto elencati.
+
+| Blocco | Stato |
+|---|---|
+| 9.1–9.12 | Moduli gestionali sviluppati e sottoposti a test; v2 e interfaccia v3 mantengono perimetri distinti. |
+| 9.R.1 | Flussi effettivi separati dalle stime fiscali, rendimenti e controllo sessioni; sicurezza completa nel capitolo 10. |
+| 9.R.2 | Modello multi-deposito, conti, rapporti fiscali, associazioni, movimenti, valorizzazioni, calendario, storico, import/export e gate di migrazione in copia v3. Riconciliazione effettiva non eseguita. |
+| 9.R.3 | Condizioni temporali, attivazioni supportate, trasferimenti titoli completati, split e raggruppamenti esatti, registro eventi nella PWA v3. Eventi complessi ancora non supportati. |
+| 9.R.4 | Riduzione del lavoro duplicato, prova al limite attuale (100 strumenti, 100 conti, 2.000 movimenti); non estesi i limiti strutturali. |
+| 9.R.5 | Confronto read-only Excel–SQLite e test sintetico completo della catena di migrazione; confronto con il patrimonio reale ancora non effettuato. |
+
+## Risultati verificati
+
+- Codice verificato: 2d868ea69650dfdbf13ec1b5b2a5c8be8bfbf36b.
+- Workflow UI e backend: https://github.com/nickg1093/Portafoglio/actions/runs/46673251611 — esito positivo: 36 suite Node e 1 suite Python, 110 combinazioni v2 e 130 v3 (5 viewport, 2 temi).
+- Test di carico finale: 100 strumenti, 100 conti, 100 depositi, 2.000 movimenti/posizioni, 131 sessioni, 13.100 osservazioni. Contesto 36 ms, replay 69 ms, sintesi 152 ms, storico 2.386 ms, RSS 180 MiB. Misure sintetiche sul runner GitHub, non una garanzia di latenza o RAM in produzione.
+- Workflow mercati sul precedente commit di codice 8ce11f7fd65eb403208c439d11287036d665a750: https://github.com/nickg1093/Portafoglio/actions/runs/46672269824 — esito positivo. Le lacune e fonti provvisorie rimangono tali.
+
+## Procedura locale, senza dati personali in GitHub
+
+Usare Node 22 e Python 3.10+ con SQLite compatibile con le tabelle STRICT. Tutti i percorsi dei dati devono stare fuori dalla repository, in un'area privata e protetta. Non usare l'archivio attivo come destinazione, non committare file Excel/SQLite e non caricarli nei workflow.
+
+1. Su copia decifrata, salvata e chiusa del workbook originale: `python tools/import_excel.py "<workbook.xlsx>" "<nuovo-v1.db>"`. L'import non sovrascrive un archivio esistente.
+2. Verifica baseline: `python tools/reconcile_excel.py "<workbook.xlsx>" "<nuovo-v1.db>"`. Il controllo confronta tutte le tabelle dello schema iniziale, escludendo dispositivi e audit; confronta anche le celle archiviate e il digest del file, ignorando solo l'istante di importazione. Non ricalcola le formule Excel. Non certifica la loro correttezza.
+3. Per il confronto del motore contabile con i risultati Excel salvati: `python test/ledger_excel_test.py "<workbook.xlsx>"`. Gli altri test fiscali e di rendimento richiedono i rispettivi input/profili documentali. Consultare la documentazione dei motori.
+4. Applicare la migrazione 002 a una copia v1 già verificata, con un processo SQLite locale controllato. Conservare il v2 come baseline immutabile.
+5. Creare la copia indipendente: `node tools/stage-custody.js "<baseline-v2.db>" "<copia-v3.db>"`.
+6. Effettuare le associazioni e la riconciliazione documentale, senza dedurre il deposito dal nome o dal conto. `node tools/reconcile-custody.js "<baseline-v2.db>" "<copia-v3.db>"` verifica la parità tecnica iniziale e l'integrità dei dati originari. Le associazioni mancanti bloccano l'esito. Le successive operazioni/rectifiche reali non vanno confuse con questa parità di migrazione.
+7. Conservare entrambi i report; un esito review_required non autorizza la promozione. Prima di dismettere Excel occorrono i capitoli 10–12.
+
+## Limiti aperti (non considerati completati)
+
+- 9.R.3: fusioni, scissioni/spin-off, rimborsi parziali di capitale, diritti, frazioni liquidate, cambio identità/intestatari o regime, costo ricevuto divergente, trasferimenti non ancora ricevuti, rettifica congiunta/reversal di eventi e valorizzazione dei flussi non monetari per rendimenti individuali. Le condizioni contrattuali non supportate dal motore restano candidate. Non simulare questi eventi con acquisti e vendite fittizi.
+- 9.R.4: oltre i limiti attuali è necessaria una progettazione specifica (paginazione, replay/checkpoint invalidabili, test di crescita). Il test con 2.000 movimenti non prova capacità a 50.000 movimenti o 500 strumenti, né carico concorrente o consumo complessivo del server.
+- 9.R.5: il file reale non è stato accessibile nel presente collaudo. Il workbook, gli estratti conto, le date valuta, i costi e le basi fiscali effettive devono essere confrontati localmente; saldi, rendimenti e patrimonio reale non certificati.
+- Funzioni avanzate rispetto all'Excel: verificare parità funzionale per i casi d'uso reali e le funzionalità ancora prive di evidenza, incluse liquidazione ipotetica e rendimenti netti a scadenza, benchmark total return, checkpoint TWR, import di estratti conto, tariffari, flussi societari complessi.
+- Capitoli 10–12: persistenza remota cifrata e verificata prima della conferma delle scritture, ripristino, sicurezza passkey e revoca, runtime mercato, copertura dati ufficiali, riconciliazione reale, carico/continuità Render e pubblicazione controllata.
+
+Nessun deploy Render, modifica del patrimonio reale o attivazione automatica della v3 è stata eseguita in questo intervento. Il software rimane fail-closed nei casi non supportati, e le lacune non vengono sostituite da risultati inventati.
