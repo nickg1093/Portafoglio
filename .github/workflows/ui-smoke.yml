@@ -30,6 +30,9 @@ on:
       - 'tools/custody-history.js'
       - 'test/market-db-history.test.js'
       - 'lib/instrument-catalogue.js'
+      - 'lib/instrument-versions.js'
+      - 'tools/instrument-versions.js'
+      - 'test/instrument-versions.test.js'
       - 'test/instrument-catalogue.test.js'
       - 'lib/movement-register.js'
       - 'test/movement-register.test.js'
@@ -108,6 +111,7 @@ jobs:
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js
       - run: node test/instrument-catalogue.test.js
+      - run: node test/instrument-versions.test.js
       - run: node test/movement-register.test.js
       - run: node test/ledger.test.js
       - run: node test/custody-ledger.test.js
