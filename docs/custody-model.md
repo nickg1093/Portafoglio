@@ -176,3 +176,17 @@ node tools/custody-calendar.js list copia-v3.db 2026-12-01 2027-12-31
 node tools/custody-calendar.js save copia-v3.db annuncio.json
 ```
 JSON: instrumentId, date ISO futura o odierna, type, notes (fonte documentale), actor, reason, confirm=true; per rettifica id e revision dalla lista. Annunci originali protetti; deduplica semantica a livello strumento; audit con operatore dichiarato. Nessun importo arbitrario, nessun edit delle quantità, delle basi fiscali o dei movimenti. Limiti: 100 strumenti, 2000 movimenti, 2000 annunci originali per intervallo, 5000 eventi proiettati, intervallo massimo 10 anni; le proiezioni usano quantità correnti, non ricostruiscono automaticamente diritti storici o futuri dopo operazioni non registrate. CLI e schema v3 restano in prova; UI e API da integrare in 9.R.2f. Storico, rendimenti, import/export e qualità v3 rimangono aperti.
+
+
+## 9.R.2e.2 — Storico e rendimenti multi-deposito
+
+Il modulo portfolio-history espone reportCustody, separato da report v2. Usa replayCustody una sola volta fino alla chiusura richiesta, quantità accumulate per strumento/deposito, flussi effettivi una sola volta, chiusure esatte verificate raw, cambio e rateo/CI documentati. Perimetri portfolio (titoli + cassa), securities, class:CHIAVE, instrument:ID, deposit:ID (soli titoli, non cassa), position:ID_STRUMENTO:ID_DEPOSITO. Nessuna attribuzione implicita di custodia: se un movimento non mappato può appartenere al deposito selezionato, la serie e il rendimento di quel perimetro non sono completi. Regolamenti mancanti o pendenti sospendono i valori v3 interessati; anche il calcolo dei rendimenti v2 è protetto contro date valuta mancanti precedenti all'inizio. Nessun prezzo interpolato o sostituito con una seduta diversa.
+
+Il motore comune performanceReport calcola XIRR ACT/365, risultato economico e TWR. Per i perimetri titoli v3, aggregazione soltanto dei flussi appartenenti al perimetro, senza sommare le percentuali dei singoli depositi. Il netto effettivo viene dal ledger; il netto stimato è separato, con eventuali stime di custody-fiscal. Solo versamenti e prelievi sono flussi esterni del patrimonio completo; i giroconti sono verificati e non sono apporti. I saldi iniziali di tutti i conti devono coprire il periodo; movimenti non assegnati, imposte effettive mancanti e trasferimenti non riconciliati bloccano i risultati pertinenti. Gross ed estimated del patrimonio completo non disponibili senza serie coerenti distinte. I valori complessivi restano provvisori; nessun TWR esatto con flussi senza checkpoint pre-flusso documentati, nessuna deduzione di ordine intraday. Eventuali spese non attribuite restano escluse dai perimetri titoli e segnalate. Posizioni chiuse per deposito (cumulate, non per singolo ciclo). Osservazioni Excel separate; riferimento raw EUR unitario non total-return, nessuna equivalenza automatica con benchmark.
+
+```sh
+node tools/custody-history.js copia-v3.db 2026-01-02 2026-11-30 deposit:1 monthly
+node tools/custody-history.js copia-v3.db 2026-01-02 2026-11-30 portfolio monthly
+```
+
+Solo lettura sulla copia v3, nessuna API di produzione. Limiti invariati: 132 punti, 10 anni di intervallo, calendario di mercato supportato, 100 strumenti e conti, 2000 movimenti; le serie possono contenere lacune. Rimangono da realizzare checkpoint attestati, benchmark total-return, gestione degli eventi societari straordinari, serie patrimoniali lorda/stimata, riconciliazione reale e integrazione UI/API. Dati personali non inclusi nei test.

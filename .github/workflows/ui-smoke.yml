@@ -21,6 +21,8 @@ on:
       - 'lib/market-valuations.js'
       - 'lib/market-calendar.js'
       - 'test/portfolio-history.test.js'
+      - 'test/custody-history.test.js'
+      - 'tools/custody-history.js'
       - 'test/market-db-history.test.js'
       - 'lib/instrument-catalogue.js'
       - 'test/instrument-catalogue.test.js'
@@ -111,6 +113,7 @@ jobs:
       - run: node test/portfolio-simulation.test.js
       - run: node test/market-db-history.test.js
       - run: node test/portfolio-history.test.js
+      - run: node test/custody-history.test.js
       - run: node test/management-settings.test.js
       - run: node test/portfolio-exchange.test.js
       - run: node test/data-quality.test.js
