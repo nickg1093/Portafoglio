@@ -106,3 +106,9 @@ const fval=(start,end)=>({start,end,basis:'market',verified:true,source:'Synthet
 const fg=performanceReport({instruments:[instruments[0]],fiscal:{rows:frows},period:fperiod,valuations:{'instrument:1':{complete:true,gross:fval('1000','900'),net:fval('1000','900')},portfolio:{complete:true,net:fval('1000','987.4')}}}).groups;
 assert.equal(fg['instrument:1'].gross.profit,'-10');assert.equal(fg['instrument:1'].net.profit,'-12.6');assert.equal(fg.portfolio.net.profit,'-12.6');assert.equal(fg['instrument:1'].net.twr.reason,'VALUTAZIONE_PRE_FLUSSO_MANCANTE');
 console.log('PASS: cash-in-lieu counted once, no portfolio contribution, checkpoint required');
+
+// Mixed exchange: only the monetary leg contributes to securities flows.
+const bootRows=[rr(1,rd,'Concambio con conguaglio uscita',1,'110','107.4',1),rr(2,rd,'Concambio con conguaglio entrata',2,'0','0',1)];
+const bg=rightPerf(instruments,bootRows);assert.equal(bg['instrument:1'].net.profit,null);assert.equal(bg['instrument:2'].net.profit,null);assert.equal(bg.securities.net.profit,'207.4');assert.equal(bg.portfolio.net.profit,'18');
+assert.equal(rightPerf(instruments,bootRows.slice(1)).portfolio.net.xirr.reason,'DIRITTI_NON_RICONCILIATI');
+console.log('PASS: mixed exchange cash leg retained, incomplete pair and individual scopes blocked');

@@ -146,6 +146,12 @@ API locali /fractions/preview e /commit, protezioni sessione e approvazione lato
 
 Collaudo conclusivo 6a–6g: https://github.com/nickg1093/Portafoglio/actions/runs/46701285054.
 
-## 9.R.3d.7a–7c — Concambio con conguaglio monetario (in collaudo)
+## 9.R.3d.7a–7c — Concambio con conguaglio monetario (collaudo sintetico superato)
 
 Anteprima e replay opt-in di concambio tra azioni unitarie EUR con ISIN distinti; rapporto rappresentabile entro 18 decimali, intera posizione originaria per deposito, costo originario ripartito documentalmente tra azioni ricevute e parte monetaria, nessuna ripartizione presunta. Coppie adiacenti dedicate, copertura di tutti i depositi, risultato economico sul conguaglio, accredito effettivo distinto da spese e ritenute, conto del medesimo rapporto, regolamento contestuale, riferimenti univoci nel singolo evento. Verifica posizioni, costo aggregato e flussi per conto. Nessuna scrittura o qualificazione fiscale, nessuna fusione con pagamento a debito o frazione non rappresentabile. Restano fiscalità, rendimento, saldo/duplicati storici, persistenza e API/PWA.
+
+Collaudo 7a–7c: https://github.com/nickg1093/Portafoglio/actions/runs/46708464225.
+
+## 9.R.3d.7d–7f — Fiscalità, rendimenti e persistenza del concambio monetario (in collaudo)
+
+Caso documentato di basi fiscali coincidenti e trattamento ordinario dei redditi diversi, ordine esplicito, ritenute e minusvalenze riconciliate con zainetto antecedente. La gamba ricevente resta neutra, la gamba uscente conserva il conguaglio. Flussi aggregati mantengono l'accredito senza apporto esterno, perimetri individuali sospesi senza valorizzazione non monetaria. Audit separato, manifest delle gambe, protezione delle revisioni, controllo duplicato e saldi, verifica della proiezione fiscale prima/dopo commit in transazione. Restano API/PWA, basi divergenti, conguagli a debito e regolamenti differiti. Nessuna certificazione reale.
