@@ -227,3 +227,19 @@ Collaudo conclusivo 9f.3: https://github.com/nickg1093/Portafoglio/actions/runs/
 ## 9.R.3d.9f.4 — Regolamenti differiti dei diritti, ciclo documentato (in collaudo)
 
 Esercizio e vendita dei diritti: quantità e costo alla data operazione, pagamento/incasso alla data valuta effettiva, anche distinta per azione e deposito. Conferma documentale, stessa annualità 2021–2026, date non future, manifest con data valuta vincolata al replay e audit. Gambe non monetarie invarianti. Proiezione fiscale alla data valuta e verifica del pool; rendimento con blocchi temporali durante il regolamento, senza inferire valore dei flussi non monetari. UI con attestazione e data valuta. Test separati esercizio differito a base zero e vendita imponibile dopo scadenza, rollback e duplicati. Restano ciclo ancora aperto, regolamento futuro/ignoto, attribuzione a diversa data fiscale documentale, annualità diverse e riconciliazione reale.
+
+Collaudo conclusivo 9f.4: https://github.com/nickg1093/Portafoglio/actions/runs/46736567465 (successo sul commit 56ff527).
+
+## 9.R.3d.9g — Riconciliazione incrociata (collaudo sintetico superato, perimetro ristretto)
+
+Tre scenari sul medesimo archivio sintetico per ciascuna catena: diritti e rimborso di capitale con regolamenti differiti sul medesimo conto e rapporto fiscale; concambio con conguaglio seguito da raggruppamento e liquidazione delle frazioni; scissione seguita da credito di capitale e incasso effettivo. Verificati quantità, costi residui, liquidità storica, minusvalenze, conservazione delle righe fiscali e rollback. Collaudi completi: https://github.com/nickg1093/Portafoglio/actions/runs/46737538474 e https://github.com/nickg1093/Portafoglio/actions/runs/46738413485. Non costituiscono riconciliazione con estratti conto reali, né estensione ai casi contrattuali ancora esclusi.
+
+## 9.R.3e.1–2 — Analisi preventiva delle rettifiche congiunte (collaudo sintetico superato)
+
+Identificazione delle gambe di un evento protetto da qualsiasi movimento membro; lista conservativa delle operazioni contestuali o successive, con regolamento successivo o ignoto, e dei legami diretti con strumenti, conti e rapporti fiscali. Revisione obbligatoria e replay integrale prima dell'analisi. API locale autenticata GET /event-impact, nessuna autorizzazione di scrittura o endpoint commit. Test di sola lettura, revisione obsoleta, richiesta non valida, isolamento e assenza di scritture. Collaudi: https://github.com/nickg1093/Portafoglio/actions/runs/46738718587 e https://github.com/nickg1093/Portafoglio/actions/runs/46738856372.
+
+## 9.R.3e.3–4 — Interfaccia diagnostica e simulazione controfattuale (in collaudo)
+
+PWA Eventi: analisi di rettifica con selezione evento, gambe, candidati paginati e indicazione esplicita di sola lettura. Il runner browser sintetico richiede il routing della nuova API; aggiornato nel commit 33a28ce. Simulazione interna del solo raggruppamento con liquidazione delle frazioni terminale e regolato, senza operazioni dipendenti o identità documentate: overlay temporaneo del registro privo delle gambe, confronto replay quantità/costi e flussi cumulativi, proiezione fiscale e verifica del pool. Nessun saldo bancario osservato simulato, nessun rendimento presunto, nessuna cancellazione o storno. Per gli altri tipi e per gli eventi non terminali la simulazione rimane bloccata. Collaudo complessivo avviato: https://github.com/nickg1093/Portafoglio/actions/runs/46739703933. Resta necessario progettare un eventuale storno documentato e append-only, con rettifica congiunta, riconciliazione e regressioni, prima di ogni scrittura.
+
+CI: il gruppo di concorrenza UI è per SHA, non globale; revisioni diverse possono completare i propri collaudi, duplicati della stessa revisione possono essere annullati. La quota GitHub resta un vincolo. Gli stati conclusivi si verificano sul workflow associato al commit, non su un esito di una revisione differente.
