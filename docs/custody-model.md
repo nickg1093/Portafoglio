@@ -369,3 +369,7 @@ Per il solo caso di concambio integrale senza conguaglio e continuità fiscale d
 ## 9.R.3d.3 — Scissioni e spin-off
 
 Caso ristretto a un derivato, quantità originaria invariata, assenza di conguaglio, basi documentate e stessa valuta/deposito. API e registro PWA v3 locali, audit separato e collaudo sintetico completo: https://github.com/nickg1093/Portafoglio/actions/runs/46688203081. Nessuna certificazione reale o promozione produttiva.
+
+## 9.R.3d.4 — Rimborsi parziali di capitale
+
+Caso ristretto unitario EUR, quantità invariata, riduzione di costo documentata, accredito regolato e fiscalità documentata a zero per il salvataggio; ritenute non nulle solo in anteprima. Collaudo sintetico completo: https://github.com/nickg1093/Portafoglio/actions/runs/46691130386. Nessuna promozione produttiva.

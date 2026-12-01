@@ -55,6 +55,7 @@ jobs:
       - run: node test/custody-spinoff-replay.test.js
       - run: node test/custody-capital-preview.test.js
       - run: node test/custody-capital-replay.test.js
+      - run: node test/custody-rights-preview.test.js
       - run: node test/custody-merger-replay.test.js
       - run: node test/custody-reconcile.test.js
       - run: python3 test/excel_migration_fixture_test.py
