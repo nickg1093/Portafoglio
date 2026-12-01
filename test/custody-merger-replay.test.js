@@ -15,7 +15,7 @@ assert.throws(()=>replay(instruments,[...initial,out,incoming]),/Movimento non v
 assert.throws(()=>run([out]),/PAIR/);assert.throws(()=>run([incoming]),/PAIR/);
 assert.throws(()=>run([{...out,quantity:'9'},incoming]),/BASIS/);
 assert.throws(()=>run([{...out,corporateExchange:{...meta,cost:'999'}},incoming]),/BASIS/);
-assert.throws(()=>run([{...out,corporateExchange:{...meta,denominator:3}},incoming]),/RATIO/);
+assert.throws(()=>run([{...out,corporateExchange:{...meta,denominator:7}},incoming]),/RATIO/);
 assert.throws(()=>run([out,{...incoming,quantity:'14'}]),/PAIR/);
 assert.throws(()=>run([out,{...incoming,sequence_no:3}]),/PAIR/);
 assert.throws(()=>run([out,{...incoming,instrument_id:3}]),/PAIR/);
