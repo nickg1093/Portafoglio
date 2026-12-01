@@ -9,6 +9,8 @@ on:
       - 'test/ui-responsive.test.js'
       - 'test/portfolio-summary.test.js'
       - 'lib/portfolio-summary.js'
+      - 'lib/market-store.js'
+      - 'test/custody-scale.test.js'
       - 'lib/management-settings.js'
       - 'lib/portfolio-exchange.js'
       - 'lib/custody-exchange.js'
@@ -146,6 +148,7 @@ jobs:
       - run: node test/market-db-history.test.js
       - run: node test/portfolio-history.test.js
       - run: node test/custody-history.test.js
+      - run: node test/custody-scale.test.js
       - run: node test/management-settings.test.js
       - run: node test/portfolio-exchange.test.js
       - run: node test/custody-exchange.test.js
