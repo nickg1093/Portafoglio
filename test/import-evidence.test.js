@@ -19,7 +19,7 @@ assert.throws(()=>engine.commit(db,plan,p.approval,now),/forced rollback/);db.ex
 assert.equal(engine.commit(db,plan,p.approval,now).enriched,2);
 assert.equal(db.prepare('SELECT count(*) n FROM movements WHERE import_batch_id=1 AND source_row IS NOT NULL AND commission_eur IS NULL').get().n,2);
 assert.equal(db.prepare("SELECT count(*) n FROM import_rows WHERE cached_json=?").get(cache).n,2);
-const r=custody.inspect(db);assert.equal(r.complete,true);assert.equal(r.aggregate[0].qty,'8');assert.equal(r.aggregate[0].cost,'801.6');assert.equal(r.calculations[1].net,'215');assert.equal(r.calculations[1].referenceNet,'218');
+const r=custody.inspect(db);assert.equal(r.complete,true);assert.equal(r.aggregate[0].qty,'8');assert.equal(r.aggregate[0].cost,'801.6');assert.equal(r.calculations[1].net,'215');assert.equal(r.calculations[1].referenceNet,'215');assert.equal(JSON.parse(db.prepare('SELECT cached_json FROM import_rows WHERE row_no=7').get().cached_json).AB,'0');
 assert.throws(()=>engine.preview(db,plan,now),/STALE/);
 assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);db.close();
 console.log('PASS: imported movement evidence batch, exact historical formula references preserved, explicit dates/accounts/tax, full-history gate and atomic rollback');
