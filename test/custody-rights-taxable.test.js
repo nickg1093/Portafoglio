@@ -33,7 +33,7 @@ if(deferred){const ac=require('../lib/custody-accounting'),ctx=context(db),mid=a
  db.exec('PRAGMA query_only=ON');
  const sim=engine.simulate(db,{revision:context(db).revision,movementId:saved.id},now);
  assert.equal(sim.status,'counterfactual_only');assert.equal(sim.event.kind,'rights');assert.equal(sim.writeSupported,false);assert.equal(sim.approval,null);assert.equal(sim.performanceStatus,'not_determined');
- assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.qty,x.cost]),[['14','1800'],['3','30']]);assert.deepEqual(sim.hypothetical.fiscalPools,[{relationshipId:1,status:'calculated',losses:[{year:2025,expires:2029,remaining:'5'}]}]);assert.equal(sim.fiscalReady,true);
+ assert.deepEqual(sim.hypothetical.aggregate.map(x=>[x.id,x.qty,x.cost,x.realized]),[[1,'14','1800','0'],[2,'3','30','0'],[3,'0','0','0']]);assert.deepEqual(sim.hypothetical.fiscalPools,[{relationshipId:1,status:'calculated',losses:[{year:2025,expires:2029,remaining:'5'}]}]);assert.equal(sim.fiscalReady,true);
  assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
 }
 // Cross-event reconciliation: independent capital credit on the same cash account and tax relationship.
