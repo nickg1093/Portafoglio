@@ -21,9 +21,14 @@ const rev=n=>n.toString(16).padStart(40,'0');
   const app=express();server=await new Promise(r=>{const x=app.listen(0,'127.0.0.1',()=>r(x));});
   const port=server.address().port,origin='http://localhost:'+port;
   app.use('/api/v3',createRouter({durable:session,origin,session:req=>req.get('cookie')==='synthetic=1'?{actor:'passkey:'+'a'.repeat(64)}:null,clock:()=> '2026-12-01T10:00:00Z'}));
-  async function request(url,body,auth=true){
-   const res=await fetch('http://127.0.0.1:'+port+'/api/v3'+url,{method:body?'POST':'GET',headers:{Host:'localhost:'+port,Origin:origin,...(auth?{Cookie:'synthetic=1'}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-   return {status:res.status,value:await res.json()};
+  function request(url,body,auth=true){
+   const data=body==null?null:JSON.stringify(body);
+   return new Promise((resolve,reject)=>{
+    const req=require('node:http').request({hostname:'127.0.0.1',port,path:'/api/v3'+url,method:data?'POST':'GET',headers:{Host:'localhost:'+port,...(auth?{Cookie:'synthetic=1'}:{}),...(data?{Origin:origin,'Content-Type':'application/json','Content-Length':Buffer.byteLength(data)}:{})}},res=>{
+     let text='';res.setEncoding('utf8');res.on('data',x=>text+=x);res.on('end',()=>{try{resolve({status:res.statusCode,value:JSON.parse(text)});}catch(e){reject(e);}});
+    });
+    req.setTimeout(15000,()=>req.destroy(Error('HTTP_TEST_TIMEOUT')));req.on('error',reject);req.end(data);
+   });
   }
   assert.equal((await request('/status',null,false)).status,401);
   assert.equal((await request('/status')).value.capabilities.durable,true);
@@ -31,7 +36,7 @@ const rev=n=>n.toString(16).padStart(40,'0');
   const body={plan:{fields},confirm:true};
   assert.equal((await request('/instruments',{...body,confirm:false})).status,400);assert.equal(publishes,0);
   mode='blocked';const inFlight=new Promise(r=>entered=r);let finished=false;
-  const save=request('/instruments',body).then(r=>{finished=true;return r;});await inFlight;
+  const save=request('/instruments',body).then(r=>{finished=true;return r;});await Promise.race([inFlight,save.then(r=>{throw Error('Save returned before remote publication: '+r.status);})]);
   assert.equal(finished,false);assert.equal((await request('/instruments')).status,503);
   release();const saved=await save;assert.equal(saved.status,200,JSON.stringify(saved.value));assert.equal(publishes,1);
   assert.equal(await session.read(db=>db.prepare('SELECT count(*) n FROM instruments').get().n),1);
