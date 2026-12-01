@@ -48,3 +48,22 @@ const separate={rows:[row(1,period.start,'Acquisto','-100','-100'),row(2,period.
 r=performanceReport({instruments:[instruments[0]],fiscal:separate,period,valuations:{'instrument:1':{complete:true,gross:val('110'),net:val('110'),estimated:val('110')}}});
 assert.equal(r.groups['instrument:1'].gross.profit,'20');assert.equal(r.groups['instrument:1'].net.profit,null);assert.equal(r.groups['instrument:1'].estimated.profit,'17.4');
 assert.ok(r.groups['instrument:1'].estimated.warnings.includes('IMPOSTE_STIMATE'));assert.equal(r.groups.portfolio.estimated.profit,null);
+
+const mergerPeriod={start:'2025-01-01',end:'2026-01-01'};
+const mergerRows=[
+ row(1,'2025-06-02','Concambio titoli uscita','0','0',{instrumentId:1,merger:{pairId:10,depositId:1,documented:true}}),
+ row(2,'2025-06-02','Concambio titoli entrata','0','0',{instrumentId:2,merger:{pairId:10,depositId:1,documented:true}})
+];
+const mv=(start,end)=>({start,end,basis:'market',verified:true,source:'Synthetic market valuations'});
+const valuations={'instrument:1':{complete:true,net:mv('100','0')},'instrument:2':{complete:true,net:mv('0','110')},portfolio:{complete:true,net:mv('100','110')}};
+const merge=(is,rows)=>performanceReport({instruments:is,fiscal:{rows},period:mergerPeriod,valuations}).groups;
+let mg=merge(instruments,mergerRows);
+assert.equal(mg.securities.net.xirr.value,'0.1');assert.equal(mg.securities.net.twr.value,'0.1');assert.equal(mg.securities.net.profit,'10');
+assert.equal(mg.portfolio.net.xirr.value,'0.1');assert.equal(mg['class:A'].net.xirr.value,'0.1');
+for(const id of [1,2]){assert.equal(mg['instrument:'+id].net.xirr.reason,'VALORE_FLUSSO_CONCAMBIO_MANCANTE');assert.equal(mg['instrument:'+id].net.profit,null);}
+mg=merge([{id:1,asset_class:'A'},{id:2,asset_class:'B'}],mergerRows);
+assert.equal(mg.securities.net.xirr.value,'0.1');assert.equal(mg['class:A'].net.twr.reason,'VALORE_FLUSSO_CONCAMBIO_MANCANTE');assert.equal(mg['class:B'].net.xirr.value,null);
+for(const invalid of [[mergerRows[0]], [mergerRows[0],{...mergerRows[1],gross:'1'}], [mergerRows[0],{...mergerRows[1],merger:{...mergerRows[1].merger,documented:false}}], [mergerRows[0],{...mergerRows[1],sourceSequence:3}], [mergerRows[0],{...mergerRows[1],merger:{...mergerRows[1].merger,depositId:2}}]]){
+ mg=merge(instruments,invalid);assert.equal(mg.securities.net.xirr.reason,'CONCAMBIO_NON_RICONCILIATO');assert.equal(mg.portfolio.net.profit,null);
+}
+console.log('PASS: documented nonmonetary exchange leaves aggregate XIRR/TWR intact; instrument and crossing-class returns blocked; orphan/invalid exchange fail closed');

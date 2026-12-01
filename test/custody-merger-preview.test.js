@@ -24,6 +24,7 @@ assert.throws(()=>preview(db,{...b,toInstrumentId:1},now),/distinti/);
 const fiscalEvidence=b.deposits.map(x=>({depositId:x.depositId,relationshipId:1,documentRef:'Fiscal '+x.depositId,sourceFiscalCost:x.documentedCost,receivedFiscalCost:x.documentedCost,taxWithheld:'0',realizedTaxable:'0',lossCreated:'0',lossUsed:'0',confirmContinuity:true,confirmSameHolders:true}));
 const fp=preview(db,{...b,fiscalEvidence},now);
 assert.equal(fp.taxStatus,'documented_restricted_case');assert.equal(fp.fiscal.ready,true);assert.equal(fp.fiscal.certified,false);assert.equal(fp.writeSupported,false);
+assert.equal(fp.performanceReview.internalLegs,4);assert.equal(fp.performanceReview.status,'scope_reviewed');assert.equal(fp.performanceReview.marketValuationRequired,true);assert.ok(fp.performanceReview.blockedScopes.some(x=>x.scope==='instrument:1'));assert.ok(!fp.performanceReview.blockedScopes.some(x=>x.scope==='securities'));assert.equal(p.performanceReview.status,'not_determined');
 assert.equal(fp.fiscal.projection.length,4);assert.ok(fp.fiscal.projection.every(x=>x.effective==='0'&&x.netEffective==='0'&&x.components.length===0));
 assert.equal(p.fiscal.ready,false);
 for(const [field,value,pattern] of [['relationshipId',2,/Continuità fiscale/],['sourceFiscalCost','999',/Base fiscale/],['receivedFiscalCost','999',/Base fiscale/],['taxWithheld','1',/non neutro/],['lossCreated','1',/non neutro/],['lossUsed','1',/non neutro/],['realizedTaxable','1',/non neutro/],['confirmSameHolders',false,/Continuità fiscale/],['documentRef','',/Documento fiscale/]]){
