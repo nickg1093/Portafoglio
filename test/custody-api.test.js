@@ -214,10 +214,13 @@ let server;
  const partsFinal9=await lifecyclePost9('/transfer-lifecycle/preview',{plan:partsLast9});await lifecyclePost9('/transfer-lifecycle/commit',{plan:partsLast9,approval:partsFinal9.approval,confirm:true});
  assert.equal((await lifecycleGet9('/events')).transfers.find(t=>t.out.id===partsOpened9.id).receipts.length,2);
  assert.equal((await lifecycleGet9('/events')).transit.length,0);
- const csv=await request('/exchange/export/template');assert.equal(csv.status,200);assert.match(csv.headers['content-disposition'],/portafoglio-v3-template.csv/);assert.match(csv.value,/deposito_id/);
- assert.equal((await request('/exchange/export/bad')).status,404);
- assert.equal((await request('/unknown')).status,404);
- auth.destroySession(token);assert.equal((await request('/status')).status,401);
+ // Isolate export and unknown-route assertions from the long scenario's limiter.
+ app.use('/api/v3-final-checks',createRouter({filename:stage,activeFilename:active,origin,session:req=>auth.checkSession(req.cookies.sess),clock:()=> '2026-12-01T10:00:00Z'}));
+ const finalRequest=(url,args={})=>request(url,{...args,prefix:'/api/v3-final-checks'});
+ const csv=await finalRequest('/exchange/export/template');assert.equal(csv.status,200);assert.match(csv.headers['content-disposition'],/portafoglio-v3-template.csv/);assert.match(csv.value,/deposito_id/);
+ assert.equal((await finalRequest('/exchange/export/bad')).status,404);
+ assert.equal((await finalRequest('/unknown')).status,404);
+ auth.destroySession(token);assert.equal((await finalRequest('/status')).status,401);
  assert.deepEqual(fs.readFileSync(active),activeBefore);
  // Exercise the existing production limit independently of the replacement guard.
  let throttled=false;for(let i=0;i<121;i++){const result=await request('/status',{session:token2});if(result.status===429){throttled=true;break;}assert.equal(result.status,200);}
