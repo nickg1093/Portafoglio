@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; cashFilter=''; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(calendarRoute()){document.getElementById('app').dataset.view='calendario';setTab('calendario');if(CALENDAR)renderCalendar();else if(!PortfolioUI.isBusy('calendar'))loadCalendar(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(cashRoute()){document.getElementById('app').dataset.view='liquidita';setTab('liquidita');if(CASH)renderCash();else if(!PortfolioUI.isBusy('cash'))loadCash(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(movementRoute()){document.getElementById('app').dataset.view='movimenti';setTab('movimenti');if(MOVEMENTS)renderMovementRegister();else if(!PortfolioUI.isBusy('movements'))loadMovements(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(catalogueRoute()){document.getElementById('app').dataset.view='strumenti';setTab('strumenti');if(CATALOGUE)renderCatalogue();else if(!PortfolioUI.isBusy('catalogue'))loadCatalogue(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -826,7 +827,7 @@ async function saveCatalogue(form){
   if(!item?.locked)body.plans=[...form.querySelectorAll('.catalogue-plan')].map(row=>Object.fromEntries(['date_from','date_to','annual_rate','notes'].map(k=>[k,inputValue(row.querySelector('[name="'+k+'"]').value,k)])));
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/instruments',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;
+  SUMMARY=null;CATALOGUE=null;CALENDAR=null;
   PortfolioUI.notify('Anagrafica salvata nel database locale.','success');
   if(location.hash===hash){location.hash=catalogueHref(result.id);await loadCatalogue(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -903,7 +904,7 @@ async function saveMovement(form){
   const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;
   PortfolioUI.notify('Movimento salvato nel database locale.','success');
   if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -978,9 +979,82 @@ async function saveCash(form,action){
  if(action==='event')b.confirmDuplicate=form.elements.confirmDuplicate.checked;
  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
  const r=await postJ('/api/liquidity',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
- CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;
+ CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;
  PortfolioUI.notify('Dati di liquidità salvati nel database locale.','success');
  if(location.hash===hash){location.hash=cashHref();await loadCash(false,true);}
+ }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+
+
+let CALENDAR=null,calendarFilter={},calendarPeriod={},calendarLimit=60;
+const calendarRoute=()=>currentSection()==='calendario';
+const calendarHref=(key='')=>'#/calendario'+(key?'/'+key:'');
+const calendarNames={from:'Dal',to:'Al',instrumentId:'Strumento',type:'Tipo evento',date:'Data prevista',notes:'Fonte / note',reason:'Motivazione della rettifica',status:'Stato'};
+const calendarStatuses={contractual:'Lordo contrattuale teorico',estimated:'Da stimare',conditional:'Condizionato',past_due:'Previsione passata',not_held:'Non detenuto oggi',reconcile:'Da riconciliare',recorded:'Registrato · valuta nota',unconfirmed_date:'Data valuta non confermata',pending_settlement:'Regolamento futuro'};
+const calendarInstrument=id=>CALENDAR?.instruments?.find(i=>i.id===id);
+function calInput(k,v,required=false){
+ const isDate=['from','to','date'].includes(k);
+ return '<label>'+esc(calendarNames[k])+'<input name="'+k+'" value="'+esc(v==null?'':isDate?PortfolioControls.displayDate(v):v)+'" '+(required?'required ':'')+(isDate?'data-picker="date" ':'')+'maxlength="'+(isDate?10:500)+'" autocomplete="off"></label>';
+}
+function calSelect(k,v,options,required=false){
+ return '<label>'+esc(calendarNames[k])+'<select name="'+k+'" '+(required?'required ':'')+'>'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+async function loadCalendar(force=false,keep=false,button=null,period=calendarPeriod){
+ const done=PortfolioUI.busy('calendar',force?'Aggiornamento calendario…':'Caricamento calendario finanziario…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!CALENDAR&&calendarRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento calendario…</p>');
+ try{
+  const q=new URLSearchParams();if(period.from)q.set('from',period.from);if(period.to)q.set('to',period.to);
+  const next=await PortfolioUI.request('/api/calendar'+(q.size?'?'+q.toString():''));
+  CALENDAR=next;calendarPeriod={from:next.from??period.from,to:next.to??period.to};
+  if(calendarRoute()){a.dataset.view='calendario';setTab('calendario');renderCalendar();if(!keep)window.scrollTo(0,0);}
+  if(force)PortfolioUI.notify(CALENDAR.status==='ready'?'Calendario aggiornato.':'Archivio gestionale non collegato.',CALENDAR.status==='ready'?'success':'info');
+  return CALENDAR.status==='ready';
+ }catch(e){if(calendarRoute()&&!CALENDAR)view('<h1 class="page">Calendario</h1><section class="block"><p>Calendario non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify('Caricamento non riuscito: '+e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function calendarMatches(e){
+ const f=calendarFilter;return (!f.instrumentId||String(e.instrumentId)===f.instrumentId)&&(!f.type||e.type===f.type)&&(!f.status||e.status===f.status);
+}
+function calendarTitle(e){const i=calendarInstrument(e.instrumentId);return esc(e.type)+(i?' · '+esc(i.ticker):'');}
+function renderCalendar(){
+ if(!CALENDAR)return;
+ if(CALENDAR.status!=='ready'){view('<h1 class="page">Calendario</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Le previsioni Excel non vengono usate come incassi effettivi.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const arg=location.hash.replace(/^#\/?/,'').split('/')[1];
+ if(arg==='nuovo'){renderCalendarForm(null,null);return;}
+ if(arg&&/^\d+$/.test(arg)){
+  const id=Number(arg),e=CALENDAR.forecasts.find(x=>x.imported.some(z=>z.id===id&&z.manual)),z=e?.imported.find(x=>x.id===id&&x.manual);
+  if(e&&z&&z.date>=CALENDAR.asOf){renderCalendarForm(e,z);return;}
+ }
+ if(arg){view('<h1 class="page">Evento non modificabile</h1><a class="btn" href="'+calendarHref()+'">Torna al calendario</a>');return;}
+ const d=CALENDAR,t=d.totals,f=calendarFilter;
+ const future=d.forecasts.filter(calendarMatches),actual=d.actual.filter(calendarMatches);
+ const forecastRows=future.slice(0,calendarLimit).map(e=>{
+  const sources=e.imported.map(z=>'<li>'+esc(z.source)+' · '+dt(z.date)+(z.notes?' · '+esc(z.notes):'')+(z.manual&&z.date>=d.asOf?' <a href="'+calendarHref(z.id)+'">Modifica evento manuale</a>':'')+'</li>').join('');
+  return '<details class="summary-position summary-details cal-forecast"><summary><span><strong>'+calendarTitle(e)+'</strong><small>'+dt(e.date)+' · '+esc(calendarStatuses[e.status]??e.status)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(e.gross)+'</strong><small>Lordo previsto</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv"><dt>Data contrattuale</dt><dd>'+dt(e.contractDate)+'</dd><dt>Nominale / quantità oggi</dt><dd>'+esc(e.quantity??'–').replace('.',',')+'</dd><dt>Netto previsto</dt><dd>–</dd><dt>Fonte</dt><dd>'+esc(e.source)+'</dd></dl><p class="note">'+esc(e.reason)+'</p>'+(e.conditional?'<p class="note">Evento condizionato: escluso dai totali previsionali.</p>':'')+(sources?'<ul class="note">'+sources+'</ul>':'')+(e.candidateIds.length?'<p class="note">Movimenti candidati: '+e.candidateIds.map(id=>'<a href="#/movimenti/'+id+'">#'+id+'</a>').join(' · ')+' (corrispondenza non confermata)</p>':'')+'</details>';
+ }).join('');
+ const actualRows=actual.slice(0,calendarLimit).map(e=>'<a class="catalogue-row cal-actual" href="#/movimenti/'+e.id+'"><span><strong>'+calendarTitle(e)+'</strong><small>'+dt(e.date)+' · '+esc(calendarStatuses[e.status]??e.status)+'</small><small>'+esc(e.source)+'</small></span><span class="catalogue-value"><strong>'+summaryDecimal(e.net)+'</strong><small>Netto effettivo · lordo '+summaryDecimal(e.gross)+'</small></span>'+summaryIcon('chevron-right')+'</a>').join('');
+ const instrumentOptions=[['','Tutti'],...d.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
+ const typeOptions=[['','Tutti'],...[...new Set([...d.types,...d.forecasts.map(e=>e.type),...d.actual.map(e=>e.type)])].map(x=>[x,x])];
+ const statusOptions=[['','Tutti'],...Object.entries(calendarStatuses)];
+ view('<h1 class="page">Calendario finanziario</h1><div class="catalogue-toolbar"><a class="btn primary" href="'+calendarHref('nuovo')+'">Nuovo evento previsto</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="calendar-filters" class="catalogue-form"><div class="catalogue-form-grid">'+calInput('from',d.from,true)+calInput('to',d.to,true)+calSelect('instrumentId',f.instrumentId,instrumentOptions)+calSelect('type',f.type,typeOptions)+calSelect('status',f.status,statusOptions)+'</div><div class="actions"><button type="submit" class="btn">Applica filtri</button><button type="button" class="btn" data-act="calendar-reset">Azzera filtri</button></div></form></section><section class="block"><h2>Riepilogo del periodo</h2><p class="note">Totali dell’intero intervallo, indipendenti dai filtri delle righe. Previsioni e movimenti registrati non si sommano.</p><div class="summary-kpis"><div><small>Lordo previsto</small><strong>'+summaryDecimal(t.forecastGross)+'</strong><small>'+t.forecastKnown+'/'+t.forecastCount+' importi noti · parziale '+summaryDecimal(t.forecastPartial)+'</small></div><div><small>Lordo registrato con valuta nota</small><strong>'+summaryDecimal(t.recordedGross)+'</strong><small>'+t.recordedCount+' movimenti</small></div><div><small>Netto effettivo registrato</small><strong>'+summaryDecimal(t.recordedNet)+'</strong><small>'+t.unconfirmedCount+' movimenti con valuta incerta o futura, esclusi</small></div></div><p class="note">Previsioni sul nominale detenuto al '+dt(d.asOf)+'. Non sono garanzia di incasso; nessuna imposta stimata viene spacciata per effettiva.</p>'+(d.warnings.length?'<details class="summary-details"><summary>Condizioni da verificare ('+d.warnings.length+')</summary><ul>'+d.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+'</section><section class="block"><h2>Eventi previsti · '+future.length+'</h2>'+(forecastRows||'<p class="note">Nessun evento corrispondente.</p>')+'</section><section class="block"><h2>Movimenti registrati · '+actual.length+'</h2><p class="note">Per registrare un incasso, usa <a href="#/movimenti/nuovo">Nuovo movimento</a>; il calendario non crea operazioni contabili.</p>'+(actualRows||'<p class="note">Nessun movimento corrispondente.</p>')+'</section>'+(future.length>calendarLimit||actual.length>calendarLimit?'<button class="btn" data-act="calendar-more">Mostra altri eventi</button>':''));
+}
+function renderCalendarForm(e,z){
+ const instruments=[['','Seleziona strumento'],...CALENDAR.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
+ view('<p class="back"><a href="'+calendarHref()+'">Calendario</a></p><h1 class="page">'+(z?'Rettifica evento previsto':'Nuovo evento previsto')+'</h1><section class="block"><p class="note">Inserisci una data documentata o indicativa e la relativa fonte. Questo evento è solo una previsione, non un incasso. Gli importi non documentati non vengono inventati.</p><form id="calendar-event-form" class="catalogue-form"><div class="catalogue-form-grid">'+calSelect('instrumentId',e?.instrumentId,instruments,true)+calSelect('type',z?.type??'Dividendo',CALENDAR.types.map(t=>[t,t]),true)+calInput('date',z?.date,true)+calInput('notes',z?.notes,true)+(z?calInput('reason',null,true):'')+'</div><div class="actions"><button type="submit" class="btn primary">Salva evento</button><a class="btn" href="'+calendarHref()+'">Annulla</a></div></form></section>');
+}
+function calendarDate(v){const d=PortfolioControls.isoDate(String(v??'').trim());if(!d)throw Error('Data non valida.');return d;}
+async function saveCalendar(form){
+ const done=PortfolioUI.busy('calendar-save','Salvataggio evento previsto…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash,id=Number(hash.split('/')[2]),z=CALENDAR.forecasts.flatMap(e=>e.imported).find(x=>x.id===id&&x.manual);
+ const controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ try{
+  const f=form.elements,b={id:z?.id??null,revision:z?.revision??null,instrumentId:Number(f.instrumentId.value),type:f.type.value,date:calendarDate(f.date.value),notes:f.notes.value.trim(),reason:f.reason?.value.trim()??null};
+  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+  const r=await postJ('/api/calendar',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+  CALENDAR=null;CATALOGUE=null;PortfolioUI.notify('Evento previsto salvato nel database locale. Nessun movimento creato.','success');
+  if(location.hash===hash){location.hash=calendarHref();await loadCalendar(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
 }
@@ -991,6 +1065,8 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='calendar-reset'){calendarFilter={};calendarPeriod={};calendarLimit=60;loadCalendar(false,true,b,{});return;}
+  if(a==='calendar-more'){calendarLimit+=60;const y=window.scrollY;renderCalendar();window.scrollTo(0,y);return;}
   if(a==='cash-more'){cashLimit+=60;const y=window.scrollY;renderCash();window.scrollTo(0,y);return;}
   if(a==='movement-reset'){movementFilters={};movementLimit=60;renderMovementRegister();return;}
   if(a==='movement-more'){movementLimit+=60;const y=window.scrollY;renderMovementRegister();window.scrollTo(0,y);return;}
@@ -1017,6 +1093,8 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='calendar-event-form'){e.preventDefault();saveCalendar(e.target);return;}
+  if(e.target.id==='calendar-filters'){e.preventDefault();try{const f=e.target.elements,from=calendarDate(f.from.value),to=calendarDate(f.to.value);if(from>to)throw Error('Intervallo date non valido.');calendarFilter={instrumentId:f.instrumentId.value,type:f.type.value,status:f.status.value};calendarLimit=60;if(from===CALENDAR.from&&to===CALENDAR.to)renderCalendar();else loadCalendar(false,true,e.target.querySelector('[type=submit]'),{from,to});}catch(err){PortfolioUI.notify(err.message,'error');}return;}
   if(e.target.id==='cash-account-form'||e.target.id==='cash-event-form'){e.preventDefault();saveCash(e.target,e.target.id==='cash-account-form'?'account':'event');return;}
   if(e.target.id==='movement-form'){e.preventDefault();saveMovement(e.target);return;}
   if(e.target.id==='movement-filters'){e.preventDefault();try{const f=e.target.elements,from=movementValue(f.from.value,'from'),to=movementValue(f.to.value,'to');if(from&&to&&from>to)throw Error('Intervallo date non valido.');movementFilters={operation:f.operation.value,instrument_id:f.instrument_id.value,from,to};movementLimit=60;renderMovementRegister();}catch(err){PortfolioUI.notify(err.message,'error');}return;}
@@ -1059,5 +1137,5 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
 });
 window.addEventListener('pagehide', clearAll);
-setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita|calendario/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
 load();

@@ -20,12 +20,16 @@ const cash=require('../lib/liquidity');
 const cashNow='2026-12-01T10:00:00Z';
 cash.save(movementDb,{action:'account',name:'Conto A',openingBalance:'1000',openingDate:'2026-04-01'},cashNow);
 cash.save(movementDb,{action:'account',name:'Conto B',openingBalance:'100',openingDate:'2026-04-01'},cashNow);
+const calendar=require('../lib/financial-calendar');
+const calNow='2026-12-01T10:00:00Z';
+movementDb.exec("INSERT INTO calendar_events(instrument_id,payment_date,event_type,source,notes) VALUES(1,'2027-01-15','Dividendo','Excel forecast','Previsione sintetica')");
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/calendar'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(calendar.save(movementDb,JSON.parse(raw),calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}const q=new URL(req.url,'http://127.0.0.1').searchParams;try{return res.end(JSON.stringify(calendar.list(movementDb,{now:calNow,from:q.get('from'),to:q.get('to')})));}catch(e){res.statusCode=e.status??503;return res.end(JSON.stringify({errore:e.message}));}}
  if(url==='/api/liquidity'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(cash.save(movementDb,JSON.parse(raw),cashNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(cash.list(movementDb,{now:cashNow})));}
  if(url==='/api/movements'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(register.save(movementDb,JSON.parse(raw),'2026-12-01T10:00:00Z')));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(register.list(movementDb)));}
  if(url==='/api/instruments'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{const b=JSON.parse(raw);setTimeout(()=>{if(rejectSave){res.statusCode=409;res.end(JSON.stringify({errore:'Anagrafica aggiornata altrove.'}));return;}if(b.id===1&&b.fields.name&&Object.keys(b.fields).length===1){catalogue.items[0].fields.name=b.fields.name;res.end(JSON.stringify({ok:true,id:1,storage:'sqlite_local'}));}else{res.statusCode=400;res.end(JSON.stringify({errore:'Richiesta non valida.'}));}},350);});return;}return res.end(JSON.stringify(catalogue));}
@@ -62,7 +66,7 @@ async function run(){
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
     for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':'')));
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
@@ -169,6 +173,27 @@ async function run(){
   await ev('document.querySelector(".nav-more summary").click();document.querySelector(".more-menu [data-tab=liquidita]").click()');
   assert.equal(await ev('document.querySelector(".nav-more").open'),false);
   console.log('PASS: cash accounts, custom controls, invalid transfer retains inputs, atomic transfer and correction, mobile navigation');
+  await ev('location.hash="#/calendario"');await until(()=>ev('!!document.querySelector("#calendar-filters")'));
+  assert.equal(await ev('document.querySelectorAll(".cal-forecast").length'),1);
+  const calBefore=JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('location.hash="#/calendario/nuovo"');await until(()=>ev('!!document.querySelector("#calendar-event-form")'));
+  assert.equal(await ev('document.querySelector("#calendar-event-form [name=date]").type'),"text");
+  await ev('(()=>{const f=document.querySelector("#calendar-event-form");f.elements.instrumentId.value="1";f.elements.date.value="15/01/2027";f.elements.notes.value="Evento duplicato";f.requestSubmit()})()');
+  await until(()=>ev('document.getElementById("ui-error").textContent.includes("già presente")'));
+  assert.equal(await ev('document.querySelector("#calendar-event-form").elements.notes.value'),"Evento duplicato");
+  await ev('(()=>{const f=document.querySelector("#calendar-event-form");f.elements.date.value="15/03/2027";f.elements.notes.value="Annuncio test";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/calendario"&&document.querySelectorAll(".cal-forecast").length===2'));
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),calBefore);
+  const calId=calendar.list(movementDb,{now:calNow}).forecasts.find(e=>e.manualId).manualId;
+  await ev('location.hash='+JSON.stringify('#/calendario/'+calId));await until(()=>ev('!!document.querySelector("#calendar-event-form")'));
+  assert.equal(await ev('document.querySelector("#calendar-event-form").elements.date.value'),"15/03/2027");
+  await ev('(()=>{const f=document.querySelector("#calendar-event-form");f.elements.date.value="16/03/2027";f.elements.reason.value="Data aggiornata";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/calendario"&&document.getElementById("app").textContent.includes("16/03/2027")'));
+  await ev('(()=>{const f=document.querySelector("#calendar-filters");f.elements.from.value="01/03/2027";f.elements.to.value="31/03/2027";f.requestSubmit()})()');
+  await until(()=>ev('document.querySelectorAll(".cal-forecast").length===1&&document.getElementById("app").textContent.includes("16/03/2027")'));
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),calBefore);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: calendar filters, Italian date, duplicate rejection, manual forecast and revision, no movement mutation');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);
