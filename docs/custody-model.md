@@ -58,3 +58,44 @@ Manifesto JSON, esempio sintetico (sostituire tutti gli identificativi e revisio
 L'esempio mapping va esteso a tutti i movimenti dello stesso strumento. Non dedurre associazioni automaticamente. I record possono essere presentati in qualsiasi ordine: la scrittura rispetta le dipendenze. I riferimenti incrociati e nomi duplicati vengono rifiutati. Si possono rettificare denominazione e fonte, non cambiare retroattivamente intermediario, regime o rapporto fiscale; la riconciliazione strutturale e le validità temporali saranno sviluppate nei blocchi successivi. Non si eliminano intermediari/rapporti/depositi/conti; un mapping si può revocare mediante kind=mapping, action=revoke, record con movement_id, movement_revision e source, solo se il replay completo resta coerente. Un deposito non acquisisce automaticamente la certificazione fiscale del conto. L'operatore locale è dichiarato, non autenticato; le API e l'identificazione tramite passkey restano da integrare. L'audit conserva record prima/dopo, fonte, motivazione, operatore e digest di approvazione.
 
 Il limite di 2000 modifiche per lotto e quelli del replay restano provvisori. Nessuna UI o API produttiva v3 attivata; il registro locale costituisce il primo strumento operativo di riconciliazione, da collegare alla PWA dopo l'integrazione dei consumer. Non modificare il database v2 o attivare v3 in produzione.
+
+
+## 9.R.2c.1 — Registro movimenti e lettura liquidità multi-deposito
+
+Il modulo `lib/custody-accounting.js` utilizza il replay v3, la validazione del registro originale e la ricostruzione dei saldi di liquidità a data valuta alimentata dai flussi effettivi v3. Non chiama il replay v2 per ricostruire la cassa. Ogni flusso è associato una sola volta al conto monetario originario; i costi per deposito non vengono miscelati. La lettura su una data passata esclude le operazioni successive e segnala regolamenti pendenti o date valuta mancanti per compravendite. Non calcola ancora un patrimonio valorizzato a mercato, né certifica i saldi.
+
+Strumento offline (esclusivamente copia v3 indipendente, fuori da Git):
+```sh
+node tools/custody-accounting.js list copia-v3.db
+node tools/custody-accounting.js list copia-v3.db 2026-11-30
+node tools/custody-accounting.js preview copia-v3.db operazione.json
+node tools/custody-accounting.js commit copia-v3.db operazione.json APPROVAL
+```
+
+Esempio sintetico di operazione JSON:
+```json
+{
+  "revision":"REVISIONE_INVENTARIO",
+  "depositId":1,
+  "actor":"Operatore locale",
+  "source":"Eseguito documentato",
+  "reason":"Registrazione",
+  "fields":{
+    "operation_date":"2026-11-30",
+    "settlement_date":"2026-12-01",
+    "instrument_id":1,
+    "account_id":1,
+    "operation":"Acquisto",
+    "quantity":"2",
+    "price":"100.50",
+    "commission_eur":"1",
+    "tobin_eur":"0",
+    "actual_tax_eur":"0"
+  }
+}
+```
+Per rettificare aggiungere id e movementRevision restituiti dalla lista; fonte, motivo e deposito sono sempre espliciti. Date ISO e decimali testuali con punto nel formato macchina; la PWA italiana non è ancora collegata. L'imposta ignota rimane null. Il conto monetario va documentato prima delle operazioni con flussi, e deve appartenere allo stesso intermediario del deposito. Frazionamento senza conto ammesso (nessun flusso). Conferma esplicita di eventuale duplicato nel deposito con confirmDuplicate=true. Sequenza esplicita facoltativa; il replay completo verifica anche le conseguenze sui movimenti successivi. Non si possono modificare i movimenti esclusivamente monetari con questo strumento.
+
+Il commit riesegue l'anteprima in BEGIN IMMEDIATE; modifica/inserisce la riga e il mapping insieme, verifica la revisione effettiva, controlla FK e confronto del replay, conserva prima/dopo e attore dichiarato in audit. Le correzioni di movimenti importati staccano i risultati Excel attivi, conservando i riferimenti precedenti nell'audit e le celle originali. Dalla 9.R.2c.1 la revisione di una riga importata include anche cached_json; eventuali mapping di prova prodotti con il digest precedente devono essere riconfermati attraverso il registro documentale, non aggiornati automaticamente. I moduli v2 di registro movimenti e liquidità rifiutano esplicitamente le operazioni dirette su schema v3 (la funzione di ricostruzione saldi accetta flussi v3 espliciti).
+
+Limiti: scritture dei movimenti monetari v3, sintesi a mercato, simulazioni, fiscalità multi-rapporto, calendario, storico, import/export e UI/API restano da integrare. L'identità operatore è dichiarata offline, non autenticata. Nessun aggiornamento dello schema attivo, nessuna migrazione di un archivio personale, nessun deploy. I file locali e le risposte degli strumenti contengono dati riservati: custodirli senza caricarli in repository o log.
