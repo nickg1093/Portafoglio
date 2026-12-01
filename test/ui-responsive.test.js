@@ -639,6 +639,20 @@ async function run(){
   assert.equal(await ev('document.getElementById("app").textContent.includes("Costo fiscale ricevuto")'),true);
   await openOps('#/fisco','Fiscalità');assert.equal(await ev('document.getElementById("app").textContent.includes("Basi fiscali separate documentate")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 independent fiscal basis transfer and separate fiscal positions');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(16,'PARTS','Titolo ricezioni frazionate','IT0000000106','Azione','Unità','EUR')");
+  const buyParts9={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:16,quantity:'4'}};
+  co.commit(stageDb,buyParts9,co.preview(stageDb,buyParts9,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('transfer-open');
+  await eventFill({instrumentId:'16',from:'1',to:'92',date:'30/11/2026',quantity:'4',cost:'400',sourceRef:'Parts out',source:'Intermediario',reason:'Documento',sourceFiscalCost:'400',sourceFiscalRef:'Base origine'});
+  await eventPreview(['sameHolders','confirmNoDisposal','confirmSourceFiscalBasis']);await eventConfirm();
+  assert.equal(require('../lib/custody-ledger').inspect(stageDb).transit[0].qty,'4');
+  await eventClick('transfer-receive');await eventFill({date:'01/12/2026',quantity:'1',cost:'100',receiptRef:'Parts A',receivedFiscalCost:'100',fiscalBasisRef:'Base A',source:'Intermediario',reason:'Ricezione parziale'});
+  await eventPreview(['confirmReceipt','confirmFiscalContinuity']);await eventConfirm();assert.equal(require('../lib/custody-ledger').inspect(stageDb).transit[0].qty,'3');
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Quantità residua in transito")'),true);
+  await eventClick('transfer-receive');await eventFill({date:'01/12/2026',quantity:'3',cost:'300',receiptRef:'Parts B',receivedFiscalCost:'300',fiscalBasisRef:'Base B',source:'Intermediario',reason:'Ricezione finale'});
+  await eventPreview(['confirmReceipt','confirmFiscalContinuity']);await eventConfirm();assert.equal(require('../lib/custody-ledger').inspect(stageDb).transit.length,0);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Parts A")&&document.getElementById("app").textContent.includes("Parts B")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 cross-relationship partial receipts and residual transit');
 
 
 

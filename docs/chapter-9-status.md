@@ -199,3 +199,5 @@ Collaudo conclusivo 9d: https://github.com/nickg1093/Portafoglio/actions/runs/46
 ## 9.R.3d.9e — Ricezioni frazionate e transito tra rapporti amministrati (in collaudo)
 
 Lifecycle v2 opzionale, compatibile con v1: unica uscita, ricezioni documentate append-only, quantità residua e costo con arrotondamento cumulativo esatto, dati fiscali documentati di partenza e ricezione coincidenti con costo economico per rapporti distinti, nessuna cessione o flusso monetario implicito. Blocco delle altre operazioni sul titolo durante il transito, storico del residuo e audit della catena delle ricezioni. Nessuna inferenza fiscale e nessun trasferimento delle minusvalenze. API già protette; PWA e test end-to-end da integrare. Restano basi divergenti durante transito, altri regimi e regolamenti monetari differiti.
+
+Interfaccia 9e: scelta ricezioni frazionate, attivazione automatica della modalità frazionata per rapporti distinti, attestazioni fiscali per uscita e ogni ricezione, quantità/costi residui dal replay server e registro delle singole ricezioni. Test HTTP e Chrome. Motori collaudati: https://github.com/nickg1093/Portafoglio/actions/runs/46722328214.
