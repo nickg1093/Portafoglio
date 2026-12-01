@@ -14,6 +14,10 @@ on:
       - 'lib/movement-register.js'
       - 'test/movement-register.test.js'
       - 'lib/liquidity.js'
+      - 'lib/financial-calendar.js'
+      - 'lib/strutture.js'
+      - 'lib/date.js'
+      - 'test/financial-calendar.test.js'
       - 'lib/ledger.js'
       - 'lib/fiscal-ledger.js'
       - 'lib/performance.js'
@@ -47,4 +51,5 @@ jobs:
       - run: node test/fiscal-ledger.test.js
       - run: node test/performance.test.js
       - run: node test/liquidity.test.js
+      - run: node test/financial-calendar.test.js
       - run: node test/ui-responsive.test.js

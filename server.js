@@ -326,6 +326,29 @@ app.post('/api/liquidity',requireAuth,sameOrigin,json,(req,res)=>{
  if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
  liquidityDb(req,res,true);
 });
+// Phase 9.6: projection and recorded cash events from the SQLite archive.
+function calendarDb(req,res,write){
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return res.status(write?409:200).json(write?{errore:'Archivio gestionale non collegato.'}:{status:'unconfigured'});
+ if(process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Archivio temporaneamente non disponibile.'});
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:!write});
+  db.exec('PRAGMA foreign_keys=ON;PRAGMA busy_timeout=1000');
+  if(db.prepare('PRAGMA user_version').get().user_version!==2)throw Error('DATABASE_MIGRATION_REQUIRED');
+  const calendar=require('./lib/financial-calendar');
+  if(!write)db.exec('PRAGMA query_only=ON;BEGIN');
+  const result=write?calendar.save(db,req.body):calendar.list(db,{from:req.query.from??null,to:req.query.to??null});
+  if(!write)db.exec('COMMIT');
+  res.json(result);
+ }catch(e){const safe=[400,404,409].includes(e.status);res.status(safe?e.status:503).json({errore:safe?e.message:'Calendario non disponibile.'});}
+ finally{db?.close();}
+}
+app.get('/api/calendar',requireAuth,(req,res)=>calendarDb(req,res,false));
+app.post('/api/calendar',requireAuth,sameOrigin,json,(req,res)=>{
+ if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
+ calendarDb(req,res,true);
+});
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});
