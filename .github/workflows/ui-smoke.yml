@@ -39,6 +39,10 @@ on:
       - 'lib/date.js'
       - 'test/financial-calendar.test.js'
       - 'lib/ledger.js'
+      - 'lib/custody-ledger.js'
+      - 'db/migrations/**'
+      - 'tools/stage-custody.js'
+      - 'test/custody-ledger.test.js'
       - 'lib/fiscal-ledger.js'
       - 'lib/performance.js'
       - 'lib/auth.js'
@@ -73,6 +77,7 @@ jobs:
       - run: node test/instrument-catalogue.test.js
       - run: node test/movement-register.test.js
       - run: node test/ledger.test.js
+      - run: node test/custody-ledger.test.js
       - run: node test/fiscal.test.js
       - run: node test/fiscal-ledger.test.js
       - run: node test/fiscal-register.test.js
