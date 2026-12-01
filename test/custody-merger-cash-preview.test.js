@@ -40,5 +40,25 @@ assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.re
 db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.BOOT);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE movements SET amount_eur='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('"+settled+"',99,'"+settled+"',1,'Versamento','151.4')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CREDIT/);db.exec('ROLLBACK');
+// Follow the merger into a subsequent documented reverse split, preserving tax and cash history.
+if(deferred){
+ const fraction=require('../lib/custody-fraction-preview'),ac=require('../lib/custody-accounting');
+ const ctx=context(db),baseline=snapshot(),mergerRows=out.rows.filter(r=>r.operation.startsWith('Concambio'));
+ const legs=[
+ {depositId:1,quantityAfter:'3',fractionNumerator:3,fractionDenominator:5,removedCost:'155',costAfter:'775',documentRef:'Frazione A',cash:{accountId:1,settlementDate:'2026-12-01',proceeds:'166',fees:'1',tax:'0',net:'165',creditRef:'Frazione A'}},
+ {depositId:2,quantityAfter:'1',fractionNumerator:1,fractionDenominator:5,removedCost:'120',costAfter:'600',documentRef:'Frazione B',cash:{accountId:1,settlementDate:'2026-12-01',proceeds:'111',fees:'1',tax:'0',net:'110',creditRef:'Frazione B'}}];
+ const fp={revision:ctx.revision,instrumentId:2,date:'2026-12-01',numerator:1,denominator:5,source:'Emittente',reference:'Raggruppamento successivo',confirmSameIdentity:true,confirmWholeUnits:true,deposits:legs,actor:'Operatore sintetico',reason:'Riconciliazione concatenata',confirmNotPreviouslyRecorded:true,fiscalEvidence:legs.map((l,j)=>({depositId:l.depositId,relationshipId:1,sequence:j+1,documentRef:l.documentRef,sourceFiscalCost:j?'720':'930',removedFiscalCost:l.removedCost,residualFiscalCost:l.costAfter,taxableOther:j?'-10':'10',taxWithheld:'0',lossCreated:j?'10':'0',lossUsed:j?'0':'10',treatment:'ordinary_other',confirmSameHolders:true,confirmDocumentedTreatment:true}))};
+ db.exec('PRAGMA query_only=ON');const p2=fraction.preview(db,fp,now);assert.equal(p2.writeSupported,true);assert.equal(p2.net,'275');assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
+ db.exec("CREATE TRIGGER fail_cross_fraction BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT,'forced cross-event rollback'); END");
+ assert.throws(()=>fraction.commit(db,fp,p2.approval,now),/forced cross-event rollback/);db.exec('DROP TRIGGER fail_cross_fraction');assert.equal(snapshot(),baseline);
+ const f=fraction.commit(db,fp,p2.approval,now);assert.equal(f.status,'staged');
+ const current=context(db);assert.equal(ac.at(db,current,'2026-11-28').liquidity.value,'8170');assert.equal(ac.at(db,current,'2026-11-30').liquidity.value,'8321.4');assert.equal(ac.at(db,current,'2026-12-01').liquidity.value,'8596.4');
+ assert.deepEqual(custody.inspect(db).aggregate.map(x=>[x.qty,x.cost,x.realized]),[['0','0','-26'],['4','1375','0']]);
+ const taxes=fiscal.list(db,{now});assert.deepEqual(taxes.certificates[0].losses,[{year:2026,expires:2030,remaining:'36'}]);
+ assert.deepEqual(taxes.rows.filter(r=>r.operation.startsWith('Concambio')),mergerRows);
+ assert.equal(taxes.rows.find(r=>r.movementId===f.id).used,'10');assert.equal(taxes.rows.find(r=>r.movementId===f.id+1).created,'10');
+ assert.throws(()=>fraction.preview(db,{...fp,revision:current.revision},now),/già registrato/);assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);
+ console.log('PASS: successive merger and reverse split, inherited cost basis, tax pool conservation, historical cash and rollback');
+}
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: mixed cash/share merger, destination existing holdings, documented basis allocation, partial cash coverage and read-only atomic replay');
