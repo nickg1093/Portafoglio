@@ -370,6 +370,29 @@ app.post('/api/simulation',requireAuth,sameOrigin,json,(req,res)=>{
  if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
  simulationDb(req,res,true);
 });
+// Phase 9.8: fiscal evidence, separate from actual accounting movements.
+function fiscalDb(req,res,write){
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return res.status(write?409:200).json(write?{errore:'Archivio gestionale non collegato.'}:{status:'unconfigured'});
+ if(process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Archivio fiscale temporaneamente non disponibile.'});
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:!write});
+  db.exec('PRAGMA foreign_keys=ON;PRAGMA busy_timeout=1000');
+  if(db.prepare('PRAGMA user_version').get().user_version!==2)throw Error('DATABASE_MIGRATION_REQUIRED');
+  const fiscal=require('./lib/fiscal-register');
+  if(!write)db.exec('PRAGMA query_only=ON;BEGIN');
+  const result=write?fiscal.save(db,req.body):fiscal.dashboard(db,req.query.asOf?{asOf:req.query.asOf}:{});
+  if(!write)db.exec('COMMIT');
+  res.json(result);
+ }catch(e){const safe=[400,404,409].includes(e.status);res.status(safe?e.status:503).json({errore:safe?e.message:'Archivio fiscale non disponibile. Verificare i dati.'});}
+ finally{db?.close();}
+}
+app.get('/api/fiscal',requireAuth,(req,res)=>fiscalDb(req,res,false));
+app.post('/api/fiscal',requireAuth,sameOrigin,json,(req,res)=>{
+ if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
+ fiscalDb(req,res,true);
+});
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});

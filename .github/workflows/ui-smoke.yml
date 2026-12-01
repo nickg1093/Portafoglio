@@ -17,6 +17,9 @@ on:
       - 'lib/financial-calendar.js'
       - 'lib/portfolio-simulation.js'
       - 'lib/fiscal.js'
+      - 'lib/fiscal-register.js'
+      - 'test/fiscal-register.test.js'
+      - 'test/fiscal.test.js'
       - 'lib/market-db-history.js'
       - 'test/portfolio-simulation.test.js'
       - 'lib/strutture.js'
@@ -52,7 +55,9 @@ jobs:
       - run: node test/instrument-catalogue.test.js
       - run: node test/movement-register.test.js
       - run: node test/ledger.test.js
+      - run: node test/fiscal.test.js
       - run: node test/fiscal-ledger.test.js
+      - run: node test/fiscal-register.test.js
       - run: node test/performance.test.js
       - run: node test/liquidity.test.js
       - run: node test/financial-calendar.test.js
