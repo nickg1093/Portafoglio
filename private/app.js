@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(cashRoute()){document.getElementById('app').dataset.view='liquidita';setTab('liquidita');if(CASH)renderCash();else if(!PortfolioUI.isBusy('cash'))loadCash(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(movementRoute()){document.getElementById('app').dataset.view='movimenti';setTab('movimenti');if(MOVEMENTS)renderMovementRegister();else if(!PortfolioUI.isBusy('movements'))loadMovements(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(catalogueRoute()){document.getElementById('app').dataset.view='strumenti';setTab('strumenti');if(CATALOGUE)renderCatalogue();else if(!PortfolioUI.isBusy('catalogue'))loadCatalogue(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(homeRoute()){document.getElementById('app').dataset.view='home';setTab('home');if(SUMMARY)renderHome();else if(!PortfolioUI.isBusy('summary'))loadSummary(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -70,7 +71,7 @@ function route(keep) {
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
-  document.querySelector('.nav-more')?.classList.toggle('is-current',['calendario','simula','fisco'].includes(t));
+  document.querySelector('.nav-more')?.classList.toggle('is-current',['liquidita','calendario','simula','fisco'].includes(t));
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -115,7 +116,7 @@ function renderHome(){
  '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p></section>'+
  '<section class="block dashboard-full"><h2>Posizioni aperte</h2><a class="btn" href="#/strumenti">Tutti gli strumenti '+summaryIcon('chevron-right')+'</a>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
  '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+summaryRow('Minusvalenze disponibili',t.availableLosses)+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale precedente '+summaryIcon('chevron-right')+'</a></section>'+
- '<section class="block dashboard-half"><h2>Liquidità</h2>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati, non ancora riconciliati.</p></section>'+
+ '<section class="block dashboard-half"><h2>Liquidità</h2><a class="btn" href="#/liquidita">Gestisci conti '+summaryIcon('chevron-right')+'</a>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati o ricostruiti dai movimenti registrati; verificare con gli estratti conto.</p></section>'+
  '<section class="block dashboard-full"><h2>Storico patrimoniale registrato</h2>'+(d.history.length?'<details class="summary-details"><summary>Ultime '+d.history.length+' rilevazioni '+summaryIcon('chevron-down')+'</summary>'+d.history.map(r=>'<div class="summary-allocation-row"><span>'+dt(r.date)+'</span><strong>'+summaryDecimal(r.total)+'</strong><small>Indicativo</small></div>').join('')+'</details>':'<p class="note">Valorizzazioni storiche non disponibili.</p>')+'</section>'+actions);
 }
 
@@ -866,7 +867,7 @@ function renderMovementRegister(){
  if(arg==='nuovo'||item&&edit==='modifica'&&item.editable){renderMovementForm(item);return;}
  if(item){const f=item.fields,c=item.calculation;
   const detail=Object.entries(f).filter(([k,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+esc(movementFields[k]??k)+'</dt><dd class="movement-detail-value">'+esc(k.endsWith('_date')?dt(v):k==='instrument_id'?(movementInstrument(v)?.ticker??'–'):k==='account_id'?(movementAccount(v)?.name??'–'):movementNumbers.has(k)?String(v).replace('.',','):v)+'</dd>').join('');
-  view('<p class="back"><a href="'+movementHref()+'">Movimenti</a></p><h1 class="page">'+esc(f.operation)+'</h1><section class="block"><dl class="kv">'+detail+'<dt>Sequenza</dt><dd>'+item.sequence+'</dd><dt>Flusso lordo</dt><dd>'+summaryDecimal(c.gross)+'</dd><dt>Flusso netto effettivo</dt><dd>'+summaryDecimal(c.net)+'</dd><dt>Quantità precedente</dt><dd>'+esc(c.qtyBefore)+'</dd></dl><p class="note">'+(item.imported?'Importato da Excel. Le stime storiche non sono imposte effettive.':'Registrazione gestionale SQLite.')+'</p>'+(item.editable?'<a class="btn primary" href="'+movementHref(item.id,true)+'">Rettifica movimento</a>':'<p class="note">Movimento di liquidità: modifica prevista nel relativo modulo.</p>')+'</section>');return;}
+  view('<p class="back"><a href="'+movementHref()+'">Movimenti</a></p><h1 class="page">'+esc(f.operation)+'</h1><section class="block"><dl class="kv">'+detail+'<dt>Sequenza</dt><dd>'+item.sequence+'</dd><dt>Flusso lordo</dt><dd>'+summaryDecimal(c.gross)+'</dd><dt>Flusso netto effettivo</dt><dd>'+summaryDecimal(c.net)+'</dd><dt>Quantità precedente</dt><dd>'+esc(c.qtyBefore)+'</dd></dl><p class="note">'+(item.imported?'Importato da Excel. Le stime storiche non sono imposte effettive.':'Registrazione gestionale SQLite.')+'</p>'+(item.editable?'<a class="btn primary" href="'+movementHref(item.id,true)+'">Rettifica movimento</a>':'<p class="note">Movimento di liquidità: <a href="#/liquidita">apri il relativo modulo</a>.</p>')+'</section>');return;}
  if(arg){view('<h1 class="page">Movimento non trovato</h1><a class="btn" href="'+movementHref()+'">Torna al registro</a>');return;}
  const f=movementFilters,types=[...new Set([...MOVEMENTS.operations,...MOVEMENTS.items.map(i=>i.fields.operation)])],instruments=[['','Tutti'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
  const items=MOVEMENTS.items.filter(i=>{const m=i.fields;return(!f.operation||m.operation===f.operation)&&(!f.instrument_id||String(m.instrument_id)===f.instrument_id)&&(!f.from||m.operation_date>=f.from)&&(!f.to||m.operation_date<=f.to);});
@@ -902,9 +903,84 @@ async function saveMovement(form){
   const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;
   PortfolioUI.notify('Movimento salvato nel database locale.','success');
   if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
+ }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+
+
+let CASH=null,cashFilter='',cashLimit=60;
+const cashRoute=()=>currentSection()==='liquidita';
+const cashHref=(type='',id='')=>'#/liquidita'+(type?'/'+type:'')+(id?'/'+id:'');
+const cashAccount=id=>CASH?.liquidity?.accounts?.find(a=>a.id===id);
+const cashLabels={name:'Nome conto',intermediary:'Intermediario',openingBalance:'Saldo iniziale (EUR)',openingDate:'Data saldo iniziale',notes:'Note',reason:'Motivazione',operation:'Operazione',date:'Data effettiva di regolamento',accountId:'Conto di origine',destinationId:'Conto di destinazione',amount:'Importo lordo (EUR)',tax:'Imposta effettiva (EUR; vuoto = non nota)'};
+function cashInput(k,v,required=false){
+ const isDate=['openingDate','date'].includes(k),numeric=['openingBalance','amount','tax'].includes(k);
+ return '<label data-cash-field="'+k+'">'+esc(cashLabels[k]??k)+'<input name="'+k+'" value="'+esc(v==null?'':isDate?PortfolioControls.displayDate(v):numeric?String(v).replace('.',','):v)+'" '+(required?'required ':'')+(isDate?'data-picker="date" ':numeric?'inputmode="decimal" ':'')+'maxlength="'+(['notes','reason'].includes(k)?500:k==='name'?100:160)+'" autocomplete="off"></label>';
+}
+function cashSelect(k,v,options,required=false){
+ return '<label data-cash-field="'+k+'">'+esc(cashLabels[k]??k)+'<select name="'+k+'" '+(required?'required':'')+'>'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+async function loadCash(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('cash',force?'Aggiornamento liquidità…':'Caricamento conti e liquidità…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!CASH&&cashRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento liquidità…</p>');
+ try{CASH=await PortfolioUI.request('/api/liquidity');if(cashRoute()){a.dataset.view='liquidita';setTab('liquidita');renderCash();if(!keep)window.scrollTo(0,0);}if(force)PortfolioUI.notify(CASH.status==='ready'?'Liquidità aggiornata.':'Archivio gestionale non collegato.',CASH.status==='ready'?'success':'info');return CASH.status==='ready';}
+ catch(e){if(cashRoute()&&!CASH)view('<h1 class="page">Liquidità</h1><section class="block"><p>Archivio non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify('Caricamento non riuscito: '+e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function renderCash(){
+ if(!CASH)return;
+ if(CASH.status!=='ready'){view('<h1 class="page">Liquidità</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Nessun saldo è stato inventato o salvato.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const [,type,key]=location.hash.replace(/^#\/?/,'').split('/'),li=CASH.liquidity;
+ if(type==='conto'){const a=key==='nuovo'?null:cashAccount(Number(key));if(key==='nuovo'||a?.currency==='EUR'){renderCashAccount(a);return;}}
+ if(type==='movimento'){const e=key==='nuovo'?null:CASH.events.find(x=>String(x.id)===key);if(key==='nuovo'||e?.editable){renderCashEvent(e);return;}}
+ if(type){view('<h1 class="page">Elemento non modificabile</h1><a class="btn" href="'+cashHref()+'">Torna a Liquidità</a>');return;}
+ const rows=li.accounts.map(a=>'<details class="summary-position summary-details cash-account"><summary><span><strong>'+esc(a.name)+'</strong><small>'+esc(a.intermediary??a.currency)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(a.value)+'</strong><small>'+esc(summaryStatus(a.status))+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv"><dt>Saldo iniziale</dt><dd>'+summaryDecimal(a.openingBalance)+'</dd><dt>Data saldo iniziale</dt><dd>'+dt(a.openingDate)+'</dd><dt>Data riferimento</dt><dd>'+dt(a.date)+'</dd><dt>Fonte</dt><dd>'+esc(a.source??'–')+'</dd>'+(a.value==null&&a.partial!=null?'<dt>Saldo parziale noto</dt><dd>'+summaryDecimal(a.partial)+'</dd>':'')+(a.observation?'<dt>Ultimo saldo osservato</dt><dd>'+summaryDecimal(a.observation.balance)+' · '+dt(a.observation.as_of_date)+'</dd>':'')+'</dl>'+(a.issues.length?'<ul class="note">'+a.issues.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>':'')+(a.notes?'<p class="note">'+esc(a.notes)+'</p>':'')+(a.currency==='EUR'?'<a class="btn" href="'+cashHref('conto',a.id)+'">Modifica conto</a>':'<p class="note">Conto non EUR: sola consultazione; conversione non supportata.</p>')+'</details>').join('');
+ const events=CASH.events.filter(e=>!cashFilter||String(e.accountId)===cashFilter||String(e.destinationId)===cashFilter);
+ const ev=events.slice(0,cashLimit).map(e=>{const desc=esc(cashAccount(e.accountId)?.name??'Conto non trovato')+(e.destinationId?' → '+esc(cashAccount(e.destinationId)?.name??'Conto non trovato'):'');const body='<span><strong>'+esc(e.operation)+'</strong><small>'+dt(e.date)+' · '+desc+'</small><small>'+esc(e.valid?(e.tax!=null?'Imposta effettiva '+summaryDecimal(e.tax):e.operation==='Interessi conto'?'Imposta non nota':e.notes??''):'Da riconciliare')+'</small></span><span class="catalogue-value"><strong>'+summaryDecimal(e.amount)+'</strong><small>'+esc(e.operation==='Trasferimento interno'?'Giroconto':'Importo registrato')+'</small></span>';
+ return e.editable?'<a class="catalogue-row cash-event" href="'+cashHref('movimento',e.id)+'">'+body+summaryIcon('chevron-right')+'</a>':'<div class="catalogue-row cash-event">'+body+'</div>';}).join('');
+ view('<h1 class="page">Liquidità</h1><header class="hero"><p class="label">Saldo complessivo registrato</p><p class="total num">'+summaryDecimal(li.value)+'</p><p class="meta">'+dt(CASH.asOf)+' · '+summaryStatus(li.status)+'</p><p class="note">Importi riferiti ai soli conti registrati. I saldi ricostruiti devono essere confrontati con gli estratti conto.</p></header><div class="catalogue-toolbar"><a class="btn primary" href="'+cashHref('conto','nuovo')+'">Nuovo conto</a>'+(li.accounts.some(a=>a.currency==='EUR')?'<a class="btn" href="'+cashHref('movimento','nuovo')+'">Registra movimento</a>':'')+'<button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><h2>Conti · '+li.accounts.length+'</h2>'+(rows||'<p class="note">Nessun conto registrato.</p>')+(li.unassigned?'<p class="note" role="status">Movimenti senza conto associato dopo il saldo iniziale: '+li.unassigned+'. Totale non riconciliabile.</p>':'')+'</section><section class="block"><h2>Movimenti di liquidità · '+events.length+'</h2><div class="catalogue-form">'+cashSelect('accountFilter',cashFilter,[['','Tutti i conti'],...li.accounts.map(a=>[a.id,a.name])]).replace('name="accountFilter"','name="accountFilter" id="cash-filter"')+'</div>'+(ev||'<p class="note">Nessun movimento di liquidità.</p>')+(events.length>cashLimit?'<button class="btn" data-act="cash-more">Mostra altri</button>':'')+'<p class="note">Gli acquisti, vendite e proventi associati ai conti restano consultabili nel <a href="#/movimenti">registro movimenti</a>.</p></section>');
+ const lab=document.querySelector('[data-cash-field=accountFilter]');if(lab&&lab.firstChild.nodeType===3)lab.firstChild.textContent='Filtra per conto';
+}
+function renderCashAccount(a){
+ view('<p class="back"><a href="'+cashHref()+'">Liquidità</a></p><h1 class="page">'+(a?'Modifica conto':'Nuovo conto')+'</h1><section class="block"><p class="note">Conto in EUR. Il saldo iniziale è il saldo di chiusura della data indicata, già comprensivo dei movimenti regolati fino a quel giorno. Non costituisce un versamento. Lascia entrambi i campi vuoti se non lo conosci.</p><form id="cash-account-form" class="catalogue-form"><div class="catalogue-form-grid">'+cashInput('name',a?.name,true)+cashInput('intermediary',a?.intermediary)+cashInput('openingBalance',a?.openingBalance)+cashInput('openingDate',a?.openingDate)+cashInput('notes',a?.notes)+(a?cashInput('reason',null):'')+'</div>'+(a?'<p class="note">Se cambi il saldo iniziale o la relativa data, indica il motivo. Lo storico non viene cancellato.</p>':'')+'<div class="actions"><button type="submit" class="btn primary">Salva conto</button><a class="btn" href="'+cashHref()+'">Annulla</a></div></form></section>');
+}
+function renderCashEvent(e){
+ const accounts=[['','Seleziona conto'],...CASH.liquidity.accounts.filter(a=>a.currency==='EUR').map(a=>[a.id,a.name])];
+ const ops=e?(e.operation==='Trasferimento interno'?['Trasferimento interno']:CASH.operations.filter(o=>o!=='Trasferimento interno')):CASH.operations;
+ view('<p class="back"><a href="'+cashHref()+'">Liquidità</a></p><h1 class="page">'+(e?'Rettifica movimento di liquidità':'Nuovo movimento di liquidità')+'</h1><section class="block"><p class="note">Registra dati effettivi. Per un trasferimento interno entrambi i conti devono aver regolato l’operazione alla stessa data; i due movimenti saranno salvati insieme. Le commissioni del giroconto si registrano separatamente.</p><form id="cash-event-form" class="catalogue-form"><div class="catalogue-form-grid">'+cashSelect('operation',e?.operation??'Versamento',ops.map(o=>[o,o]),true)+cashInput('date',e?.date,true)+cashSelect('accountId',e?.accountId,accounts,true)+cashSelect('destinationId',e?.destinationId,accounts)+cashInput('amount',e?.amount,true)+cashInput('tax',e?.tax)+cashInput('notes',e?.notes)+cashInput('reason',null,!!e)+'</div><label class="movement-check"><input type="checkbox" name="confirmDuplicate"> Confermo un possibile duplicato, motivandolo</label><p class="note">Il saldo iniziale di chiusura include già i movimenti regolati entro quella data. I salvataggi sono locali al database SQLite.</p><div class="actions"><button type="submit" class="btn primary">Salva '+(e?'rettifica':'movimento')+'</button><a class="btn" href="'+cashHref()+'">Annulla</a></div></form></section>');
+ refreshCashFields();
+}
+function refreshCashFields(){
+ const f=document.getElementById('cash-event-form');if(!f)return;
+ for(const [k,show] of [['destinationId',f.elements.operation.value==='Trasferimento interno'],['tax',f.elements.operation.value==='Interessi conto']]){
+ const el=f.elements.namedItem(k);el.disabled=!show;el.required=show&&k==='destinationId';el.closest('label').hidden=!show;
+ // Custom select trigger is a sibling of the select and must mirror disabled.
+ const trigger=el.nextElementSibling;if(trigger?.tagName==='BUTTON')trigger.disabled=!show;
+ }
+}
+function cashValue(v,k){
+ v=String(v??'').trim();if(!v)return null;
+ if(['date','openingDate'].includes(k)){const d=PortfolioControls.isoDate(v);if(!d)throw Error('Data non valida: '+v);return d;}
+ if(['accountId','destinationId'].includes(k)){if(!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v)))throw Error('Conto non valido.');return Number(v);}
+ if(['amount','tax','openingBalance'].includes(k)){if(!/^-?\d+(?:,\d+)?$/.test(v))throw Error('Usa la virgola come separatore decimale: '+cashLabels[k]);return v.replace(',','.');}return v;
+}
+async function saveCash(form,action){
+ const done=PortfolioUI.busy('cash-save','Verifica e salvataggio…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash,key=Number(hash.split('/')[3]),old=action==='account'?cashAccount(key):CASH.events.find(e=>e.id===key);
+ const controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ try{const b={action,id:old?.id??null,revision:old?.revision??null};
+ const keys=action==='account'?['name','intermediary','openingBalance','openingDate','notes','reason']:['operation','date','accountId','destinationId','amount','tax','notes','reason'];
+ for(const k of keys){const el=form.elements.namedItem(k);if(el&&!el.disabled)b[k]=cashValue(el.value,k);}
+ if(action==='event')b.confirmDuplicate=form.elements.confirmDuplicate.checked;
+ controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+ const r=await postJ('/api/liquidity',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+ CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;
+ PortfolioUI.notify('Dati di liquidità salvati nel database locale.','success');
+ if(location.hash===hash){location.hash=cashHref();await loadCash(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
 }
@@ -915,6 +991,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='cash-more'){cashLimit+=60;const y=window.scrollY;renderCash();window.scrollTo(0,y);return;}
   if(a==='movement-reset'){movementFilters={};movementLimit=60;renderMovementRegister();return;}
   if(a==='movement-more'){movementLimit+=60;const y=window.scrollY;renderMovementRegister();window.scrollTo(0,y);return;}
   if(a==='catalogue-filter'){catalogueFilter=b.dataset.k;document.querySelectorAll('[data-act=catalogue-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));listCatalogue();return;}
@@ -940,12 +1017,15 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='cash-account-form'||e.target.id==='cash-event-form'){e.preventDefault();saveCash(e.target,e.target.id==='cash-account-form'?'account':'event');return;}
   if(e.target.id==='movement-form'){e.preventDefault();saveMovement(e.target);return;}
   if(e.target.id==='movement-filters'){e.preventDefault();try{const f=e.target.elements,from=movementValue(f.from.value,'from'),to=movementValue(f.to.value,'to');if(from&&to&&from>to)throw Error('Intervallo date non valido.');movementFilters={operation:f.operation.value,instrument_id:f.instrument_id.value,from,to};movementLimit=60;renderMovementRegister();}catch(err){PortfolioUI.notify(err.message,'error');}return;}
   if(e.target.id==='catalogue-form'){e.preventDefault();saveCatalogue(e.target);return;}
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
+  if(e.target.id==='cash-filter'){cashFilter=e.target.value;cashLimit=60;renderCash();return;}
+  if(e.target.closest('#cash-event-form')&&e.target.name==='operation'){refreshCashFields();return;}
   if(e.target.closest('#movement-form')&&['operation','instrument_id'].includes(e.target.name)){refreshMovementFields();return;}
   const s = e.target.closest('select[data-act]');
   if (!s) return;
@@ -979,5 +1059,5 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
 });
 window.addEventListener('pagehide', clearAll);
-setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
 load();

@@ -16,12 +16,17 @@ const movementDb=new DatabaseSync(':memory:');
 for(const f of ['001_initial.sql','002_market_data.sql'])movementDb.exec(fs.readFileSync(path.join(root,'db/migrations',f),'utf8'));
 movementDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'TEST','Titolo sintetico','ETF','Unità','EUR')");
 register.save(movementDb,{fields:{operation_date:'2026-01-05',instrument_id:1,operation:'Acquisto',quantity:'10',price:'100',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'}},'2026-12-01T10:00:00Z');
+const cash=require('../lib/liquidity');
+const cashNow='2026-12-01T10:00:00Z';
+cash.save(movementDb,{action:'account',name:'Conto A',openingBalance:'1000',openingDate:'2026-04-01'},cashNow);
+cash.save(movementDb,{action:'account',name:'Conto B',openingBalance:'100',openingDate:'2026-04-01'},cashNow);
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/liquidity'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(cash.save(movementDb,JSON.parse(raw),cashNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(cash.list(movementDb,{now:cashNow})));}
  if(url==='/api/movements'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(register.save(movementDb,JSON.parse(raw),'2026-12-01T10:00:00Z')));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(register.list(movementDb)));}
  if(url==='/api/instruments'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{const b=JSON.parse(raw);setTimeout(()=>{if(rejectSave){res.statusCode=409;res.end(JSON.stringify({errore:'Anagrafica aggiornata altrove.'}));return;}if(b.id===1&&b.fields.name&&Object.keys(b.fields).length===1){catalogue.items[0].fields.name=b.fields.name;res.end(JSON.stringify({ok:true,id:1,storage:'sqlite_local'}));}else{res.statusCode=400;res.end(JSON.stringify({errore:'Richiesta non valida.'}));}},350);});return;}return res.end(JSON.stringify(catalogue));}
  if(url==='/api/summary'){res.setHeader('Content-Type','application/json');return setTimeout(()=>{if(fail){res.statusCode=503;res.end('{"errore":"Test indisponibile"}');}else res.end(JSON.stringify(summary));},700);}
@@ -56,13 +61,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/'});await until(()=>ev('!!document.querySelector(".hero")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const route of ['','#/movimenti','#/calendario','#/simula','#/fisco','#/strumenti']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':'')));
+    for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti']){
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
    }
-   console.log('PASS: '+w+'x'+h+' six views, light/dark, no horizontal overflow');
+   console.log('PASS: '+w+'x'+h+' seven views, light/dark, no horizontal overflow');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));
@@ -136,6 +141,33 @@ async function run(){
   assert.equal(await ev('document.querySelectorAll(".movement-row").length'),1);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: movement form, oversell rollback, Italian decimals/dates, save, correction and filters');
+  await ev('location.hash="#/liquidita"');await until(()=>ev('!!document.querySelector("#cash-filter")'));
+  assert.equal(await ev('document.querySelector(".hero .total").textContent.includes("1.100,00")'),true);
+  await ev('location.hash="#/liquidita/conto/nuovo"');await until(()=>ev('!!document.querySelector("#cash-account-form")'));
+  await ev('(()=>{const f=document.querySelector("#cash-account-form");f.elements.name.value="Conto C";f.elements.openingBalance.value="50,25";f.elements.openingDate.value="01/04/2026";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/liquidita"&&document.querySelector(".hero .total")?.textContent.includes("1.150,25")'));
+  await ev('location.hash="#/liquidita/movimento/nuovo"');await until(()=>ev('!!document.querySelector("#cash-event-form")'));
+  await ev('document.querySelector("#cash-event-form [name=operation]").nextElementSibling.click()');
+  await ev('[...document.querySelectorAll(".control-option")].find(b=>b.textContent==="Trasferimento interno").click()');
+  assert.equal(await ev('!document.querySelector("[name=destinationId]").disabled && document.querySelector("[name=tax]").disabled'),true);
+  await ev('(()=>{const f=document.querySelector("#cash-event-form");f.elements.accountId.value="1";f.elements.destinationId.value="1";f.elements.date.value="05/05/2026";f.elements.amount.value="100,50";f.requestSubmit()})()');
+  await until(()=>ev('document.getElementById("ui-error").textContent.includes("identico")'));
+  assert.equal(await ev('document.querySelector("#cash-event-form").elements.amount.value'),"100,50");
+  await ev('(()=>{const f=document.querySelector("#cash-event-form");f.elements.destinationId.value="2";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/liquidita"&&!!document.querySelector(".cash-event")'));
+  assert.equal(cash.list(movementDb,{now:cashNow}).liquidity.value,'1150.25');
+  const evId=cash.list(movementDb,{now:cashNow}).events.find(e=>e.operation==='Trasferimento interno').id;
+  await ev('location.hash='+JSON.stringify('#/liquidita/movimento/'+evId));await until(()=>ev('!!document.querySelector("#cash-event-form")'));
+  assert.equal(await ev('document.querySelector("#cash-event-form").elements.date.value'),"05/05/2026");
+  assert.equal(await ev('document.querySelector("#cash-event-form").elements.date.type'),"text");
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  await ev('(()=>{const f=document.querySelector("#cash-event-form");f.elements.amount.value="75";f.elements.reason.value="Rettifica test";f.requestSubmit()})()');
+  await until(()=>ev('location.hash==="#/liquidita"&&!!document.querySelector(".cash-event")'));
+  assert.equal(cash.list(movementDb,{now:cashNow}).liquidity.value,'1150.25');
+  assert.equal(cash.list(movementDb,{now:cashNow}).liquidity.accounts[0].value,'925');
+  await ev('document.querySelector(".nav-more summary").click();document.querySelector(".more-menu [data-tab=liquidita]").click()');
+  assert.equal(await ev('document.querySelector(".nav-more").open'),false);
+  console.log('PASS: cash accounts, custom controls, invalid transfer retains inputs, atomic transfer and correction, mobile navigation');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

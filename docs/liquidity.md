@@ -1,0 +1,11 @@
+# Fase 9.5 — Liquidità
+
+Il gestionale usa lo stesso ledger e schema SQLite v2 dei movimenti. API autenticate GET/POST /api/liquidity, scritture same-origin con transazioni BEGIN IMMEDIATE. Conti in EUR, saldo iniziale facoltativo di chiusura, nome, intermediario e note. I conti in altra valuta sono consultabili ma non vengono convertiti arbitrariamente.
+
+Versamento/prelievo sono flussi esterni; giroconto = due righe con importo opposto, stesso giorno di regolamento, conti distinti, collegate dall'audit. Nessun giroconto è trattato come apporto/prelievo ai fini del rendimento patrimoniale. Interessi conto, commissioni e bollo sono movimenti interni. Imposta effettiva degli interessi registrabile, sconosciuta se null; la base fiscale resta da riconciliare. Le rettifiche dei movimenti creati dal modulo preservano ID, valori precedenti e motivazione nell'audit. Le due gambe non sono modificabili separatamente dal registro. Nessuna cancellazione irreversibile, nessuna modifica degli import originali.
+
+Saldo ricostruito = saldo iniziale documentato di chiusura + flussi netti effettivi regolati dopo tale data. Una data valuta mancante, un'imposta non nota o una gamba non riconciliata rendono il saldo non disponibile, con parziale esplicito. Un saldo negativo è segnalato, non bloccato: può esistere uno scoperto. Le osservazioni Excel mantengono fonte e data, non diventano automaticamente saldi iniziali. Confronto con osservazione alla stessa data, conflitto esposto. Movimenti senza conto dopo il saldo iniziale impediscono un totale ricostruito completo. I saldi restano indicativi finché l'estratto conto e la completezza del registro non sono verificati.
+
+La vista Liquidità ha data di riferimento odierna; la sintesi resta all'ultima sessione di mercato completata. TWR effettivo e valorizzazioni ai flussi restano da collaudare nella fase storico/rendimenti. Trasferimenti con date di accredito e addebito diverse, multivaluta, riconciliazione assistita delle associazioni storiche e persistenza remota patrimoniale non sono coperti da questa implementazione. Il limite complessivo resta 2.000 righe movimenti e 100 conti.
+
+Collaudo con database sintetici, test di ledger, fisco, performance, sintesi, registro e browser. Non sono stati modificati database personali né configurazione Render.

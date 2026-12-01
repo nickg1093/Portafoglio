@@ -304,3 +304,7 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 
 /* Phase 9.4: shared controls and bounded movement rows. */
 #movement-form label[hidden]{display:none!important}.movement-check{display:flex!important;align-items:center;gap:8px;margin-block:12px}.movement-check input[type=checkbox]{width:20px;min-height:20px;flex:none}.movement-detail-value{overflow-wrap:anywhere;min-width:0}.movement-row .catalogue-value{max-width:48%;overflow-wrap:anywhere}
+
+/* Phase 9.5 cash management */
+@media(min-width:600px){.tabs.mobile-nav{grid-template-columns:repeat(7,minmax(0,1fr))}}
+#cash-event-form label[hidden]{display:none!important}.cash-account .note,.cash-event small{overflow-wrap:anywhere}.cash-event .catalogue-value{max-width:48%;min-width:0;overflow-wrap:anywhere}
