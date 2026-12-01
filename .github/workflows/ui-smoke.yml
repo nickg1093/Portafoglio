@@ -28,6 +28,9 @@ on:
       - 'test/movement-register.test.js'
       - 'lib/liquidity.js'
       - 'lib/financial-calendar.js'
+      - 'lib/custody-calendar.js'
+      - 'tools/custody-calendar.js'
+      - 'test/custody-calendar.test.js'
       - 'lib/portfolio-simulation.js'
       - 'lib/fiscal.js'
       - 'lib/fiscal-register.js'
@@ -104,6 +107,7 @@ jobs:
       - run: node test/auth-session.test.js
       - run: node test/liquidity.test.js
       - run: node test/financial-calendar.test.js
+      - run: node test/custody-calendar.test.js
       - run: node test/portfolio-simulation.test.js
       - run: node test/market-db-history.test.js
       - run: node test/portfolio-history.test.js
