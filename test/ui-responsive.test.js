@@ -654,6 +654,19 @@ async function run(){
   await eventPreview(['confirmReceipt','confirmFiscalContinuity']);await eventConfirm();assert.equal(require('../lib/custody-ledger').inspect(stageDb).transit.length,0);
   assert.equal(await ev('document.getElementById("app").textContent.includes("Parts A")&&document.getElementById("app").textContent.includes("Parts B")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 cross-relationship partial receipts and residual transit');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(17,'CLAIM','Credito sintetico','IT0000000114','Azione','Unità','EUR')");
+  const buyClaim={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:17,quantity:'4',operation_date:'2026-11-27',settlement_date:'2026-11-27'}};
+  co.commit(stageDb,buyClaim,co.preview(stageDb,buyClaim,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('capital-pending');
+  await eventFill({instrumentId:'17',date:'30/11/2026',reference:'Credito sintetico',source:'Emittente',reason:'Documento',account_1:'1',gross_1:'20',residual_1:'380',document_1:'Documento A',credit_1:'Credito A',fiscal_out_1:'400',fiscal_retained_1:'380',fiscal_return_1:'20',fiscal_ref_1:'Fiscale A'});
+  await eventPreview(['confirmPending','confirmQuantityUnchanged','confirmCapitalReduction','confirmNotPreviouslyRecorded','zero_1']);await eventConfirm();
+  assert.equal(require('../lib/custody-api').eventsOverview(stageDb).capitalReturns.find(t=>t.instrumentId===17).status,'pending');
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Da incassare")'),true);
+  await eventClick('capital-receive');await eventFill({date:'01/12/2026',source:'Estratto',reason:'Incasso',received_1:'20',tax_1:'0',credit_1:'Incasso A'});
+  await eventPreview(['confirmReceipt']);await eventConfirm();
+  assert.equal(require('../lib/custody-api').eventsOverview(stageDb).capitalReturns.find(t=>t.instrumentId===17).status,'received');
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Incasso A")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 pending capital claim and independent receipt form');
 
 
 
