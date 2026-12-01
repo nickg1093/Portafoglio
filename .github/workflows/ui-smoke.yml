@@ -55,6 +55,7 @@ jobs:
       - run: node test/custody-corporate.test.js
       - run: node test/custody-merger-preview.test.js
       - run: node test/custody-merger-cash-preview.test.js
+      - run: node test/custody-merger-cash-preview.test.js --deferred
       - run: node test/custody-identity-succession.test.js
       - run: node test/custody-identity-records.test.js
       - run: node test/custody-spinoff-preview.test.js
@@ -66,6 +67,7 @@ jobs:
       - run: node test/custody-rights-preview.test.js
       - run: node test/custody-rights-taxable.test.js
       - run: node test/custody-fraction-preview.test.js
+      - run: node test/custody-fraction-preview.test.js --deferred
       - run: node test/custody-merger-replay.test.js
       - run: node test/custody-reconcile.test.js
       - run: python3 test/excel_migration_fixture_test.py

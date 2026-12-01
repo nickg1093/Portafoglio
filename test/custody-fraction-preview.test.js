@@ -25,8 +25,10 @@ const evidence=deposits.map((x,j)=>({depositId:x.depositId,relationshipId:1,sequ
 const plan={...b,deposits,fiscalEvidence:evidence,actor:'Operatore sintetico',reason:'Raggruppamento documentato',confirmNotPreviouslyRecorded:true};
 assert.throws(()=>preview(db,plan,now),/Zainetto fiscale/);
 const cert=fiscal.list(db,{now}).certificates[0];fiscal.save(db,{action:'scope',id:1,relationshipFingerprint:cert.relationshipFingerprint,snapshotFingerprint:cert.snapshotFingerprint,revision:null,asOf:'2026-11-26',losses:[],source:'Documento sintetico',reason:'Saldo iniziale',actor:'Operatore',confirm:true},now);
-const input={...plan,revision:context(db).revision},beforeTax=snapshot();db.exec('PRAGMA query_only=ON');
+const deferred=process.argv.includes('--deferred'),settled=deferred?'2026-11-30':b.date;
+ const input={...plan,revision:context(db).revision,...(deferred?{confirmSettlement:true,deposits:plan.deposits.map(l=>({...l,cash:l.cash?{...l.cash,settlementDate:settled}:null}))}:{})},beforeTax=snapshot();db.exec('PRAGMA query_only=ON');
 const approved=preview(db,input,now);assert.equal(approved.writeSupported,true);assert.equal(approved.cashReady,true);assert.equal(approved.performanceReview.securityNet,'307.4');assert.deepEqual(approved.fiscal.projection.map(r=>[r.actual,r.used,r.created]),[['2.6','10','0'],['0','0','10']]);assert.deepEqual(approved.fiscal.reconciliation.pools,[[1,'calculated',[]]]);
+if(deferred){assert.equal(approved.settlementDate,settled);assert.equal(approved.temporalReady,true);assert.throws(()=>preview(db,{...input,confirmSettlement:false},now),/differito/);assert.throws(()=>preview(db,{...input,deposits:input.deposits.map((l,j)=>({...l,cash:{...l.cash,settlementDate:j?settled:'2026-12-02'}}))},now),/differito/);assert.throws(()=>preview(db,{...input,deposits:input.deposits.map((l,j)=>({...l,cash:{...l.cash,settlementDate:j?settled:'2026-11-28'}}))},now),/differito/);}
 assert.throws(()=>preview(db,{...input,fiscalEvidence:[evidence[0],{...evidence[1],sequence:1}]},now),/Ordine fiscale/);
 assert.throws(()=>preview(db,{...input,fiscalEvidence:[evidence[0],{...evidence[1],lossUsed:'9'}]},now),/Proiezione fiscale/);
 assert.equal(snapshot(),beforeTax);db.exec('PRAGMA query_only=OFF');
@@ -34,12 +36,13 @@ assert.throws(()=>commit(db,{...input,reason:'Altro'},approved.approval,now),/co
 db.exec("CREATE TRIGGER fail_fraction BEFORE INSERT ON movements WHEN NEW.operation='Frazionamento con liquidazione frazione' AND NEW.quantity='1' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
 assert.throws(()=>commit(db,input,approved.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_fraction');assert.equal(snapshot(),beforeTax);
 const saved=commit(db,input,approved.approval,now);assert.equal(saved.status,'staged');assert.deepEqual(custody.inspect(db).aggregate.map(x=>[x.qty,x.cost,x.realized]),[['4','1500','10'],['3','30','0']]);assert.equal(require('../lib/custody-accounting').list(db,{now}).liquidity.value,'8477.4');
+if(deferred){const accounting=require('../lib/custody-accounting'),ctx=context(db),between=accounting.at(db,ctx,'2026-11-28'),after=accounting.at(db,ctx,settled);assert.equal(between.liquidity.value,'8170');assert.equal(between.pendingSettlement.length,2);assert.equal(after.pendingSettlement.length,0);assert.equal(saved.event.settlementDate,settled);assert.ok(fiscal.list(db,{now,asOf:'2026-11-28'}).rows.filter(r=>r.operation==="Frazionamento con liquidazione frazione").every(r=>r.deferred&&r.fiscalDate===settled));}
 const out=fiscal.list(db,{now});assert.equal(out.certificates[0].status,'calculated');assert.deepEqual(out.certificates[0].losses,[]);assert.equal(out.rows.find(r=>r.movementId===saved.id+1).used,'10');
 assert.throws(()=>preview(db,{...input,revision:context(db).revision},now),/già registrato/);
 const inv=require('../lib/custody-register').inventory(db),leg=inv.movements.find(m=>m.id===saved.id);assert.equal(leg.fractionId,saved.id);
 assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.revision,actor:'A',reason:'R',changes:[{kind:'mapping',action:'upsert',record:{movement_id:leg.id,deposit_id:2,movement_revision:leg.revision,source:'Altro'}}]},now),/protette/);
 db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.FRACTION);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE movements SET amount_eur='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
-db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('2026-11-27',99,'2026-11-27',1,'Versamento','307.4')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CREDIT/);db.exec('ROLLBACK');
+db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('"+settled+"',99,'"+settled+"',1,'Versamento','307.4')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CREDIT/);db.exec('ROLLBACK');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: exact rational fractions, full and partial cash-in-lieu, whole-share quantity, basis and cash conservation, read-only replay');
