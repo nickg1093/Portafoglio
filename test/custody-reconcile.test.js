@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {DatabaseSync}=require('node:sqlite'),{stage,tableDigests}=require('../tools/stage-custody'),{reconcile}=require('../tools/reconcile-custody'),reg=require('../lib/custody-register');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'custody-reconcile-')),source=path.join(dir,'source.db'),target=path.join(dir,'target.db'),now='2026-12-01T10:00:00Z';
+let db;
+(async()=>{
+ db=new DatabaseSync(source);for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+ db.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'ETF','Synthetic','ETF','Unità','EUR'),(2,'EMPTY','Unheld','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Cash','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','10','10','0','0','0'),(2,'2026-02-02',1,'2026-02-04',1,1,'Vendita','2','15','0','0','1.3'); INSERT INTO audit_log(occurred_at,entity,entity_id,action,after_json) VALUES('2026-01-01T10:00:00Z','legacy','1','create','{}')");
+ const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name),original=tableDigests(db,tables);db.close();db=null;
+ await stage(source,target);
+ let r=reconcile(source,target);assert.equal(r.technicalParity,false);assert.deepEqual(r.issues,['custody-mapping']);assert.equal(r.productionReady,false);
+ db=new DatabaseSync(target);db.exec('PRAGMA foreign_keys=ON');
+ const i=reg.inventory(db),changes=[{kind:'intermediary',action:'upsert',record:{id:1,name:'Broker',source:'Documento'}},{kind:'relationship',action:'upsert',record:{id:1,intermediary_id:1,name:'Rapporto',regime:'amministrato',source:'Documento'}},{kind:'deposit',action:'upsert',record:{id:1,intermediary_id:1,fiscal_relationship_id:1,name:'Deposito',source:'Documento'}},{kind:'account',action:'upsert',record:{account_id:1,intermediary_id:1,fiscal_relationship_id:1,source:'Documento'}},...i.movements.map(m=>({kind:'mapping',action:'upsert',record:{movement_id:m.id,deposit_id:1,movement_revision:m.revision,source:'Eseguito'}}))];
+ const plan={revision:i.revision,actor:'Operatore sintetico',reason:'Riconciliazione',changes};reg.commit(db,plan,reg.preview(db,plan,now).approval,now);
+ const stageTables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name),before=tableDigests(db,stageTables);
+ r=reconcile(source,target);assert.equal(r.technicalParity,true);assert.equal(r.status,'review_required');assert.equal(r.externalEvidenceRequired,true);assert.equal(r.certified,false);assert.equal(r.productionReady,false);assert.deepEqual(tableDigests(db,stageTables),before);
+ db.exec("UPDATE movements SET price='16' WHERE id=2");r=reconcile(source,target);assert.equal(r.technicalParity,false);assert.ok(r.issues.includes('legacy-tables'));assert.ok(r.issues.includes('v3-replay'));
+ db.exec("UPDATE movements SET price='15' WHERE id=2");assert.equal(reconcile(source,target).technicalParity,true);
+ db.exec("UPDATE audit_log SET after_json='{\"changed\":true}' WHERE id=1");assert.ok(reconcile(source,target).issues.includes('legacy-audit'));
+ db.close();db=null;
+ const src=new DatabaseSync(source,{readOnly:true});assert.deepEqual(tableDigests(src,tables),original);assert.equal(src.prepare('PRAGMA user_version').get().user_version,2);src.close();
+ console.log('PASS: independent migration reconciliation, preserved legacy tables and audit prefix, exact cash/cost/quantity parity, unmapped/stale rejection, no mutation and external evidence gate');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{db?.close();fs.rmSync(dir,{recursive:true,force:true});});

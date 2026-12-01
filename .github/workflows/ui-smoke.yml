@@ -69,6 +69,8 @@ on:
       - 'test/custody-register.test.js'
       - 'db/migrations/**'
       - 'tools/stage-custody.js'
+      - 'tools/reconcile-custody.js'
+      - 'test/custody-reconcile.test.js'
       - 'test/custody-ledger.test.js'
       - 'lib/fiscal-ledger.js'
       - 'lib/performance.js'
@@ -109,6 +111,7 @@ jobs:
       - run: node test/movement-register.test.js
       - run: node test/ledger.test.js
       - run: node test/custody-ledger.test.js
+      - run: node test/custody-reconcile.test.js
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js
       - run: node test/custody-finance.test.js

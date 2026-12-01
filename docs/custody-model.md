@@ -272,3 +272,16 @@ La shell locale espone dodici viste; il modulo v3-settings.js visualizza version
 Scambio incrementale: modelli CSV/XLSX e report CSV autenticati, riferimenti anagrafici espliciti, controllo dimensione file prima della lettura, anteprima con esito ed errori per riga. I byte del file sono conservati soltanto in memoria per la conferma vincolata al digest; il cambio vista elimina la bozza. Nessun retry automatico dopo esito incerto. I report non costituiscono backup integrale. Nessuna attivazione del v3 in produzione.
 
 Collaudo browser con fixture e motori v3 effettivi: versione allocazione, rifiuto formato non valido, anteprima senza modifiche, conferma atomica e blocco duplicati; verifica delle dodici viste su cinque larghezze e due temi, oltre alle regressioni v2. La migrazione reale e i successivi interventi 9.R.3–9.R.5 restano distinti.
+
+
+## 9.R.2f.3 — Gate di riconciliazione della migrazione
+
+Nuovo controllo locale in sola lettura tra snapshot v2 immutato e copia v3 dopo la sola associazione documentale:
+```sh
+node tools/stage-custody.js archivio-v2.db copia-v3.db
+# Documentare intermediari, rapporti, depositi e movimenti sulla copia tramite /v3.
+node tools/reconcile-custody.js archivio-v2.db copia-v3.db
+```
+Il gate apre due transazioni di lettura con query_only, verifica schema, integrità e chiavi esterne, digest per tutte le tabelle legacy, prefisso audit originale, replay v2/v3, quantità, costi e realizzi per movimento e aggregati, flussi lordi/netti effettivi/riferimento e conto. Le associazioni mancanti, parziali o obsolete bloccano la parità tecnica. Le differenze di costo dovute a nuove attribuzioni di custodia non sono automaticamente approvate: richiedono riconciliazione documentale. Si confronta il medesimo snapshot sorgente, non un v2 che continua a essere modificato. Se sono state inserite nuove operazioni o rettifiche sulla copia, la parità delle tabelle legacy non è più attesa e il gate richiede un confronto documentale separato.
+
+Output locale con conteggi e identificativi tecnici dei primi esempi, senza importi o nominativi; non caricarlo in GitHub. technicalParity=true indica soltanto parità tecnica e associazioni complete secondo il registro; status=review_required, externalEvidenceRequired=true, certified=false e productionReady=false restano espliciti. Estratti conto/deposito, imposte e certificazioni autentiche, verifica reale WebAuthn, persistenza durevole e ripristino sono gate successivi. Nessuna promozione automatica, nessuna modifica al database sorgente. Il collaudo sintetico non equivale alla riconciliazione dell'archivio personale.
