@@ -73,7 +73,7 @@ function sameOrigin(req, res, next) {
   next();
 }
 
-const session = (req) => auth.checkSession(req.cookies[COOKIE]);
+const session = (req) => pilotConfig&&pilotArchive?.state().status==='recovery_required'?null:auth.checkSession(req.cookies[COOKIE]);
 function requireAuth(req, res, next) {
   if (session(req)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ errore: 'Sessione scaduta: accedi di nuovo.' });
@@ -157,7 +157,7 @@ app.post('/auth/register/verify', sameOrigin, json, async (req, res) => {
     res.clearCookie(CH, { path: '/' });
     console.log(`[registrazione] nuovo dispositivo "${r.name}" da ${req.ip}`);
     startSession(req, res, r.name, r.credentialId);
-    res.json({ ok: true, name: r.name, passkeys: r.passkeysValue });
+    res.json({ ok: true, name: r.name, ...(r.persisted?{persisted:true}:{passkeys:r.passkeysValue}) });
   } catch (e) {
     auth.loginFailed(req.ip);
     res.status(400).json({ errore: 'Registrazione non riuscita: ' + e.message });
@@ -552,6 +552,7 @@ if(stagingV3){
 async function finishStartup(){
  if(pilotConfig){
   pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
+  await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive));
   const {createRouter}=require('./lib/custody-api');
   app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req)}));
   for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{

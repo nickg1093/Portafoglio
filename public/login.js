@@ -43,6 +43,7 @@ $('register').addEventListener('click', async () => {
     const resp = await startRegistration({ optionsJSON: opts });
     $('register').lastChild.textContent='Registrazione in corso…';
     const r = await post('/auth/register/verify', resp);
+    if(r.persisted===true){location.replace('/');return;}
     $('pkval').value = 'PASSKEYS=' + r.passkeys;
     $('login').hidden = true;
     $('done').hidden = false;
