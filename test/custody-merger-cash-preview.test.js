@@ -54,6 +54,17 @@ if(deferred){
  const f=fraction.commit(db,fp,p2.approval,now);assert.equal(f.status,'staged');
  const current=context(db);assert.equal(ac.at(db,current,'2026-11-28').liquidity.value,'8170');assert.equal(ac.at(db,current,'2026-11-30').liquidity.value,'8321.4');assert.equal(ac.at(db,current,'2026-12-01').liquidity.value,'8596.4');
  assert.deepEqual(custody.inspect(db).aggregate.map(x=>[x.qty,x.cost,x.realized]),[['0','0','-26'],['4','1375','0']]);
+
+ const correction=require('../lib/custody-event-impact'),beforeImpact=snapshot();
+ db.exec('PRAGMA query_only=ON');
+ const impact=correction.preview(db,{revision:current.revision,movementId:saved.id+1});
+ assert.equal(impact.status,'review_required');assert.equal(impact.writeSupported,false);assert.equal(impact.approval,null);
+ assert.equal(impact.event.kind,'cash_merger');assert.equal(impact.event.id,saved.id);
+ assert.equal(impact.legs.length,4);assert.deepEqual(impact.instruments,[1,2]);
+ assert.ok(impact.candidates.some(x=>x.movementId===f.id&&x.reasons.includes('instrument')));
+ assert.throws(()=>correction.preview(db,{revision:'stale',movementId:saved.id}),/Archivio cambiato/);
+ assert.throws(()=>correction.preview(db,{revision:current.revision,movementId:1}),/non appartiene/);
+ assert.equal(snapshot(),beforeImpact);db.exec('PRAGMA query_only=OFF');
  const taxes=fiscal.list(db,{now});assert.deepEqual(taxes.certificates[0].losses,[{year:2026,expires:2030,remaining:'36'}]);
  assert.deepEqual(taxes.rows.filter(r=>r.operation.startsWith('Concambio')),mergerRows);
  assert.equal(taxes.rows.find(r=>r.movementId===f.id).used,'10');assert.equal(taxes.rows.find(r=>r.movementId===f.id+1).created,'10');
