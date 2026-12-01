@@ -76,6 +76,7 @@ jobs:
       - run: python3 test/excel_migration_fixture_test.py
       - run: node test/archive-snapshot.test.js
       - run: node test/archive-remote.test.js
+      - run: node test/archive-durable.test.js
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js
       - run: node test/custody-finance.test.js
