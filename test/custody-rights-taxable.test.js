@@ -28,4 +28,32 @@ db.exec('PRAGMA query_only=OFF');
 db.exec("CREATE TRIGGER fail_tax_rights BEFORE INSERT ON movements WHEN NEW.operation='Vendita diritti' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");assert.throws(()=>commit(db,input,p.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_tax_rights');assert.equal(snapshot(),before);
 const saved=commit(db,input,p.approval,now);assert.equal(saved.status,'staged');const out=fiscal.list(db,{now});assert.equal(out.certificates[0].status,'calculated');assert.deepEqual(out.certificates[0].losses,[{year:2026,expires:2030,remaining}]);assert.equal(out.rows.find(r=>r.operation==='Vendita diritti').netEffective,net);assert.equal(out.rows.find(r=>r.operation==='Vendita diritti').estimated,actual);assert.equal(out.rows.find(r=>r.operation==='Scadenza diritti').created,'40');assert.equal(custody.inspect(db).aggregate.find(x=>x.id===3).realized,'-31');
 if(deferred){const ac=require('../lib/custody-accounting'),ctx=context(db),mid=ac.at(db,ctx,'2026-11-30');assert.equal(mid.liquidity.value,'7969');assert.equal(mid.pendingSettlement.length,1);assert.equal(ac.at(db,ctx,'2026-12-01').liquidity.value,'7998');const historical=fiscal.list(db,{now,asOf:'2026-11-30'}).rows.find(r=>r.operation==='Vendita diritti');assert.equal(historical.deferred,true);assert.equal(historical.fiscalDate,'2026-12-01');}
+// Cross-event reconciliation: independent capital credit on the same cash account and tax relationship.
+if(deferred){
+ const ac=require('../lib/custody-accounting'),capital=require('../lib/custody-capital-preview');
+ const ctx=context(db),baseline=snapshot(),rightsBefore=custody.inspect(db).aggregate.find(x=>x.id===3);
+ const capitalPlan={revision:ctx.revision,instrumentId:2,date:'2026-11-28',settlementDate:'2026-12-01',confirmSettlement:true,source:'Emittente',reference:'Rimborso incrociato',confirmQuantityUnchanged:true,confirmCapitalReduction:true,actor:'Operatore sintetico',reason:'Riconciliazione incrociata',confirmNotPreviouslyRecorded:true,deposits:[{depositId:1,accountId:1,gross:'10',tax:'0',net:'10',costAfter:'20',documentRef:'Capitale',creditRef:'Ricezione capitale'}],fiscalEvidence:[{depositId:1,relationshipId:1,documentRef:'Fiscale capitale',sourceFiscalCost:'30',residualFiscalCost:'20',capitalReturned:'10',...zero,confirmSameHolders:true,confirmCapitalOnly:true}]};
+ db.exec('PRAGMA query_only=ON');
+ const p2=capital.preview(db,capitalPlan,now);assert.equal(p2.writeSupported,true);assert.equal(p2.cashReady,true);assert.equal(snapshot(),baseline);
+ db.exec('PRAGMA query_only=OFF');
+ assert.throws(()=>capital.commit(db,{...capitalPlan,reason:'Modificato'},p2.approval,now),/conferma/i);
+ assert.equal(snapshot(),baseline);
+ db.exec("CREATE TRIGGER fail_cross_event BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT,'forced cross-event rollback'); END");
+ assert.throws(()=>capital.commit(db,capitalPlan,p2.approval,now),/forced cross-event rollback/);
+ db.exec('DROP TRIGGER fail_cross_event');assert.equal(snapshot(),baseline);
+ const savedCapital=capital.commit(db,capitalPlan,p2.approval,now);assert.equal(savedCapital.status,'staged');
+ const current=context(db),mid=ac.at(db,current,'2026-11-30'),end=ac.at(db,current,'2026-12-01');
+ assert.equal(mid.liquidity.value,'7969');assert.equal(mid.pendingSettlement.length,2);
+ assert.equal(end.liquidity.value,'8008');assert.equal(end.pendingSettlement.length,0);
+ const positions=custody.inspect(db).aggregate;
+ assert.deepEqual(positions.find(x=>x.id===3),rightsBefore);
+ assert.equal(positions.find(x=>x.id===2).qty,'3');assert.equal(positions.find(x=>x.id===2).cost,'20');
+ const taxes=fiscal.list(db,{now});
+ assert.deepEqual(taxes.certificates[0].losses,[{year:2026,expires:2030,remaining:'36'}]);
+ assert.equal(taxes.rows.find(x=>x.movementId===savedCapital.id).netEffective,'10');
+ assert.equal(taxes.rows.find(x=>x.operation==='Vendita diritti').netEffective,'29');
+ assert.throws(()=>capital.preview(db,{...capitalPlan,revision:current.revision},now),/già registrato/);
+ assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);
+ console.log('PASS: cross-event rights and capital reconciliation, shared cash and tax scope, historical settlement, stale approval and atomic rollback');
+}
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();console.log('PASS: rights documented gains/losses, actual tax, existing pool, loss consumption/creation, read-only and atomic rollback');
