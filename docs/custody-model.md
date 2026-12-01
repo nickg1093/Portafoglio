@@ -325,3 +325,20 @@ Estesa l'attivazione temporale ai tassi fissi e ai piani Step-up in EUR e altre 
 Sintesi e storico calcolano il rateo con la versione efficace alla data richiesta; il calendario risolve il tasso all'inizio del periodo che genera il provento, anche quando il pagamento è successivo alla decorrenza di una nuova versione. Le simulazioni utilizzano lo stesso calendario per i flussi futuri. Versioni economiche efficaci non attivate sospendono le proiezioni interessate. Gli incassi effettivi e i costi/imposte registrati non vengono modificati. Nessun ricalcolo fiscale automatico dai nuovi tassi: le basi fiscali effettive richiedono evidenze per movimento.
 
 Limiti: condizioni non supportate (tasso variabile, indicizzazione, rimborso anticipato, scadenza, classificazione, cambi di nominale, natura fiscale) rimangono candidate. La gestione dei titoli trasferiti, eventi societari, continuità fra strumenti/serie, classificazione temporale dinamica e l'interfaccia del registro sono ancora aperte. Le proiezioni non certificano la validità dei contratti e dei diritti effettivi. Nessuna promozione di schema o modifica alla produzione.
+
+
+## 9.R.3c.1 — Trasferimenti titoli completati nello stesso rapporto fiscale
+
+Prima implementazione locale e conservativa: trasferimenti parziali o totali, con identici intestatari documentati, stesso rapporto fiscale amministrato e stesso intermediario, uscita e ricezione entrambe completate alla stessa data. Il registro conserva due movimenti distinti e adiacenti, le associazioni e un documento audit con costo medio trasferito, riferimenti di uscita/ricezione, fonte, operatore e motivazione. Il costo documentato deve coincidere esattamente con il costo medio contabile (18 decimali, arrotondamento del ledger); non si presume che un costo contabile coincida con un costo fiscale esterno. Il piano richiede conferma esplicita di continuità del costo e assenza di cessione; nessun accertamento giuridico o fiscale automatico. I due movimenti non generano cassa, plusvalenze, imposte o acquisti/vendite fittizi.
+
+```sh
+node tools/custody-security-transfer.js list copia-v3.db
+node tools/custody-security-transfer.js preview copia-v3.db trasferimento.json
+node tools/custody-security-transfer.js commit copia-v3.db trasferimento.json APPROVAL
+```
+
+JSON: revision dalla lista, instrumentId, from/to (depositi), date ISO, quantity/cost decimali testuali, sourceRef, receiptRef, source, reason, actor, sameHolders=true, confirmNoDisposal=true. I riferimenti documentali sono univoci per strumento; quantità, costo e depositi verificati sul registro alla data. Anteprima e conferma vincolate all'intero archivio; entrambe le gambe, associazioni e audit in transazione atomica. Il replay rifiuta gambe orfane, revisioni incoerenti, variazioni del costo trasferito, movimenti successivi incompatibili e trasferimenti senza evidenza. Le singole gambe non sono rettificabili mediante i registri generici. Il motore v2 non accetta queste operazioni.
+
+Valorizzazione, calendario e simulazione utilizzano le nuove quantità/costi per deposito; flussi monetari e fiscalità non registrano una cessione. Rendimenti aggregati invariati in assenza di altre variazioni; il rendimento individuale nel periodo che attraversa il trasferimento è sospeso perché manca un valore documentato del flusso non monetario. Posizioni chiuse che hanno subito trasferimenti non sono presentate come cicli conclusi mediante vendite. I report di esportazione non sono lotti reimportabili.
+
+Limiti: trasferimenti tra intermediari o rapporti differenti, transito pluriegiornaliero, cambio intestatario, oneri di trasferimento, basi fiscali divergenti, rettifica congiunta e valorizzazione dei flussi non monetari ancora da implementare. L'inserimento retrodatato è rifiutato se altera il costo aggregato/realizzi o i flussi del registro successivo. La registrazione è CLI locale; API/PWA dedicate seguono in 9.R.3e. Nessuna attivazione produttiva.
