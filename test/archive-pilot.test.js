@@ -6,6 +6,9 @@ for(const extra of [{RENDER:''},{DEV_INSECURE:'1'},{RENDER_EXTERNAL_HOSTNAME:'po
 const marketEnv={...env,PORTAFOGLIO_PILOT_MARKET:'1',MARKET_CACHE_REPO:'owner/public-market-cache',MARKET_CACHE_TOKEN:'different-token',MARKET_CACHE_KEY:crypto.randomBytes(32).toString('hex')};
 assert.equal(config(marketEnv).market.repo,'owner/public-market-cache');
 for(const extra of [{MARKET_CACHE_REPO:env.PORTAFOGLIO_ARCHIVE_TEST_REPO},{MARKET_CACHE_TOKEN:env.PORTAFOGLIO_ARCHIVE_TEST_TOKEN},{MARKET_CACHE_KEY:env.PORTAFOGLIO_ARCHIVE_TEST_KEY},{MARKET_CACHE_REPO:''}])assert.throws(()=>config({...marketEnv,...extra}),/PILOT_MARKET_CONFIGURATION_REQUIRED/);
+const readerEnv={...env,PORTAFOGLIO_PILOT_MARKET_READER:'1',MARKET_PROJECTION_REPO:'owner/public-market-cache',MARKET_PROJECTION_TOKEN:'read-only-token',MARKET_PROJECTION_KEY:crypto.randomBytes(32).toString('hex')};
+assert.equal(config(readerEnv).projection.repo,'owner/public-market-cache');assert.equal(config(readerEnv).market,null);
+for(const extra of [{MARKET_PROJECTION_KEY:env.PORTAFOGLIO_ARCHIVE_TEST_KEY},{MARKET_PROJECTION_TOKEN:env.PORTAFOGLIO_ARCHIVE_TEST_TOKEN},{MARKET_CACHE_KEY:'x'},{PORTAFOGLIO_PILOT_MARKET:'1'},{MARKET_PROJECTION_REPO:'owner/production'}])assert.throws(()=>config({...readerEnv,...extra}),/PILOT_PROJECTION_CONFIGURATION_REQUIRED/);
 (async()=>{
  const actor='passkey:'+'a'.repeat(64),origin=cfg.origin,host=new URL(origin).host,app=express();app.set('trust proxy',1);
  const durable={state:()=>({status:'ready'}),read:fn=>fn({}),preview:()=>{throw Error('unexpected');},mutate:()=>{throw Error('unexpected');}};

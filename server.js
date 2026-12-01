@@ -554,7 +554,7 @@ async function finishStartup(){
  if(pilotConfig){
   pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
   await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive));
-  if(pilotConfig.market)pilotMarket=await require('./lib/archive-market-overlay').createOverlay(pilotArchive,{remote:pilotConfig.market});
+  if(pilotConfig.market||pilotConfig.projection)pilotMarket=await require('./lib/archive-market-overlay').createOverlay(pilotArchive,{remote:pilotConfig.market,projection:pilotConfig.projection});
   const {createRouter}=require('./lib/custody-api');
   app.get('/api/v3/devices',requireAuth,(req,res)=>{if(Object.keys(req.query).length)return res.status(400).json({errore:'Parametri non validi.'});res.json({devices:pk.durableDevices(),current:session(req).actor});});
   app.post('/api/v3/devices/invite',requireAuth,json,(req,res)=>{if(Object.keys(req.query).length||!req.is('application/json')||!req.body||Array.isArray(req.body)||Object.keys(req.body).length)return res.status(400).json({errore:'Richiesta non valida.'});try{res.json({code:pk.newInvite(session(req).actor),expiresMinutes:10});}catch{res.status(409).json({errore:'Invito non disponibile.'});}});

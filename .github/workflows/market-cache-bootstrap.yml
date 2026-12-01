@@ -26,3 +26,4 @@ jobs:
           MARKET_CACHE_REPO: ${{ secrets.MARKET_CACHE_REPO }}
           MARKET_CACHE_TOKEN: ${{ secrets.MARKET_CACHE_TOKEN }}
           MARKET_CACHE_KEY: ${{ secrets.MARKET_CACHE_KEY }}
+          MARKET_PROJECTION_KEY: ${{ secrets.MARKET_PROJECTION_KEY }}

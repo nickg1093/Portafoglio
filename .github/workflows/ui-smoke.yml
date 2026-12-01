@@ -83,6 +83,7 @@ jobs:
       - run: node test/archive-pilot.test.js
       - run: node test/archive-devices.test.js
       - run: node test/archive-market-overlay.test.js
+      - run: node test/market-projection.test.js
       - run: node test/import-evidence.test.js
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js

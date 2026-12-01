@@ -81,7 +81,15 @@ async function run(){
   }
   assert.equal(rowsB.next().done,true);
   console.log(JSON.stringify({quotes:specs.length,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
+  // Publish only after a fully verified round trip and mandatory source checks.
+  // The optional projection key is independent from the primary cache key.
   if(requiredFailures)process.exitCode=1;
+  else if(process.env.MARKET_PROJECTION_KEY){
+   const projectionKey=process.env.MARKET_PROJECTION_KEY;
+   if(!/^[a-f0-9]{64}$/i.test(projectionKey)||projectionKey.toLowerCase()===key.toLowerCase())throw Error('PROJECTION_DISTINCT_KEY_REQUIRED');
+   const projection=await require('../lib/market-projection').publish(b,{repo,token,key:projectionKey},new Date().toISOString());
+   console.log('Read-only market projection:',JSON.stringify(projection));
+  }
  }finally{a.close();b.close();}
 }
 run().catch(e=>{console.error(/^[A-Z_0-9]+$/.test(e?.message??'')?e.message:'BOOTSTRAP_FAILED');process.exitCode=1;});
