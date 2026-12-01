@@ -18,3 +18,6 @@ console.log('PASS: database-only cache runtime bootstrap, no workbook and idempo
 
 const {milanSession}=require('../lib/market-calendar');
 assert.equal(milanSession('2026-04-03'),false);assert.equal(milanSession('2026-06-02'),true);assert.equal(milanSession('2027-12-24'),true);assert.equal(milanSession('2025-08-15'),false);assert.throws(()=>milanSession('2028-01-03'),/UNCONFIRMED/);
+const {minimumRecentFoiMonth}=require('../lib/market/coverage');
+assert.equal(minimumRecentFoiMonth('2026-12-01'),'2026-10');
+assert.equal(minimumRecentFoiMonth('2027-01-01'),'2026-11');

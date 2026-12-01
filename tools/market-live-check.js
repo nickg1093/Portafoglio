@@ -6,7 +6,7 @@ const {foiLatest,foiHistory,hicpHistory,foiGazette,foiChamber}=require('../lib/m
 const {foiCatalog,foiGazetteCatalog}=require('../lib/market/catalog');
 const {ecbHistory}=require('../lib/market/ecb');
 const {instrumentsFromDatabase}=require('../lib/market-pipeline');
-const {checkFoiCoverage}=require('../lib/market/coverage');
+const {checkFoiCoverage,minimumRecentFoiMonth}=require('../lib/market/coverage');
 const {foiSeed}=require('../lib/market/foi-seed');
 const {normalize,select}=require('../lib/market-store');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -49,9 +49,8 @@ async function run(){
  const last=dynamic.map(r=>r.period).sort().at(-1);
  // The latest available publication may be up to two calendar months behind
  // the current month; a stale seed alone is never a successful live refresh.
- const cutoff=new Date(italyDay().slice(0,7)+'-01T00:00:00Z');cutoff.setUTCMonth(cutoff.getUTCMonth()-2);
  const coverage=last?checkFoiCoverage([...foiSeed(),...dynamic],{end:last}):{ok:false,reason:'NO_LIVE_FOI'};
- if(!coverage.ok||!last||last<cutoff.toISOString().slice(0,7))failures++;
+ if(!coverage.ok||!last||last<minimumRecentFoiMonth(italyDay()))failures++;
  if(strict){
   if(last){for(const x of foiCatalog(last)){await wait(15000);await probe('ISTAT_SDMX_'+x.base,()=>foiHistory({...x,start:x.end,end:x.end,now:now()}),{diagnostic:true});}}
   for(const s of foiGazetteCatalog()){await wait(1100);await probe('ISTAT_GU_'+s.end,()=>foiGazette({...s,now:now()}),{diagnostic:true});}

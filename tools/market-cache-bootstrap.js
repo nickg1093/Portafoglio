@@ -9,7 +9,7 @@ const {githubTransport}=require('../lib/market-snapshot');
 const {publicListings}=require('../lib/market-public-listings');
 const {borsaQuote,yahooHistory}=require('../lib/market/quotes');
 const {foiLatest,foiChamber,hicpFirstHistory,hicpHistory}=require('../lib/market/indices');
-const {checkFoiCoverage}=require('../lib/market/coverage');
+const {checkFoiCoverage,minimumRecentFoiMonth}=require('../lib/market/coverage');
 const {initializeReferenceData}=require('../lib/market-pipeline');
 const {foiSeed}=require('../lib/market/foi-seed');
 const {floorReference,requiredMonths}=require('../lib/market/mef');
@@ -22,7 +22,7 @@ async function run(){
  const {MARKET_CACHE_REPO:repo,MARKET_CACHE_TOKEN:token,MARKET_CACHE_KEY:key}=process.env;
  if(!repo||!token||!key||!/^[a-f0-9]{64}$/i.test(key))throw Error('CACHE_SECRETS_REQUIRED');
  const transport=githubTransport({repo,token}),a=db(),b=db();
- const results=[],now=new Date().toISOString(),today=now.slice(0,10),lastMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-2,1)).toISOString().slice(0,7);
+ const results=[],now=new Date().toISOString(),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)),lastMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-2,1)).toISOString().slice(0,7);
  try{
   const local=createStore(a),p=createPersistence(local,transport,key,{maxWrites:12});
   const initial=await p.restore();console.log('Initial restore:',JSON.stringify({restored:initial.restored,missing:initial.missing.length}));initializeReferenceData(p.store,now);
@@ -36,7 +36,7 @@ async function run(){
   const foi=await probe('FOI:latest',()=>foiLatest(new Date().toISOString()),false),chamber=await probe('FOI:rolling',()=>foiChamber(new Date().toISOString()),false);
   const latest=[...foi,...chamber].filter(r=>r.kind==='index'&&r.quality==='verified').map(r=>r.period).sort().at(-1);
   const coverage=latest?checkFoiCoverage([...foiSeed(),...foi,...chamber],{end:latest}):{ok:false};
-  if(!coverage.ok||!latest||latest<lastMonth)requiredFailures++;
+  if(!coverage.ok||!latest||latest<minimumRecentFoiMonth(today))requiredFailures++;
   // Contractual vintage and revised series remain separate across the base change.
   for(let y=2022;y<=Number(lastMonth.slice(0,4));y++){
    const end=y===Number(lastMonth.slice(0,4))?lastMonth:y+'-12',base=y<2026?2015:2025;
