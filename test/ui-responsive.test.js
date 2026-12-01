@@ -23,12 +23,14 @@ cash.save(movementDb,{action:'account',name:'Conto B',openingBalance:'100',openi
 const calendar=require('../lib/financial-calendar');
 const calNow='2026-12-01T10:00:00Z';
 movementDb.exec("INSERT INTO calendar_events(instrument_id,payment_date,event_type,source,notes) VALUES(1,'2027-01-15','Dividendo','Excel forecast','Previsione sintetica')");
+const simulation=require('../lib/portfolio-simulation');
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/simulation'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(simulation.simulate(movementDb,JSON.parse(raw),{now:calNow})));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(simulation.list(movementDb,{now:calNow})));}
  if(url==='/api/calendar'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(calendar.save(movementDb,JSON.parse(raw),calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}const q=new URL(req.url,'http://127.0.0.1').searchParams;try{return res.end(JSON.stringify(calendar.list(movementDb,{now:calNow,from:q.get('from'),to:q.get('to')})));}catch(e){res.statusCode=e.status??503;return res.end(JSON.stringify({errore:e.message}));}}
  if(url==='/api/liquidity'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(cash.save(movementDb,JSON.parse(raw),cashNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(cash.list(movementDb,{now:cashNow})));}
  if(url==='/api/movements'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(register.save(movementDb,JSON.parse(raw),'2026-12-01T10:00:00Z')));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(register.list(movementDb)));}
@@ -66,7 +68,7 @@ async function run(){
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
     for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':'')));
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':route==='#/simula'?'&&!!document.querySelector("#simulation-form")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
@@ -194,6 +196,25 @@ async function run(){
   assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),calBefore);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: calendar filters, Italian date, duplicate rejection, manual forecast and revision, no movement mutation');
+  const simBefore=JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('location.hash="#/simula/vendita/1"');await until(()=>ev('!!document.querySelector("#simulation-form")'));
+  await ev('(()=>{const f=document.querySelector("#simulation-form");f.elements.quantity.value="100";f.elements.price.value="110,50";f.elements.commission.value="1";f.elements.tobin.value="0";f.requestSubmit()})()');
+  await until(()=>ev('document.getElementById("ui-error").textContent.includes("Quantità superiore")'));
+  assert.equal(await ev('document.querySelector("#simulation-form").elements.quantity.value'),"100");
+  await ev('(()=>{const f=document.querySelector("#simulation-form");f.elements.quantity.value="1";f.elements.fiscalMode.value="amount";f.elements.fiscalMode.dispatchEvent(new Event("change",{bubbles:true}));f.elements.tax.value="0";f.elements.source.value="Ipotesi di test";f.requestSubmit()})()');
+  await until(()=>ev('!!document.querySelector("[data-act=simulation-draft]")'));
+  assert.equal(await ev('document.getElementById("simulation-output").textContent.includes("109,50")'),true);
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),simBefore);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  await ev('document.querySelector("[data-act=simulation-draft]").click()');
+  await until(()=>ev('!!document.querySelector("#movement-form [name=confirmSimulation]")'));
+  assert.equal(await ev('document.querySelector("#movement-form").elements.quantity.value'),"1");
+  assert.equal(await ev('document.querySelector("#movement-form").elements.price.value'),"110,5");
+  assert.equal(await ev('document.querySelector("#movement-form").elements.operation_date.value'),"");
+  assert.equal(await ev('document.querySelector("#movement-form").elements.actual_tax_eur.value'),"");
+  assert.equal(await ev('document.querySelector("#movement-form").elements.confirmSimulation.checked'),false);
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),simBefore);
+  console.log('PASS: simulation oversell validation, decimal inputs, read-only scenario and explicit movement draft without taxes or dates');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

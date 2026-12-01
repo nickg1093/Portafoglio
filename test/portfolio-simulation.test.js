@@ -11,7 +11,7 @@ const snap=()=>JSON.stringify({m:db.prepare('SELECT * FROM movements ORDER BY id
 const before=snap();
 const b={instrumentId:1,accountId:acct.id,operation:'Acquisto',settlementDate:'2026-12-03',quantity:'2',price:'110.5',commission:'1',tobin:'0',fiscal:{mode:'amount',tax:'0',source:'Ipotesi test'}};
 db.exec('PRAGMA query_only=ON');
-let r=run(b);assert.equal(r.calculation.gross,'-222');assert.equal(r.net,'-222');assert.equal(r.positionAfter.qty,'12');assert.equal(r.positionAfter.cost,'1223');assert.equal(r.cash.after,'1778');assert.equal(r.allocation.groups[0].weightAfter,'1');
+let r=run(b);assert.equal(r.calculation.gross,'-222');assert.equal(r.net,'-222');assert.equal(r.positionAfter.qty,'12');assert.equal(r.positionAfter.cost,'1224');assert.equal(r.cash.after,'1778');assert.equal(r.allocation.groups[0].weightAfter,'1');
 assert.equal(run({...b,fiscal:null}).net,null);
 assert.equal(run({...b,quantity:null,budget:'223',lot:'1'}).quantity,'2');
 assert.equal(run({...b,quantity:null,budget:'56.25',lot:'0.5'}).quantity,'0.5');

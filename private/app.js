@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(simulationRoute()){document.getElementById('app').dataset.view='simula';setTab('simula');if(SIMULATION)renderSimulation();else if(!PortfolioUI.isBusy('simulation-load'))loadSimulation(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(calendarRoute()){document.getElementById('app').dataset.view='calendario';setTab('calendario');if(CALENDAR)renderCalendar();else if(!PortfolioUI.isBusy('calendar'))loadCalendar(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(cashRoute()){document.getElementById('app').dataset.view='liquidita';setTab('liquidita');if(CASH)renderCash();else if(!PortfolioUI.isBusy('cash'))loadCash(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(movementRoute()){document.getElementById('app').dataset.view='movimenti';setTab('movimenti');if(MOVEMENTS)renderMovementRegister();else if(!PortfolioUI.isBusy('movements'))loadMovements(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -827,7 +828,7 @@ async function saveCatalogue(form){
   if(!item?.locked)body.plans=[...form.querySelectorAll('.catalogue-plan')].map(row=>Object.fromEntries(['date_from','date_to','annual_rate','notes'].map(k=>[k,inputValue(row.querySelector('[name="'+k+'"]').value,k)])));
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/instruments',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;CALENDAR=null;
+  SUMMARY=null;CATALOGUE=null;CALENDAR=null;SIMULATION=null;simulationResult=null;
   PortfolioUI.notify('Anagrafica salvata nel database locale.','success');
   if(location.hash===hash){location.hash=catalogueHref(result.id);await loadCatalogue(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -875,9 +876,10 @@ function renderMovementRegister(){
  view('<h1 class="page">Movimenti</h1><div class="catalogue-toolbar"><a class="btn primary" href="'+movementHref('nuovo')+'">'+summaryIcon('list')+' Nuovo movimento</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="movement-filters" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',f.operation,[['','Tutte'],...types.map(t=>[t,t])])+movementOptions('instrument_id',f.instrument_id,instruments)+movementInput('from',f.from)+movementInput('to',f.to)+'</div><div class="actions"><button type="submit" class="btn">Filtra</button><button type="button" class="btn" data-act="movement-reset">Azzera filtri</button></div></form></section><section class="block"><h2>Registro · '+items.length+' operazioni</h2>'+(items.length?items.slice(0,movementLimit).map(i=>{const m=i.fields,c=i.calculation;return '<a class="catalogue-row movement-row" href="'+movementHref(i.id)+'"><span><strong>'+esc(m.operation)+' · '+esc(movementInstrument(m.instrument_id)?.ticker??movementAccount(m.account_id)?.name??'Portafoglio')+'</strong><small>'+dt(m.operation_date)+(m.settlement_date?' · Valuta '+dt(m.settlement_date):'')+'</small><small>'+esc(m.quantity!=null?'Quantità '+String(m.quantity).replace('.',','):m.notes??'')+'</small></span><span class="catalogue-value"><strong class="'+summaryClass(c.net)+'">'+summaryDecimal(c.net??c.gross)+'</strong><small>'+esc(c.net==null?'Lordo · netto non noto':'Netto effettivo')+'</small></span>'+summaryIcon('chevron-right')+'</a>';}).join(''):'<p class="note">Nessun movimento corrispondente.</p>')+(items.length>movementLimit?'<button class="btn" data-act="movement-more">Mostra altri</button>':'')+'</section>');
 }
 function renderMovementForm(item){
- const f=item?.fields??{},ops=MOVEMENTS.operations,accounts=[['','Non associato'],...MOVEMENTS.accounts.map(i=>[i.id,i.name])],instruments=[['','Seleziona strumento'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
+ const draft=!item?simulationDraft:null;simulationDraft=null;
+ const f=item?.fields??draft??{},ops=MOVEMENTS.operations,accounts=[['','Non associato'],...MOVEMENTS.accounts.map(i=>[i.id,i.name])],instruments=[['','Seleziona strumento'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
  const op=f.operation??'Acquisto';
- view('<p class="back"><a href="'+movementHref(item?.id)+'">Annulla e torna indietro</a></p><h1 class="page">'+(item?'Rettifica movimento':'Nuovo movimento')+'</h1><section class="block"><p class="note">Registra esclusivamente dati di eseguito o documentati. Il campo imposta vuoto significa non nota; zero significa confermata assente. I salvataggi sono locali al database SQLite: la persistenza remota patrimoniale sarà collaudata nella fase 10.</p>'+(item?.imported?'<p class="note">La rettifica conserva il riferimento originale nell’audit e non riutilizza le stime Excel. Verifica costi, cambio e coefficiente contro la documentazione dell’intermediario.</p>':'')+'<form id="movement-form" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',op,ops.map(o=>[o,o]),true)+movementInput('operation_date',f.operation_date,true)+movementInput('settlement_date',f.settlement_date)+movementOptions('instrument_id',f.instrument_id,instruments)+movementOptions('account_id',f.account_id,accounts)+[...movementNumbers].map(k=>movementInput(k,f[k])).join('')+movementInput('sequence',item?.sequence)+movementInput('notes',f.notes)+movementInput('reason',null,!!item)+'</div><p class="note">Sequenza vuota: inserimento in coda alla giornata. In rettifica, la sequenza originale è mantenuta se la data non cambia; per una nuova data lascia vuoto per accodare.</p><label class="movement-check"><input type="checkbox" name="confirmDuplicate"> Confermo un possibile duplicato, motivandolo</label>'+(item?.imported?'<label class="movement-check"><input type="checkbox" name="confirmImported" required> Confermo di aver verificato i valori importati</label>':'')+'<div class="actions"><button class="btn primary" type="submit">Salva '+(item?'rettifica':'movimento')+'</button><a class="btn" href="'+movementHref(item?.id)+'">Annulla</a></div></form></section>');
+ view('<p class="back"><a href="'+movementHref(item?.id)+'">Annulla e torna indietro</a></p><h1 class="page">'+(item?'Rettifica movimento':'Nuovo movimento')+'</h1><section class="block"><p class="note">Registra esclusivamente dati di eseguito o documentati. Il campo imposta vuoto significa non nota; zero significa confermata assente. I salvataggi sono locali al database SQLite: la persistenza remota patrimoniale sarà collaudata nella fase 10.</p>'+(draft?'<p class="note">Bozza dalla simulazione: verifica ogni dato con l’eseguito reale. Date e imposta effettiva non trasferite.</p>':'')+(item?.imported?'<p class="note">La rettifica conserva il riferimento originale nell’audit e non riutilizza le stime Excel. Verifica costi, cambio e coefficiente contro la documentazione dell’intermediario.</p>':'')+'<form id="movement-form" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',op,ops.map(o=>[o,o]),true)+movementInput('operation_date',f.operation_date,true)+movementInput('settlement_date',f.settlement_date)+movementOptions('instrument_id',f.instrument_id,instruments)+movementOptions('account_id',f.account_id,accounts)+[...movementNumbers].map(k=>movementInput(k,f[k])).join('')+movementInput('sequence',item?.sequence)+movementInput('notes',f.notes)+movementInput('reason',null,!!item)+'</div><p class="note">Sequenza vuota: inserimento in coda alla giornata. In rettifica, la sequenza originale è mantenuta se la data non cambia; per una nuova data lascia vuoto per accodare.</p><label class="movement-check"><input type="checkbox" name="confirmDuplicate"> Confermo un possibile duplicato, motivandolo</label>'+(draft?'<label class="movement-check"><input type="checkbox" name="confirmSimulation" required> Confermo che i valori sono stati verificati sull’eseguito effettivo.</label>':'')+(item?.imported?'<label class="movement-check"><input type="checkbox" name="confirmImported" required> Confermo di aver verificato i valori importati</label>':'')+'<div class="actions"><button class="btn primary" type="submit">Salva '+(item?'rettifica':'movimento')+'</button><a class="btn" href="'+movementHref(item?.id)+'">Annulla</a></div></form></section>');
  refreshMovementFields();
 }
 function refreshMovementFields(){
@@ -904,7 +906,7 @@ async function saveMovement(form){
   const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;simulationResult=null;simulationDraft=null;
   PortfolioUI.notify('Movimento salvato nel database locale.','success');
   if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -979,7 +981,7 @@ async function saveCash(form,action){
  if(action==='event')b.confirmDuplicate=form.elements.confirmDuplicate.checked;
  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
  const r=await postJ('/api/liquidity',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
- CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;
+ CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;SIMULATION=null;simulationResult=null;simulationDraft=null;
  PortfolioUI.notify('Dati di liquidità salvati nel database locale.','success');
  if(location.hash===hash){location.hash=cashHref();await loadCash(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -1059,12 +1061,80 @@ async function saveCalendar(form){
  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
 }
 
+
+let SIMULATION=null,simulationResult=null,simulationDraft=null;
+const simulationRoute=()=>currentSection()==='simula';
+const simNames={operation:'Operazione',instrumentId:'Strumento',accountId:'Conto EUR',settlementDate:'Data valuta ipotizzata',mode:'Metodo di inserimento',quantity:'Quantità / nominale',budget:'Budget complessivo (EUR)',lot:'Passo quantità / lotto (facoltativo)',price:'Prezzo ipotizzato (vuoto = chiusura verificata)',fx:'Cambio: valuta per 1 EUR',coefficient:'Coefficiente di indicizzazione',accrued:'Rateo totale EUR (anche zero)',commission:'Commissione EUR',tobin:'Tobin tax ipotizzata EUR',issueDiscount:'Disaggio EUR (facoltativo)',fiscalMode:'Ipotesi fiscale',tax:'Imposta / conguaglio ipotizzato EUR',basis:'Base fiscale EUR (per natura scelta)',kind:'Natura fiscale',treatment:'Trattamento fiscale',whiteListShare:'Quota white list (0–1)',losses:'Minus normalizzate ipotizzate (EUR)',source:'Fonte delle ipotesi'};
+function simInput(k,v=null,required=false){
+ const isDate=k==='settlementDate',numeric=!isDate&&k!=='source';
+ return '<label data-sim-field="'+k+'">'+esc(simNames[k])+'<input name="'+k+'" value="'+esc(v==null?'':isDate?PortfolioControls.displayDate(v):numeric?String(v).replace('.',','):v)+'" '+(required?'required ':'')+(isDate?'data-picker="date" ':numeric?'inputmode="decimal" ':'')+'maxlength="'+(isDate?10:k==='source'?300:80)+'" autocomplete="off"></label>';
+}
+function simSelect(k,v,options,required=false){
+ return '<label data-sim-field="'+k+'">'+esc(simNames[k])+'<select name="'+k+'" '+(required?'required':'')+'>'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+async function loadSimulation(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('simulation-load','Caricamento simulatore…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!SIMULATION&&simulationRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento dati…</p>');
+ try{SIMULATION=await PortfolioUI.request('/api/simulation');simulationResult=null;if(simulationRoute()){a.dataset.view='simula';setTab('simula');renderSimulation();if(!keep)window.scrollTo(0,0);}return SIMULATION.status==='ready';}
+ catch(e){if(simulationRoute()&&!SIMULATION)view('<h1 class="page">Simulazioni</h1><section class="block"><p>Simulatore non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify(e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function renderSimulation(){
+ if(!SIMULATION)return;
+ if(SIMULATION.status!=='ready'){view('<h1 class="page">Simulazioni</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Nessun valore di ripiego da Excel.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const [,op,arg]=location.hash.replace(/^#\/?/,'').split('/'),operation=op==='vendita'?'Vendita':'Acquisto',list=SIMULATION.instruments;
+ let selected=list.find(i=>String(i.id)===arg||i.ticker===arg)??null;
+ const options=[['','Seleziona strumento'],...list.map(i=>[i.id,i.ticker+' — '+i.name])];
+ if(!selected)selected=list.find(i=>operation==='Acquisto'||i.quantity!=='0')??null;
+ simulationResult=null;
+ view('<h1 class="page">Simulazioni</h1><p class="intro">Scenari in sola lettura: nessun ordine, movimento o modifica fiscale viene eseguito.</p><div class="catalogue-toolbar"><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna dati</button><a class="btn" href="#/strumenti">Anagrafica strumenti</a></div><section class="block"><form id="simulation-form" class="catalogue-form"><div class="catalogue-form-grid">'+simSelect('operation',operation,[['Acquisto','Acquisto'],['Vendita','Vendita']],true)+simSelect('instrumentId',selected?.id,options,true)+simSelect('accountId',selected?.accountId,[['','Non associato'],...SIMULATION.accounts.filter(a=>a.currency==='EUR').map(a=>[a.id,a.name])])+simInput('settlementDate',SIMULATION.asOf,true)+simSelect('mode','quantity',[['quantity','Quantità / nominale'],['budget','Budget (strumenti a unità)']],true)+simInput('quantity',null,true)+simInput('budget')+simInput('lot')+simInput('price')+simInput('fx')+simInput('coefficient')+simInput('accrued')+simInput('commission',operation==='Acquisto'?selected?.buyCommission:selected?.sellCommission,true)+simInput('tobin',operation==='Vendita'?'0':null,true)+simInput('issueDiscount')+'</div><p class="note" id="simulation-context"></p><h2>Fiscalità dello scenario</h2><div class="catalogue-form-grid">'+simSelect('fiscalMode','none',[['none','Non determinata'],['amount','Imposta ipotizzata esplicitamente'],['basis','Base fiscale e trattamento ipotizzati']])+simInput('tax')+simInput('basis')+simSelect('kind','other',[['other','Redditi diversi'],['capital','Redditi di capitale'],['adjustment','Conguaglio rateo/scarto']])+simSelect('treatment','ordinary',[['ordinary','Ordinario'],['public','Titoli di Stato'],['fund','Fondo / ETF']])+simInput('whiteListShare')+simInput('losses')+simInput('source')+'</div><p class="note">Zero significa ipotesi esplicita, non valore sconosciuto. Le minusvalenze eventualmente inserite sono unicamente ipotetiche e normalizzate: non vengono lette come disponibilità fiscale reale. Per titoli non presenti, completa prima l’anagrafica.</p><div class="actions"><button type="submit" class="btn primary">Calcola scenario</button></div></form></section><div id="simulation-output" aria-live="polite"></div>');
+ refreshSimulationFields();
+}
+function refreshSimulationFields(){
+ const f=document.getElementById('simulation-form');if(!f)return;
+ const i=SIMULATION.instruments.find(x=>x.id===Number(f.elements.instrumentId.value)),buy=f.elements.operation.value==='Acquisto',bond=i?.quotation==='% nominale',budget=buy&&!bond&&f.elements.mode.value==='budget',mode=f.elements.fiscalMode.value,basis=mode==='basis';
+ const vis={quantity:!budget,budget,lot:true,fx:!!i&&i.currency!=='EUR',coefficient:!!i?.indexed,accrued:!!bond,issueDiscount:!!bond&&!buy,tax:mode==='amount',basis,kind:basis,treatment:basis,whiteListShare:basis&&f.elements.treatment.value==='fund',losses:basis&&f.elements.kind.value==='other',source:mode!=='none'};
+ const req=new Set(['quantity','budget','fx','coefficient','accrued','tax','basis','kind','treatment','whiteListShare','source']);
+ for(const [k,show] of Object.entries(vis)){const el=f.elements.namedItem(k);el.disabled=!show;el.required=show&&req.has(k);el.closest('label').hidden=!show;const trigger=el.nextElementSibling;if(trigger?.tagName==='BUTTON')trigger.disabled=!show;}
+ f.elements.mode.disabled=!buy||!!bond;f.elements.mode.closest('label').hidden=!buy||!!bond;
+ if(f.elements.mode.disabled)f.elements.mode.value='quantity';
+ if(budget)f.elements.lot.required=true;
+ if(i?.hasHistory){f.elements.accountId.value=i.accountId??'';f.elements.accountId.disabled=true;}else f.elements.accountId.disabled=false;
+ const q=i?.quote?.price,fx=i?.quote?.fx;
+ document.getElementById('simulation-context').textContent=i?'Quantità registrata: '+String(i.quantity).replace('.',',')+' · '+i.quotation+' · '+i.currency+(q?' · Ultima chiusura verificata: '+String(q.value).replace('.',',')+' ('+dt(q.date)+')':' · Chiusura verificata non disponibile')+(fx&&i.currency!=='EUR'?' · Cambio di riferimento '+fx.value.replace('.',',')+' ('+dt(fx.date)+'), da confermare':'')+(i.hasHistory?' · Conto vincolato allo storico':''):'Seleziona uno strumento.';
+}
+function simNumber(f,k){const el=f.elements.namedItem(k);if(!el||el.disabled||!el.value.trim())return null;const v=el.value.trim();if(!/^-?\d+(?:,\d+)?$/.test(v))throw Error('Usa la virgola come separatore decimale: '+simNames[k]);return v.replace(',','.');}
+function simInvalidate(){simulationResult=null;const out=document.getElementById('simulation-output');if(out)out.textContent='';}
+async function calculateSimulation(form){
+ const done=PortfolioUI.busy('simulation-calc','Calcolo scenario…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash,controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ simInvalidate();
+ try{
+  const f=form.elements,mode=f.fiscalMode.value,b={instrumentId:Number(f.instrumentId.value),accountId:f.accountId.value?Number(f.accountId.value):null,operation:f.operation.value,settlementDate:calendarDate(f.settlementDate.value)};
+  for(const k of ['quantity','budget','lot','price','fx','coefficient','accrued','commission','tobin','issueDiscount'])b[k]=simNumber(form,k);
+  if(mode==='amount')b.fiscal={mode,tax:simNumber(form,'tax'),source:f.source.value.trim()};
+  else if(mode==='basis')b.fiscal={mode,basis:simNumber(form,'basis'),kind:f.kind.value,treatment:f.treatment.value,whiteListShare:simNumber(form,'whiteListShare'),losses:simNumber(form,'losses'),source:f.source.value.trim()};
+  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+  const r=await postJ('/api/simulation',b);
+  if(r.status!=='scenario')throw Error('Risultato non confermato.');
+  if(location.hash===hash&&form.isConnected){simulationResult=r;renderSimulationResult(r);}
+ }catch(e){PortfolioUI.notify('Simulazione non riuscita: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();if(form.isConnected)refreshSimulationFields();}
+}
+function renderSimulationResult(r){
+ const a=r.calculation,f=r.fiscal,al=r.allocation,m=r.maturity,q=v=>esc(String(v??'–').replace('.',',')),row=(k,v)=>'<dt>'+esc(k)+'</dt><dd>'+summaryDecimal(v)+'</dd>',rate=(k,v)=>'<dt>'+esc(k)+'</dt><dd>'+summaryDecimal(v,true)+'</dd>';
+ const output=document.getElementById('simulation-output');
+ output.innerHTML='<section class="block"><h2>Risultato ipotetico · '+esc(r.instrument.ticker)+'</h2><p class="note">Non salvato. Prezzo: '+q(r.price)+' · '+esc(r.priceSource)+' · valuta '+dt(r.settlementDate)+'</p><dl class="kv"><dt>Quantità simulata</dt><dd>'+q(r.quantity)+'</dd>'+row('Controvalore',a.ctv)+row('Commissioni',r.commission)+row('Tobin tax',r.tobin)+row('Rateo',r.accrued)+row('Flusso lordo di imposte',a.gross)+row('Imposta ipotizzata',f.tax)+row('Flusso netto ipotetico',r.net)+(r.operation==='Vendita'?row('Risultato contabile realizzato',a.realized):'')+'</dl><h3>Posizione</h3><dl class="kv"><dt>Quantità prima / dopo</dt><dd>'+q(r.positionBefore.qty)+' / '+q(r.positionAfter.qty)+'</dd>'+row('Costo di carico prima',r.positionBefore.cost)+row('Costo di carico dopo',r.positionAfter.cost)+'<dt>PMC dopo</dt><dd>'+q(r.positionAfter.pmc)+'</dd>'+row('Liquidità conto prima',r.cash.before)+row('Liquidità conto dopo (ipotetica)',r.cash.after)+'</dl><h3>Fiscalità ipotetica</h3><p class="note">'+esc(f.reason)+'</p><dl class="kv">'+row('Minus utilizzate',f.used)+row('Minus create',f.created)+'</dl>'+(m?'<h3>Rendimento a scadenza</h3><p class="note">'+esc(m.reason)+'</p><dl class="kv">'+rate('XIRR lordo di imposte',m.grossYield)+rate('XIRR netto',m.netYield)+row('Risultato lordo a scadenza',m.profit)+'</dl>':'')+'</section><section class="block"><h2>Allocazione ipotetica</h2><p class="note">Perimetro: soli strumenti. Prezzo dello scenario sul titolo selezionato, ultima sessione '+dt(al?.marketDate)+' per gli altri.</p>'+(al?al.groups.map(g=>'<div class="summary-allocation-row"><span>'+esc(g.key)+'</span><strong>'+summaryDecimal(g.weightBefore,true)+' → '+summaryDecimal(g.weightAfter,true)+'</strong><small>'+summaryDecimal(g.after)+'</small></div>').join(''):'<p class="note">Non disponibile: dati insufficienti.</p>')+'</section>'+(r.warnings.length?'<section class="block"><h2>Avvisi</h2><ul>'+r.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></section>':'')+'<section class="block"><h2>Passaggio al registro</h2><p class="note">Solo dopo un’operazione realmente eseguita: apri una bozza da verificare. Date e imposte simulate non sono trasferite; nessun salvataggio automatico.</p><button class="btn" data-act="simulation-draft">Apri bozza movimento</button></section>';
+}
+
 // ---------------------------------------------------------------- eventi
 async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='simulation-draft'){if(!simulationResult)return;simulationDraft={...simulationResult.draft};location.hash='#/movimenti/nuovo';return;}
   if(a==='calendar-reset'){calendarFilter={};calendarPeriod={};calendarLimit=60;loadCalendar(false,true,b,{});return;}
   if(a==='calendar-more'){calendarLimit+=60;const y=window.scrollY;renderCalendar();window.scrollTo(0,y);return;}
   if(a==='cash-more'){cashLimit+=60;const y=window.scrollY;renderCash();window.scrollTo(0,y);return;}
@@ -1093,6 +1163,7 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='simulation-form'){e.preventDefault();calculateSimulation(e.target);return;}
   if(e.target.id==='calendar-event-form'){e.preventDefault();saveCalendar(e.target);return;}
   if(e.target.id==='calendar-filters'){e.preventDefault();try{const f=e.target.elements,from=calendarDate(f.from.value),to=calendarDate(f.to.value);if(from>to)throw Error('Intervallo date non valido.');calendarFilter={instrumentId:f.instrumentId.value,type:f.type.value,status:f.status.value};calendarLimit=60;if(from===CALENDAR.from&&to===CALENDAR.to)renderCalendar();else loadCalendar(false,true,e.target.querySelector('[type=submit]'),{from,to});}catch(err){PortfolioUI.notify(err.message,'error');}return;}
   if(e.target.id==='cash-account-form'||e.target.id==='cash-event-form'){e.preventDefault();saveCash(e.target,e.target.id==='cash-account-form'?'account':'event');return;}
@@ -1102,6 +1173,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
+  if(e.target.closest('#simulation-form')){simInvalidate();refreshSimulationFields();return;}
   if(e.target.id==='cash-filter'){cashFilter=e.target.value;cashLimit=60;renderCash();return;}
   if(e.target.closest('#cash-event-form')&&e.target.name==='operation'){refreshCashFields();return;}
   if(e.target.closest('#movement-form')&&['operation','instrument_id'].includes(e.target.name)){refreshMovementFields();return;}
@@ -1137,5 +1209,7 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
 });
 window.addEventListener('pagehide', clearAll);
-setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita|calendario/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita|calendario|simula/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
 load();
+
+document.addEventListener('input',e=>{if(e.target.closest('#simulation-form'))simInvalidate();});

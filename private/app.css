@@ -311,3 +311,5 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 
 /* Phase 9.6: projected events and recorded movements. */
 .cal-forecast .note,.cal-actual small{overflow-wrap:anywhere}.cal-actual .catalogue-value{max-width:48%;min-width:0;overflow-wrap:anywhere}.cal-forecast ul{padding-inline-start:20px}
+
+#simulation-form label[hidden]{display:none!important}#simulation-output .summary-allocation-row{overflow-wrap:anywhere}#simulation-output .summary-allocation-row strong{min-width:0;white-space:normal}
