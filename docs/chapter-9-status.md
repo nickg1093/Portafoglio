@@ -41,3 +41,7 @@ Usare Node 22 e Python 3.10+ con SQLite compatibile con le tabelle STRICT. Tutti
 - Capitoli 10–12: persistenza remota cifrata e verificata prima della conferma delle scritture, ripristino, sicurezza passkey e revoca, runtime mercato, copertura dati ufficiali, riconciliazione reale, carico/continuità Render e pubblicazione controllata.
 
 Nessun deploy Render, modifica del patrimonio reale o attivazione automatica della v3 è stata eseguita in questo intervento. Il software rimane fail-closed nei casi non supportati, e le lacune non vengono sostituite da risultati inventati.
+
+## 9.R.3d.2a — Anteprima concambio senza conguaglio (in collaudo)
+
+Il modulo `lib/custody-merger-preview.js` prepara soltanto una simulazione read-only di concambio integrale fra due strumenti unitari distinti, nella stessa valuta e con ISIN detenuti distinti. Richiede evidenza per tutti i depositi, rapporto amministrato, rapporto razionale esatto entro 18 decimali, quantità ricevute e costi documentati identici al replay. Distingue eventuali posizioni già presenti nello strumento ricevente. Blocca storico non associato, regolamenti incerti, transiti e movimenti contestuali o successivi. Non decide la neutralità fiscale: taxStatus=not_determined. Non esiste commit, API o UI di registrazione del concambio in questo sottoblocco. Il risultato non è un movimento contabile, né una certificazione. La fase resta aperta fino a replay, fiscalità, valutazioni, rendimenti, audit atomico e interfaccia verificati.
