@@ -469,6 +469,21 @@ for(const action of ['preview','commit'])app.post('/api/exchange/'+action,requir
  if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
  return exchangeDb(req,res,action);
 });
+// Phase 9.12: bounded, read-only diagnostic snapshot. No repair, network
+// requests, credential disclosure or automatic changes to the archive.
+app.get('/api/quality',requireAuth,(req,res)=>{
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured',certified:false});
+ if(process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Diagnostica temporaneamente non disponibile.'});
+ let db;
+ try{
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:true});
+  db.exec('PRAGMA query_only=ON;PRAGMA busy_timeout=1000;BEGIN');
+  const result=require('./lib/data-quality').inspect(db);
+  db.exec('COMMIT');res.json(result);
+ }catch{res.status(503).json({errore:'Diagnostica non disponibile. Nessun dato modificato.'});}
+ finally{db?.close();}
+});
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});

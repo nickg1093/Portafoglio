@@ -11,6 +11,8 @@ on:
       - 'lib/portfolio-summary.js'
       - 'lib/management-settings.js'
       - 'lib/portfolio-exchange.js'
+      - 'lib/data-quality.js'
+      - 'test/data-quality.test.js'
       - 'test/portfolio-exchange.test.js'
       - 'package-lock.json'
       - 'package.json'
@@ -78,4 +80,5 @@ jobs:
       - run: node test/portfolio-history.test.js
       - run: node test/management-settings.test.js
       - run: node test/portfolio-exchange.test.js
+      - run: node test/data-quality.test.js
       - run: node test/ui-responsive.test.js
