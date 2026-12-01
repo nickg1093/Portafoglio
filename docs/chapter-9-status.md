@@ -76,14 +76,20 @@ Collaudo conclusivo 9.R.3d.2a–2g: https://github.com/nickg1093/Portafoglio/act
 
 Solo scissione con quantità originaria invariata, un titolo derivato unitario con ISIN distinto e stessa valuta, nessun conguaglio, medesimo deposito e regime amministrato. Tutti i depositi aperti devono documentare quantità ricevuta e ripartizione assoluta del costo; la somma del costo trattenuto e attribuito deve coincidere esattamente con il costo originario, incluse eventuali posizioni già detenute nel ricevente. Nessuna inferenza fiscale o di prezzo, nessuna scrittura o replay della scissione. Restano replay contabile, integrazione fiscale e rendimenti, registrazione e UI. I test sintetici usano SQLite query_only e verificano l'invarianza integrale del database.
 
-## 9.R.3d.3b–3c — Replay contabile e multi-deposito dello spin-off (in collaudo)
+## 9.R.3d.3b–3c — Replay contabile e multi-deposito dello spin-off (collaudo sintetico superato)
 
 Gambe Scissione costo uscita e Scissione titoli entrata, opt-in esclusivamente in memoria: la prima mantiene le quantità del titolo originario e trasferisce soltanto il costo documentato; la seconda riceve quantità e costo. Rapporto esatto, costo pregresso, coppie adiacenti, copertura di tutti i depositi, nessun cash e nessun realizzo. Verifica del replay completo nell'anteprima, incluse posizioni riceventi preesistenti e vendite successive nei test del motore. Non sono ancora supportate scrittura, fiscalità e rendimenti. Il test 3a è stato corretto per evitare transazioni annidate (b746f77).
 
-## 9.R.3d.3d–3e — Evidenze fiscali e rendimenti dello spin-off (in collaudo)
+## 9.R.3d.3d–3e — Evidenze fiscali e rendimenti dello spin-off (collaudo sintetico superato)
 
 Il caso documentato richiede per ogni deposito costo fiscale precedente, residuo sul titolo originario e costo attribuito al derivato esattamente coincidenti con le basi contabili, identità degli intestatari, rapporto amministrato e imponibili, ritenute, minusvalenze create/usate pari a zero documentato. Non è una classificazione fiscale automatica. Il motore dei rendimenti verifica le coppie per tipo, non accetta commistioni di concambi e scissioni; a livello aggregato il flusso non monetario è interno, mentre per strumenti e classi attraversate resta indispensabile il valore di mercato. Nessuna scrittura o risultato certificato. Collaudo 3a: https://github.com/nickg1093/Portafoglio/actions/runs/46686862169.
 
-## 9.R.3d.3f–3g — Persistenza atomica, API e PWA spin-off (in collaudo)
+## 9.R.3d.3f–3g — Persistenza atomica, API e PWA spin-off (collaudo sintetico superato)
 
 Registro separato custody_spinoff_v1, con digest di conferma, audit legato a tutte le gambe, identità, storico e documenti fiscali; rilettura e proiezione contabile/fiscale verificate prima del commit. Le gambe sono protette dai registri generici. Lo storico distingue flussi non monetari e non attribuisce rendimenti individuali senza valore di mercato. API locali /spinoffs/preview e /commit con passkey e actor lato server, form italiano e registro dedicato nella PWA, conferma separata. Test di rollback, manomissione, duplicati, storico, HTTP e Chrome. Perimetro ristretto: un derivato, quantità originaria invariata, assenza di conguaglio, costi fiscali concordanti e stessa valuta/deposito. Nessuna promozione produttiva o certificazione reale.
+
+Collaudo conclusivo 9.R.3d.3a–3g: https://github.com/nickg1093/Portafoglio/actions/runs/46688203081 (API e Chrome inclusi).
+
+## 9.R.3d.4a–4c — Anteprima e replay del rimborso parziale di capitale (in collaudo)
+
+Caso ristretto: strumento unitario EUR, quantità invariata, accredito già regolato in data evento, conto monetario EUR dello stesso rapporto amministrato, tutti i depositi documentati, riduzione di costo pari al lordo e non superiore al costo residuo. Ritenuta effettiva e netto espliciti, quadratura in centesimi; nessuna inferenza fiscale, nessun realizzo né provento ordinario contabile, nessuna compravendita fittizia. Replay opt-in verifica posizione e flussi monetari per conto, anche se condiviso, in memoria. Test di vendita successiva, evidenze, limiti e query_only. Restano integrazione fiscale, rendimenti, persistenza e UI. Non supportati rimborsi con annullamento di unità, nominale variabile, eccedenza del costo, valuta diversa o regolamento differito.

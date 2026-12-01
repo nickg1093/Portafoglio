@@ -365,3 +365,7 @@ La tredicesima vista v3 unifica trasferimenti titoli completati, split/raggruppa
 ## 9.R.3d.2 — Fusioni con concambio
 
 Per il solo caso di concambio integrale senza conguaglio e continuità fiscale documentata, la copia v3 locale supporta anteprima, scrittura atomica, audit, rilettura e API/PWA. Collaudo sintetico completo: https://github.com/nickg1093/Portafoglio/actions/runs/46684726675. Restano esclusi conguagli e basi divergenti, e i rendimenti individuali senza valore di mercato del flusso. Nessuna certificazione reale o promozione produttiva.
+
+## 9.R.3d.3 — Scissioni e spin-off
+
+Caso ristretto a un derivato, quantità originaria invariata, assenza di conguaglio, basi documentate e stessa valuta/deposito. API e registro PWA v3 locali, audit separato e collaudo sintetico completo: https://github.com/nickg1093/Portafoglio/actions/runs/46688203081. Nessuna certificazione reale o promozione produttiva.

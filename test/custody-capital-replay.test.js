@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),{replay}=require('../lib/ledger');
+const instruments=[{id:1,quotation:'Unità',currency:'EUR'},{id:2,quotation:'Unità',currency:'EUR'},{id:3,quotation:'Unità',currency:'USD'}];
+const buy=(id,q,p,seq)=>({instrument_id:id,account_id:7,operation:'Acquisto',operation_date:'2026-11-25',sequence_no:seq,quantity:q,price:p,commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'});
+const initial=[buy(1,'10','100',1),buy(2,'3','10',2)];
+const opts={allowCapitalReturns:true};
+const m={instrument_id:1,account_id:7,operation:'Rimborso parziale capitale',operation_date:'2026-11-27',settlement_date:'2026-11-27',sequence_no:1,amount_eur:'100',actual_tax_eur:'2',capitalReturn:{id:1,quantity:'10',sourceCost:'1000',reduction:'100',net:'98'}};
+const run=(xs,cb=()=>{})=>replay(instruments,[...initial,...xs],cb,opts);
+const calcs=[],r=run([m],a=>calcs.push(a));assert.deepEqual(r.positions.slice(0,2).map(p=>[p.qty,p.cost,p.realized,p.proceedsGross]),[['10','900','0','0'],['3','30','0','0']]);assert.deepEqual(r.accountFlows,[{id:7,gross:'-930',net:'-932'}]);
+assert.deepEqual([calcs.at(-1).delta,calcs.at(-1).costDelta,calcs.at(-1).gross,calcs.at(-1).net,calcs.at(-1).realized],['0','-100','100','98','0']);
+assert.throws(()=>replay(instruments,[...initial,m]),/Movimento non valido/);
+for(const [field,value,pattern] of [['quantity','1',/FIELDS/],['actual_tax_eur',null,/FIELDS/],['price','1',/FIELDS/],['amount_eur','101',/BASIS/],['actual_tax_eur','101',/BASIS/],['settlement_date','2026-11-28',/FIELDS/]])assert.throws(()=>run([{...m,[field]:value}]),pattern);
+for(const [field,value] of [['quantity','9'],['sourceCost','999'],['reduction','99'],['net','99']])assert.throws(()=>run([{...m,capitalReturn:{...m.capitalReturn,[field]:value}}]),/BASIS/);
+const sale={...buy(1,'10','110',1),operation:'Vendita',operation_date:'2026-11-30',settlement_date:'2026-11-30'};const sold=run([m,sale]);assert.equal(sold.positions[0].realized,'200');assert.equal(sold.positions[0].qty,'0');assert.equal(sold.positions[0].cost,'0');
+assert.throws(()=>run([m,{...m,sequence_no:2,capitalReturn:{...m.capitalReturn,sourceCost:'900'}}]),/FIELDS/);
+console.log('PASS: opt-in return of capital accounting, actual cash, no fictitious income, subsequent sale basis and guard');
