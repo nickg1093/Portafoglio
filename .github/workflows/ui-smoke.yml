@@ -11,6 +11,9 @@ on:
       - 'lib/portfolio-summary.js'
       - 'lib/management-settings.js'
       - 'lib/portfolio-exchange.js'
+      - 'lib/custody-exchange.js'
+      - 'tools/custody-exchange.js'
+      - 'test/custody-exchange.test.js'
       - 'lib/data-quality.js'
       - 'test/data-quality.test.js'
       - 'test/portfolio-exchange.test.js'
@@ -116,5 +119,6 @@ jobs:
       - run: node test/custody-history.test.js
       - run: node test/management-settings.test.js
       - run: node test/portfolio-exchange.test.js
+      - run: node test/custody-exchange.test.js
       - run: node test/data-quality.test.js
       - run: node test/ui-responsive.test.js

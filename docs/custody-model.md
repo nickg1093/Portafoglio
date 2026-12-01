@@ -190,3 +190,22 @@ node tools/custody-history.js copia-v3.db 2026-01-02 2026-11-30 portfolio monthl
 ```
 
 Solo lettura sulla copia v3, nessuna API di produzione. Limiti invariati: 132 punti, 10 anni di intervallo, calendario di mercato supportato, 100 strumenti e conti, 2000 movimenti; le serie possono contenere lacune. Rimangono da realizzare checkpoint attestati, benchmark total-return, gestione degli eventi societari straordinari, serie patrimoniali lorda/stimata, riconciliazione reale e integrazione UI/API. Dati personali non inclusi nei test.
+
+
+## 9.R.2e.3 — Import/export incrementale v3
+
+Modello CSV/XLSX testuale con intestazioni precedenti e due colonne finali obbligatorie: deposito_id e fonte_documentale. Formato date gg/mm/aaaa e decimali con virgola, separatore CSV punto e virgola. Stesso parser limitato a 512 KiB, 250 righe per lotto, controllo espansione ZIP, dimensioni e formule XLSX. Nessun caricamento del workbook storico come lotto incrementale. Il file contiene dati personali e deve restare fuori da Git.
+
+```sh
+node tools/custody-exchange.js info copia-v3.db
+node tools/custody-exchange.js template-xlsx copia-v3.db modello-v3.xlsx
+node tools/custody-exchange.js preview copia-v3.db movimenti.csv meta.json
+node tools/custody-exchange.js commit copia-v3.db movimenti.csv meta.json APPROVAL
+node tools/custody-exchange.js export copia-v3.db movements
+```
+
+meta.json contiene actor (operatore dichiarato) e reason (motivazione documentale). Ogni movimento titoli richiede deposito esistente e fonte; il conto monetario è obbligatorio per i flussi e deve essere documentato presso lo stesso intermediario. Sequenza giornaliera univoca. Duplicati conservativamente rilevati per data, strumento, operazione, quantità, prezzo, importo e deposito; acquisti identici in depositi distinti non sono duplicati. I duplicati legittimi nello stesso deposito richiedono il registro di singole operazioni, non aggirare il controllo del lotto. Le associazioni storiche mancanti non vengono inferite. Movimenti di sola cassa restano nel registro dedicato; adattatori per estratti conto e import di giroconti sono ancora aperti.
+
+Anteprima in sola lettura e approvazione vincolata al file, alla revisione completa della custodia, all'operatore, alla motivazione e al contenuto elaborato. Il commit riesegue l'intero replay in BEGIN IMMEDIATE; movimenti, mapping e audit custody_import sono atomici, SHA del file e riferimenti a riga/movimento preservati. La modifica delle relazioni dopo l'anteprima invalida l'approvazione. Nessuna scrittura sul v2, nessuna attivazione produttiva.
+
+Report CSV: template, movements, positions, fiscal, custody, settings; i report hanno colonne aggiuntive, non sono lotti reimportabili. Le cifre mancanti rimangono vuote, i decimali italiani sono testuali, le celle a rischio formula vengono neutralizzate in CSV. Esportazione non equivale a backup integrale, né a certificazione fiscale. Rimangono da realizzare backup cifrato ripristinabile, adattatori broker specifici, esportazione completa XLSX e collaudo con patrimonio reale. Nessuna API pubblicata per il v3.
