@@ -17,7 +17,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ui-smoke
+  # Independent revisions must finish their own verification; duplicate runs of one revision may be cancelled.
+  group: ui-smoke-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   browser:
