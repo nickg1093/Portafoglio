@@ -2,7 +2,7 @@
 // A single local-only register for documented operations and contract evidence.
 window.PortfolioV3Events=H=>{
  const {E,date,money,number,lookup,dl,block,record,btn,title,empty,field,select,view,get,post,app}=H;
- let data=null,mode=null,version=null,activation=null,approval=null,plans=[],rightsCounter=0;
+ let data=null,mode=null,version=null,activation=null,approval=null,plans=[],rightsCounter=0,impact=null;
  const inv=()=>H.inventory(),instrument=id=>data.instruments.find(i=>i.id===id)?.ticker??'Non documentato';
  const deposit=id=>lookup(inv().deposits,id),today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const dv=v=>v==null?'':String(v).replace('.',',');
@@ -16,10 +16,11 @@ window.PortfolioV3Events=H=>{
  const instruments=(rows=data.instruments)=>rows.map(i=>[i.id,i.ticker+' · '+i.name]);
  const deposits=()=>inv().deposits.filter(d=>inv().relationships.some(r=>r.id===d.fiscal_relationship_id&&r.regime==='amministrato')).map(d=>[d.id,d.name+' · '+lookup(inv().intermediaries,d.intermediary_id)]);
  const versionStatus=v=>({applied:'Attivato',pending:'Da attivare',blocked:'Incoerente'})[v]??'Non documentato';
- function reset(){data=null;mode=null;version=null;activation=null;approval=null;plans=[];rightsCounter=0;}
+ function reset(){data=null;mode=null;version=null;activation=null;approval=null;plans=[];rightsCounter=0;impact=null;}
  function render(s,r){reset();data=r;return overview();}
  function overview(){
   return title('Eventi e condizioni')+
+  block('Rettifiche e storni',action('Analizza impatto di una rettifica','event-impact')+'<p>Analisi preventiva di tutte le gambe e dei movimenti potenzialmente interessati. Nessuna modifica o storno automatico.</p>')+
   block('Trasferimenti titoli',action('Nuovo trasferimento completato','transfer')+action('Registra uscita in transito','transfer-open')+action('Esamina basi fiscali divergenti','transfer-divergence')+action('Registra base fiscale separata','transfer-basis')+'<p>Registrare esclusivamente eventi documentati. È possibile registrare l’uscita e ricezioni successive, anche frazionate. Per rapporti distinti servono basi fiscali coincidenti e documentate. Per azioni EUR e trasferimenti integrali contestuali è disponibile il registro documentale della base fiscale separata; gli altri casi restano in sola anteprima.</p>'+
    data.transfers.map(t=>record(instrument(t.instrumentId)+' · '+deposit(t.from)+' → '+deposit(t.to),dl([['Uscita',date(t.date)],['Ricezione',t.status==='pending'?'Da ricevere':date(t.receivedOn??t.date)],['Quantità',number(t.quantity)],['Costo trasferito',money(t.cost)],['Rif. uscita',t.sourceRef],['Rif. ricezione',t.receiptRef??'Non ancora documentato'],['Fonte',t.source],...(t.fiscalBasisRef?[['Continuità fiscale',t.fiscalBasisRef]]:[]),...(t.basisEvidence?[['Costo fiscale originario',money(t.basisEvidence.sourceFiscalCost)],['Costo fiscale ricevuto',money(t.basisEvidence.receivedFiscalCost)],['Documento fiscale',t.basisEvidence.treatmentRef]]:[])])+(t.lifecycle===2?receiptDetails(t,data.transit):'')+(t.status==='pending'?action('Registra ricezione','transfer-receive','data-id="'+t.out.id+'"'):''))).join(''))+
   block('Operazioni societarie',action('Split / raggruppamento','split')+'<p>Solo rapporto di conversione esatto, identità invariata e assenza di conguaglio monetario. Per frazioni liquidate e concambi con conguaglio utilizzare i moduli dedicati.</p>'+
@@ -33,6 +34,27 @@ window.PortfolioV3Events=H=>{
   block('Successioni di identità (ISIN)',action('Nuovo cambio ISIN documentato','identity')+'<p>Solo azioni EUR, rapporto 1:1, stessa identità economica e continuità fiscale documentata. Creare una nuova anagrafica non ancora movimentata; quella originaria rimane nello storico.</p>'+ (data.identitySuccessions??[]).map(t=>record(instrument(t.fromInstrumentId)+' → '+instrument(t.toInstrumentId),dl([['Decorrenza',date(t.date)],['Documento identità',t.identityDocument],['Riferimento',t.reference]])+t.legs.map(l=>dl([['Deposito',deposit(l.depositId)],['Quantità invariata',number(l.receivedQuantity)],['Costo conservato',money(l.transferredCost)]])).join(''))).join(''))+
   block('Ticker, intestatari e rapporti fiscali',action('Documenta cambio ticker','ticker-record')+action('Documenta intestatari','holder-record')+action('Transizione di rapporto','relationship-record')+'<p>Usare codici pseudonimi per gli intestatari, senza nomi o codici fiscali. Il ticker documentato non cambia la fonte di prezzo. La transizione operativa richiede chiusura senza titoli, liquidità o residui fiscali; i casi aperti restano in sola anteprima.</p>'+ (data.identityRecords??[]).map(identityRecord).join(''))+
   block('Condizioni contrattuali nel tempo',data.instruments.map(i=>{const s=data.versions.find(v=>v.id===i.id);return record(i.ticker+' · '+i.name,dl([['Registro',versionStatus(s?.status)],['Versioni',s?.count??0]])+action('Apri registro','versions','data-id="'+i.id+'"'));}).join('')||empty('Nessuno strumento.'));
+ }
+
+ function impactForm(){
+  mode='event-impact';approval=null;impact=null;
+  const groups=[['Trasferimento',data.transfers,t=>t.out.id],['Split',data.events,t=>t.legs[0].id],['Concambio',data.mergers,t=>t.legs[0].outId],['Scissione',data.spinoffs,t=>t.legs[0].outId],['Capitale',data.capitalReturns,t=>t.legs[0].id],['Diritti',data.rightsEvents,t=>t.eventId],['Frazioni',data.fractions,t=>t.legs[0].id],['Concambio monetario',data.cashMergers,t=>t.legs[0].outId],['Successione ISIN',data.identitySuccessions,t=>t.legs[0].outId]];
+  const options=groups.flatMap(([label,rows,key])=>(rows??[]).map(t=>[key(t),label+' · '+instrument(t.instrumentId??t.fromInstrumentId)+' · '+date(t.date??t.allocationDate)+' · #'+key(t)])).filter(([id])=>Number.isSafeInteger(id));
+  view(title('Analisi rettifica')+block('Seleziona evento',options.length?form(select('Evento documentato','movementId',options),'Analizza impatto'):empty('Nessun evento protetto da analizzare.')+action('Torna agli eventi','overview')));
+ }
+ function impactView(offset=0){
+  if(!impact)return;const p=impact,rows=p.candidates,limit=40;
+  const names={instrument:'Strumento',account:'Conto',fiscal_relationship:'Rapporto fiscale',same_or_later_date:'Data contestuale o successiva',unknown_settlement:'Regolamento non noto',settlement_on_or_after:'Regolamento contestuale o successivo'};
+  const details=x=>dl([['Movimento',x.movementId],['Data operazione',date(x.operationDate)],['Data valuta',x.settlementDate?date(x.settlementDate):'Non documentata'],['Strumento',x.instrumentId==null?'—':instrument(x.instrumentId)],['Deposito',x.depositId==null?'—':deposit(x.depositId)],['Conto',x.accountId==null?'—':lookup(inv().accounts,x.accountId)],['Rapporti fiscali',x.relationshipIds.map(id=>lookup(inv().relationships,id)).join(', ')||'—'],...(x.reasons?[['Motivi di inclusione',x.reasons.map(k=>names[k]??k).join(', ')]]:[])]);
+  const nav='<div class="actions">'+(offset>0?action('Precedenti','impact-page','data-id="'+Math.max(0,offset-limit)+'"'):'')+(offset+limit<rows.length?action('Successivi','impact-page','data-id="'+(offset+limit)+'"'):'')+'</div>';
+  view(title('Impatto della rettifica')+block('Solo analisi',dl([['Evento','#'+p.event.id],['Prima data',date(p.firstDate)],['Movimenti dell’evento',p.legs.length],['Movimenti candidati',rows.length]])+'<p role="status">Nessuna modifica effettuata. Sono inclusi anche movimenti potenzialmente collegati; il risultato non calcola uno storno e non abilita la scrittura.</p>')+block('Gambe protette',p.legs.map(x=>record(x.operation,details(x))).join(''))+block('Movimenti da riconciliare',rows.length?'<p>'+E((offset+1)+'–'+Math.min(offset+limit,rows.length)+' di '+rows.length)+'</p>'+rows.slice(offset,offset+limit).map(x=>record(x.operation,details(x))).join('')+nav:empty('Nessun altro movimento candidato.'))+action('Torna agli eventi','overview'));
+ }
+ async function requestImpact(f){
+  const id=Number(new FormData(f).get('movementId'));if(!Number.isSafeInteger(id)||id<1){PortfolioUI.notify('Selezionare un evento.','error');return;}
+  H.setLocked(true);app.setAttribute('aria-busy','true');
+  try{const p=await get('/event-impact?revision='+encodeURIComponent(data.revision)+'&movementId='+id);if(p.status!=='review_required'||p.writeSupported!==false||p.approval!==null)throw Error('Analisi non disponibile.');if(H.current()==='eventi'){impact=p;impactView();}}
+  catch(e){PortfolioUI.notify(e.message,'error');}
+  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\\/?/,'')||'home')!==H.current())H.load();}
  }
  function basisTransferForm(){
   mode='transfer-basis';const eligible=data.instruments.filter(i=>i.instrumentType==='Azione'&&i.currency==='EUR'&&i.quotation==='Unità');
@@ -214,7 +236,9 @@ window.PortfolioV3Events=H=>{
  function click(b){
   if(b.dataset.stageAction!=='event-action')return;
   const k=b.dataset.kind,id=Number(b.dataset.id);
-  if(k==='transfer')transferForm();
+  if(k==='event-impact')impactForm();
+  else if(k==='impact-page'&&mode==='event-impact')impactView(id);
+  else if(k==='transfer')transferForm();
   else if(k==='transfer-basis')basisTransferForm();
   else if(['transfer-open','transfer-receive','transfer-divergence'].includes(k))transferLifecycleForm(k,id);
   else if(k==='split')splitForm();
@@ -356,6 +380,7 @@ window.PortfolioV3Events=H=>{
  }
  async function submit(f){
   if(H.isLocked())return;
+  if(mode==='event-impact'&&f.id==='stage-event-form'){await requestImpact(f);return;}
   if(f.id==='stage-version-query'){
    try{const day=toIso(f.elements.asOf.value,'Data di riferimento');if(!day)throw Error('Data obbligatoria.');const cutoff=f.elements.recordedThrough.value.trim();if(cutoff&&!/^\d+$/.test(cutoff))throw Error('ID audit non valido.');await loadVersion(version.instrumentId,{asOf:day,...(cutoff?{recordedThrough:cutoff}:{})});}catch(e){PortfolioUI.notify(e.message,'error');}return;
   }

@@ -668,6 +668,18 @@ async function run(){
   assert.equal(await ev('document.getElementById("app").textContent.includes("Incasso A")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 pending capital claim and independent receipt form');
 
+  const claimEventId=require('../lib/custody-api').eventsOverview(stageDb).capitalReturns.find(t=>t.instrumentId===17).legs[0].id;
+  const beforeImpactCount=stageDb.prepare('SELECT count(*) n FROM audit_log').get().n;
+  await eventClick('event-impact');await eventFill({movementId:String(claimEventId)});
+  await ev('document.querySelector("#stage-event-form").requestSubmit()');
+  await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Impatto della rettifica"'));
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Gambe protette")&&document.getElementById("app").textContent.includes("Nessuna modifica effettuata")&&!document.querySelector("#stage-event-confirm")'),true);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM audit_log').get().n,beforeImpactCount);
+  await eventClick('overview');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Eventi e condizioni"'));
+  console.log('PASS: v3 read-only event correction impact view, no write or confirmation');
+
+
 
 
 
