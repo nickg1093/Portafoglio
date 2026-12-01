@@ -70,8 +70,9 @@ async function run(){
    console.log('PASS: '+w+'x'+h+' seven views, light/dark, no horizontal overflow');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
-  await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));
-  await ev('document.querySelector(".nav-more summary").click()');assert.equal(await ev('document.querySelector(".nav-more").open'),true);
+  await ev('location.hash="#/"');await until(()=>ev('document.getElementById("app").dataset.view==="home"&&!!document.querySelector(".summary-rates")&&!matchMedia("(min-width:600px)").matches&&getComputedStyle(document.querySelector(".nav-more")).display!=="none"'));
+  await ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  await ev('document.querySelector(".nav-more summary").click()');await until(()=>ev('document.querySelector(".nav-more").open'));
   await ev('document.querySelector(".more-menu [data-tab=fisco]").click()');await until(()=>ev('document.getElementById("app").dataset.view==="fisco"'));
   assert.equal(await ev('document.querySelector(".nav-more").open'),false);
   await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".hero")'));

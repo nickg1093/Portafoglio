@@ -1041,7 +1041,7 @@ function closeMore(restore=false){if(moreNav?.open){moreNav.open=false;if(restor
 document.addEventListener('click',e=>{if(moreNav?.open&&(!moreNav.contains(e.target)||e.target.closest('a[data-tab]')))closeMore();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMore(true);});
 window.addEventListener('hashchange', () => {closeMore();route();});
-window.matchMedia('(min-width:600px)').addEventListener('change',()=>closeMore());
+window.matchMedia('(min-width:600px)').addEventListener('change',e=>{if(e.matches)closeMore();});
 document.querySelector('.skip-link')?.addEventListener('click',e=>{e.preventDefault();document.getElementById('app').focus();});
 document.getElementById('file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
