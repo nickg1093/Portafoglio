@@ -34,3 +34,12 @@
 .stage-v3 [hidden]{display:none!important}
 .stage-v3 .stage-form button{justify-self:start}
 @media(min-width:1000px){.stage-v3 .stage-nav{position:static}}
+
+.stage-v3 .stage-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
+.stage-v3 .stage-nav a{min-height:44px}
+.stage-v3 .stage-grid{margin-bottom:var(--gap)}
+.stage-v3 .stage-form .stage-fields>.stage-record{grid-column:1/-1}
+.stage-v3 .stage-form .control-select{min-width:0}
+.stage-v3 .stage-form details{min-width:0}
+.stage-v3 .stage-form input,.stage-v3 .stage-form textarea{padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--fg)}
+.stage-v3 .stage-form input[type=checkbox]{width:auto;accent-color:var(--accent)}

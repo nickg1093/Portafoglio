@@ -36,7 +36,7 @@ for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])stage
 stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'V3TEST','Strumento sintetico v3','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Conto A','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','2','100','0','0','0'),(2,'2026-01-06',1,'2026-01-08',1,1,'Acquisto','1','100','0','0','0')");
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
-Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css'});
+Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js'});
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
@@ -50,6 +50,22 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/custody')return respond(()=>stageReg.inventory(stageDb));
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
+  const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
+  if(req.method==='GET'){
+   if(endpoint==='/instruments')return respond(()=>cat.listCustody(stageDb,{now:stageNow}));
+   if(endpoint==='/movements')return respond(()=>account.list(stageDb,{now:stageNow}));
+   if(endpoint==='/liquidity')return respond(()=>cashV3.list(stageDb,{now:stageNow}));
+   if(endpoint==='/simulation')return respond(()=>simV3.listCustody(stageDb,{now:stageNow}));
+  }
+  if(req.method==='POST'&&['/instruments','/simulation','/movements/preview','/movements/commit','/liquidity/preview','/liquidity/commit'].includes(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),actor='passkey:'+'a'.repeat(64);
+    if(endpoint==='/instruments'){if(b.confirm!==true)throw Error('Conferma obbligatoria');return cat.save(stageDb,b.plan,stageNow,actor);}
+    if(endpoint==='/simulation')return simV3.simulateCustody(stageDb,b,{now:stageNow});
+    const engine=endpoint.startsWith('/movements')?account:cashV3,plan={...b.plan,actor};
+    if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);
+    if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);
+   }));return;
+  }
   if(['/custody/preview','/custody/commit'].includes(endpoint)){
    let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)};if(endpoint.endsWith('preview'))return stageReg.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');const r=stageReg.commit(stageDb,plan,b.approval,stageNow);stageWrites++;return r;}));return;
   }
@@ -329,13 +345,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/v3'});await until(()=>ev('!!document.querySelector(".stage-value")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati']]){
+    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati'],['#/strumenti','Strumenti'],['#/movimenti','Movimenti'],['#/liquidita','Liquidità'],['#/simula','Simulazioni']]){
      await ev('location.hash='+JSON.stringify(hash));await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));
      assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true,w+' '+theme+' '+hash);
      assert.equal(await ev('document.querySelectorAll(".stage-nav [aria-current=page]").length'),1);
     }
    }
-   console.log('PASS: v3 '+w+'x'+h+' three views, light/dark');
+   console.log('PASS: v3 '+w+'x'+h+' seven views, light/dark');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/custodia"');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));
@@ -369,6 +385,37 @@ async function run(){
   assert.equal(legacyCallsInStage,0);assert.equal(stageWrites,5);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 custody forms, custom controls, complete historical mapping, read-only preview, cancellation, failure recovery and no v2 fallback');
+  const openOps=async (hash,heading)=>{await ev('location.hash='+JSON.stringify(hash));await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));};
+  const opFill=async values=>ev('(()=>{const f=document.querySelector("#stage-op-form");for(const [k,v] of Object.entries('+JSON.stringify(values)+')){f.elements[k].value=v;f.elements[k].dispatchEvent(new Event("change",{bubbles:true}));}})()');
+  const opPreview=async()=>{await ev('document.querySelector("#stage-op-form").requestSubmit()');await until(()=>ev('!!document.querySelector("#stage-op-confirm")'));};
+  const opConfirm=async heading=>{await ev('(()=>{const f=document.querySelector("#stage-op-confirm");f.elements.confirm.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));};
+  await openOps('#/strumenti','Strumenti');await ev('document.querySelector("[data-stage-action=op-edit][data-kind=instrument]").click()');
+  await opFill({name:'Titolo rettificato'});await ev('document.querySelector("#stage-op-form").elements.confirm.checked=true;document.querySelector("#stage-op-form").requestSubmit()');
+  await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Strumenti"'));
+  assert.equal(stageDb.prepare('SELECT name FROM instruments WHERE id=1').get().name,'Titolo rettificato');
+  await openOps('#/movimenti','Movimenti');await ev('document.querySelector("[data-stage-action=op-new][data-kind=movement]").click()');
+  await opFill({operation_date:'30/11/2026',settlement_date:'30/11/2026',instrument_id:'1',depositId:'1',account_id:'1',quantity:'1',price:'100,5',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0',source:'Eseguito',reason:'Acquisto documentato'});
+  assert.equal(await ev('document.querySelector("[name=operation_date]").type'),"text");
+  const mvBefore=stageDb.prepare('SELECT count(*) n FROM movements').get().n;
+  await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore);
+  await opConfirm('Movimenti');assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
+  assert.equal(stageDb.prepare('SELECT price FROM movements ORDER BY id DESC LIMIT 1').get().price,'100.5');
+  await openOps('#/liquidita','Liquidità');await ev('document.querySelector("[data-stage-action=op-new][data-kind=account]").click()');
+  await opFill({name:'Conto B',intermediary_id:'1',fiscal_relationship_id:'1',openingBalance:'200',openingDate:'30/11/2026',source:'Estratto',reason:'Apertura'});
+  await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,1);
+  await opConfirm('Liquidità');assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,2);
+  await ev('document.querySelector("[data-stage-action=op-new][data-kind=event]").click()');
+  await opFill({operation:'Trasferimento interno',date:'01/12/2026',accountId:'1',destinationId:'2',amount:'25',source:'Estratto',reason:'Giroconto'});
+  await opPreview();await opConfirm('Liquidità');
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM movements WHERE operation LIKE 'Trasferimento %'").get().n,2);
+  await openOps('#/simula','Simulazioni');
+  await opFill({instrumentId:'1',depositId:'1',accountId:'1',operation:'Vendita',settlementDate:'01/12/2026',quantity:'1',price:'120',commission:'0',tobin:'0',fiscalMode:'Importo',tax:'0',taxSource:'Scenario'});
+  const simBefore=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('document.querySelector("#stage-op-form").requestSubmit()');await until(()=>ev('document.querySelector("#stage-scenario-result").textContent.includes("Risultato dello scenario")'));
+  assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),simBefore);
+  assert.equal(legacyCallsInStage,0);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 operational forms, Italian input, instrument correction, movement and cash preview/commit, internal transfer, read-only scenario');
+
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

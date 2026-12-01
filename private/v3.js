@@ -116,18 +116,20 @@ function renderPreview(){
  block('Esito contabile',dl([['Posizioni',p.positions?.length??0],['Segnalazioni',p.issues?.length??0],['Custodia completa',p.complete?'Sì, secondo i dati registrati':'No']])+'<p>Il controllo non costituisce certificazione.</p>')+
  block('Conferma','<form id="stage-confirm" class="stage-form"><label class="stage-check"><input type="checkbox" required name="confirm">Confermo di aver verificato le fonti e le modifiche.</label><div class="actions"><button class="btn primary" type="submit">Salva nella copia v3</button>'+btn('Annulla','cancel')+'</div></form>'));
 }
+const operations=window.PortfolioV3Operations({E,date,money,number,status,lookup,dl,block,record,btn,title,empty,field,select,opts,view,get,post,app,inventory:()=>inventory,load:()=>load(),setLocked:v=>setLocked(v),isLocked:()=>locked,uncertain:()=>{uncertain=true;},current:()=>section});
+const routeSection=()=>{const k=location.hash.replace(/^#\/?/,'');return ['custodia','qualita',...operations.sections].includes(k)?k:'home';};
 async function load(){
  if(locked)return;
  const token=++generation;controller?.abort();controller=new AbortController();const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]);
  editor=null;preview=null;inventory=null;
- section=location.hash==='#/custodia'?'custodia':location.hash==='#/qualita'?'qualita':'home';setTab(section);
+ section=routeSection();operations.reset();setTab(section);
  view('<p class="skeleton" role="status">Caricamento…</p>');app.setAttribute('aria-busy','true');
  try{
   const s=await get('/status',signal);if(s.schema!==3||s.status!=='staging'||s.productionReady!==false)throw Error('Ambiente di prova non verificato.');
-  if(section==='custodia'||section==='home'){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
-  const r=section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):null;
+  if(section==='custodia'||section==='home'||operations.sections.includes(section)){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
+  const r=section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
   if(token!==generation)return;
-  view(section==='home'?home(r):section==='qualita'?quality(r):custody());
+  view(section==='home'?home(r):section==='qualita'?quality(r):section==='custodia'?custody():operations.render(section,r));
   if(uncertain){PortfolioUI.notify('Verifica l’archivio: una conferma precedente non ha restituito un esito certo.','error');uncertain=false;}
  }catch(e){if(token===generation)view(title('Dati non disponibili')+'<p role="alert">'+E(e.message)+'</p><p>Nessun passaggio automatico al gestionale v2.</p>');}
  finally{if(token===generation)app.removeAttribute('aria-busy');}
@@ -154,13 +156,14 @@ async function submit(form){
   PortfolioUI.notify(e.message,'error');
  }finally{
   setLocked(false);app.removeAttribute('aria-busy');
-  if(token===generation&&section!==(location.hash==='#/custodia'?'custodia':location.hash==='#/qualita'?'qualita':'home'))load();
+  if(token===generation&&section!==routeSection())load();
  }
 }
 app.addEventListener('click',e=>{
  const b=e.target.closest('[data-stage-action]');if(!b||locked)return;
  const action=b.dataset.stageAction;
  if(action==='reload'||action==='cancel'){load();return;}
+ if(operations.sections.includes(section)){operations.click(b);return;}
  if(!inventory||section!=='custodia')return;
  if(action==='mapping'){editor={kind:'mapping',id:Number(b.dataset.id)};renderEditor();return;}
  if(action==='new'||action==='edit'){
@@ -172,14 +175,15 @@ app.addEventListener('click',e=>{
  }
 });
 app.addEventListener('change',e=>{
+ if(operations.sections.includes(section)){operations.change(e.target);return;}
  if(e.target.name!=='intermediary_id'||!editor||locked)return;
  const select=app.querySelector('select[name=fiscal_relationship_id]');if(!select)return;
  select.replaceChildren(new Option('Non documentato',''),...relationOptions(Number(e.target.value)).map(([k,t])=>new Option(t,k)));
  select.dispatchEvent(new Event('change',{bubbles:true}));
 });
-app.addEventListener('submit',e=>{if(['stage-editor','stage-confirm'].includes(e.target.id)){e.preventDefault();submit(e.target);}});
+app.addEventListener('submit',e=>{if(operations.sections.includes(section)){e.preventDefault();operations.submit(e.target);return;}if(['stage-editor','stage-confirm'].includes(e.target.id)){e.preventDefault();submit(e.target);}});
 window.addEventListener('hashchange',()=>{if(!locked)load();});
-window.addEventListener('pagehide',()=>{controller?.abort();inventory=null;editor=null;preview=null;app.replaceChildren();});
+window.addEventListener('pagehide',()=>{controller?.abort();inventory=null;editor=null;preview=null;operations.reset();app.replaceChildren();});
 window.addEventListener('pageshow',e=>{if(e.persisted)load();});
 load();
 })();
