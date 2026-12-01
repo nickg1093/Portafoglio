@@ -220,3 +220,21 @@ node tools/custody-quality.js copia-v3.db
 ```
 
 La diagnostica non modifica movimenti, audit, relazioni, prezzi o certificazioni. Non ripara automaticamente l'archivio. Rimangono obbligatori riconciliazione reale, UI/API v3, autenticazione, persistenza remota, ripristino e collaudo operativo; i limiti sono esposti separatamente. Nessuna pubblicazione o attivazione dello schema v3 sull'archivio personale.
+
+
+## 9.R.2f.1 — Trasporto HTTP autenticato, solo copia locale
+
+Nuovo namespace /api/v3, montato solo quando PORTAFOGLIO_V3_STAGE_DB indica una copia SQLite v3 indipendente, in modalità --locale (DEV) con RP_ID=localhost e ORIGIN=http://localhost:PORT. Su Render o in modalità non locale l'attivazione viene rifiutata. Nessuna rotta v2 viene reindirizzata. Il percorso v3 non deve coincidere con PORTAFOGLIO_DB (anche inode), non può essere un symlink/hardlink, e la sostituzione del file dopo l'avvio è rifiutata. Usare percorso assoluto canonico in una cartella locale protetta; non condividere la copia con altri processi e non usarla come archivio personale attivo. Controlli integrità/FK all'avvio, schema e identità del file a ogni apertura, query_only per letture, foreign_keys e trusted_schema=OFF. Questi controlli non proteggono da un amministratore locale che manipola il filesystem tra verifiche.
+
+Esempio PowerShell (solo copia di prova, con Node 22 compatibile):
+```powershell
+$env:PORTAFOGLIO_V3_STAGE_DB = 'C:\percorso\copia-v3.db'
+npm run locale
+```
+Le passkey di localhost sono legate a localhost. Occorre una passkey locale registrata tramite la procedura esistente, non una sessione simulata. I test HTTP creano sessioni sintetiche nel processo di test (non un endpoint di bypass); prova end-to-end di WebAuthn reale su browser separata, ancora da effettuare.
+
+Le rotte GET /api/v3/{status,custody,instruments,movements,liquidity,summary,simulation,fiscal,calendar,portfolio-history,settings,exchange,quality} leggono esclusivamente la copia v3. GET exchange/export/{template,template-xlsx,movements,positions,fiscal,custody,settings} restituisce allegato. POST custody, movements e liquidity usano rispettivamente /preview con {plan} e /commit con {plan,approval,confirm:true}. Il piano ha gli stessi campi del corrispondente strumento offline, ma senza actor. POST fiscal, fiscal/transfer e calendar ricevono i documenti senza actor e con confirm:true. POST instruments/settings ricevono {plan,confirm:true}; POST simulation riceve scenario e resta in sola lettura. POST exchange/preview usa {format,data,reason}, exchange/commit aggiunge approval e confirm:true. Il server determina date di elaborazione e autore; i client non possono impostarli arbitrariamente. Le risposte rimangono nello schema dei motori v3, non sono reinterpretate come risposte v2.
+
+Autenticazione: l'actor è passkey:SHA256(identificativo credenziale verificata), derivato dopo verifica WebAuthn e conservato nella sessione server. Non equivale a identità anagrafica certificata. Il client non può dichiarare l'actor. Anche anagrafica e impostazioni registrano tale valore nell'audit delle scritture v3. L'anteprima resta legata alla credenziale e alle revisioni; un'altra credenziale non può confermarla. Il router rifiuta host/origine non attesi, richieste cross-site, scritture senza Origin esatto, sessioni scadute e formati non JSON; limite 750 KiB senza decompressione HTTP, soglia RSS 350 MiB, un'operazione alla volta e 120 richieste/minuto per processo locale. Nessuna cache HTTP dei dati. Le anteprime monetarie richiedono connessione scrivibile ma vengono annullate. Non si introduce un token amministrativo o bypass di login. Restano da verificare gestione credenziali persistenti, revoca effettiva, backup e ripristino in fase 10.
+
+Anagrafica v3: lettura dei dati master indipendente dal riepilogo v2, posizione aggregata e dettaglio depositi se disponibili; se il replay è incompleto, la consultazione resta disponibile con valuationStatus=unavailable, non una posizione zero. Scritture mantengono le protezioni contrattuali preesistenti. UI v3, migrazione/reconciliation su copia reale, collaudo operativo e attivazione non effettuati da questo sottoblocco.

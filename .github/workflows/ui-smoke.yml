@@ -51,6 +51,9 @@ on:
       - 'lib/ledger.js'
       - 'lib/custody-ledger.js'
       - 'lib/custody-register.js'
+      - 'lib/custody-api.js'
+      - 'lib/passkeys.js'
+      - 'test/custody-api.test.js'
       - 'lib/custody-accounting.js'
       - 'lib/custody-cash.js'
       - 'lib/custody-summary.js'
@@ -124,4 +127,5 @@ jobs:
       - run: node test/custody-exchange.test.js
       - run: node test/data-quality.test.js
       - run: node test/custody-quality.test.js
+      - run: node test/custody-api.test.js
       - run: node test/ui-responsive.test.js

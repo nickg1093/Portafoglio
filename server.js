@@ -94,9 +94,10 @@ app.get('/', (req, res) => {
 const json = express.json({ limit: '20kb' });
 const CH = DEV ? 'chal' : '__Host-chal';
 const chalCookie = (res, v) => res.cookie(CH, v, { httpOnly: true, secure: !DEV, sameSite: 'strict', path: '/', maxAge: 5 * 60 * 1000 });
-function startSession(req, res, name) {
+function startSession(req, res, name, credentialId) {
+  const actor = 'passkey:' + crypto.createHash('sha256').update(credentialId).digest('hex');
   auth.loginOk(req.ip);
-  const id = auth.createSession({ ip: req.ip, ua: req.headers['user-agent'] || '', device: name });
+  const id = auth.createSession({ ip: req.ip, ua: req.headers['user-agent'] || '', device: name, actor });
   console.log(`[accesso] ${name} da ${req.ip}`);
   res.cookie(COOKIE, id, { httpOnly: true, secure: !DEV, sameSite: 'strict', path: '/' });
 }
@@ -113,7 +114,7 @@ app.post('/auth/login/verify', sameOrigin, json, async (req, res) => {
   try {
     const name = await pk.authenticationVerify(req.cookies[CH], req.body, RP_ID, ORIGIN);
     res.clearCookie(CH, { path: '/' });
-    startSession(req, res, name);
+    startSession(req, res, name, req.body.id);
     res.json({ ok: true });
   } catch (e) {
     auth.loginFailed(req.ip);
@@ -139,7 +140,7 @@ app.post('/auth/register/verify', sameOrigin, json, async (req, res) => {
     const r = await pk.registrationVerify(req.cookies[CH], req.body, RP_ID, ORIGIN);
     res.clearCookie(CH, { path: '/' });
     console.log(`[registrazione] nuovo dispositivo "${r.name}" da ${req.ip}`);
-    startSession(req, res, r.name);
+    startSession(req, res, r.name, r.credentialId);
     res.json({ ok: true, name: r.name, passkeys: r.passkeysValue });
   } catch (e) {
     auth.loginFailed(req.ip);
@@ -520,6 +521,13 @@ app.post('/api/upload', requireAuth, sameOrigin, express.raw({ type: '*/*', limi
   } catch (e) { res.status(400).json({ errore: e.message }); }
 });
 
+// Phase 9.R.2f.1: strictly local, opt-in v3 API. Never use PORTAFOGLIO_DB.
+const stagingV3 = process.env.PORTAFOGLIO_V3_STAGE_DB;
+if(stagingV3){
+ if(!DEV || process.env.RENDER || ORIGIN !== 'http://localhost:'+PORT || RP_ID!=='localhost')throw Error('V3_STAGE_LOCAL_ONLY');
+ const {createRouter}=require('./lib/custody-api');
+ app.use('/api/v3',createRouter({filename:stagingV3,activeFilename:process.env.PORTAFOGLIO_DB,origin:ORIGIN,session:req=>session(req)}));
+}
 app.use((req, res) => res.status(404).send('Non trovato'));
 if (DEV) {
   app.listen(PORT, '127.0.0.1', () => {
