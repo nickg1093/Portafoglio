@@ -9,6 +9,11 @@ on:
       - 'test/ui-responsive.test.js'
       - 'test/portfolio-summary.test.js'
       - 'lib/portfolio-summary.js'
+      - 'lib/portfolio-history.js'
+      - 'lib/market-valuations.js'
+      - 'lib/market-calendar.js'
+      - 'test/portfolio-history.test.js'
+      - 'test/market-db-history.test.js'
       - 'lib/instrument-catalogue.js'
       - 'test/instrument-catalogue.test.js'
       - 'lib/movement-register.js'
@@ -62,4 +67,6 @@ jobs:
       - run: node test/liquidity.test.js
       - run: node test/financial-calendar.test.js
       - run: node test/portfolio-simulation.test.js
+      - run: node test/market-db-history.test.js
+      - run: node test/portfolio-history.test.js
       - run: node test/ui-responsive.test.js
