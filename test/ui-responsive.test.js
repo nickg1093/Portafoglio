@@ -410,9 +410,9 @@ async function run(){
   assert.equal(stageDb.prepare("SELECT count(*) n FROM movements WHERE operation LIKE 'Trasferimento %'").get().n,2);
   await openOps('#/simula','Simulazioni');
   await opFill({instrumentId:'1',depositId:'1',accountId:'1',operation:'Vendita',settlementDate:'01/12/2026',quantity:'1',price:'120',commission:'0',tobin:'0',fiscalMode:'Importo',tax:'0',taxSource:'Scenario'});
-  const simBefore=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  const stageSimBefore=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
   await ev('document.querySelector("#stage-op-form").requestSubmit()');await until(()=>ev('document.querySelector("#stage-scenario-result").textContent.includes("Risultato dello scenario")'));
-  assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),simBefore);
+  assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),stageSimBefore);
   assert.equal(legacyCallsInStage,0);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 operational forms, Italian input, instrument correction, movement and cash preview/commit, internal transfer, read-only scenario');
 
