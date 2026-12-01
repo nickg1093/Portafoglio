@@ -209,3 +209,14 @@ meta.json contiene actor (operatore dichiarato) e reason (motivazione documental
 Anteprima in sola lettura e approvazione vincolata al file, alla revisione completa della custodia, all'operatore, alla motivazione e al contenuto elaborato. Il commit riesegue l'intero replay in BEGIN IMMEDIATE; movimenti, mapping e audit custody_import sono atomici, SHA del file e riferimenti a riga/movimento preservati. La modifica delle relazioni dopo l'anteprima invalida l'approvazione. Nessuna scrittura sul v2, nessuna attivazione produttiva.
 
 Report CSV: template, movements, positions, fiscal, custody, settings; i report hanno colonne aggiuntive, non sono lotti reimportabili. Le cifre mancanti rimangono vuote, i decimali italiani sono testuali, le celle a rischio formula vengono neutralizzate in CSV. Esportazione non equivale a backup integrale, né a certificazione fiscale. Rimangono da realizzare backup cifrato ripristinabile, adattatori broker specifici, esportazione completa XLSX e collaudo con patrimonio reale. Nessuna API pubblicata per il v3.
+
+
+## 9.R.2e.4 — Diagnostica v3
+
+inspectCustody in lib/data-quality.js riutilizza le verifiche di qualità del v2 con adattatori espliciti v3. Undici aree, snapshot in transazione di lettura unica, controlli indipendenti. La nuova area custodia verifica associazioni mancanti, parziali e obsolete, collegamenti incoerenti a conti/intermediari, rapporti fiscali non documentati. Controlli contabili e fiscali dipendenti dal replay sono non disponibili se il replay fallisce; l'assenza di un risultato non diventa esito positivo. Coperture riferite a denominatori espliciti, nessuna attestazione di completezza. Origine importazioni, audit dei lotti, trasferimenti fiscali, calendario e storico v3 verificati con campioni limitati. I collegamenti alle schermate sono riferimenti destinati alla futura integrazione, non attestazione che la PWA operativa supporti già v3.
+
+```sh
+node tools/custody-quality.js copia-v3.db
+```
+
+La diagnostica non modifica movimenti, audit, relazioni, prezzi o certificazioni. Non ripara automaticamente l'archivio. Rimangono obbligatori riconciliazione reale, UI/API v3, autenticazione, persistenza remota, ripristino e collaudo operativo; i limiti sono esposti separatamente. Nessuna pubblicazione o attivazione dello schema v3 sull'archivio personale.
