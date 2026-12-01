@@ -47,13 +47,32 @@ window.PortfolioV3Events=H=>{
   const names={instrument:'Strumento',account:'Conto',fiscal_relationship:'Rapporto fiscale',same_or_later_date:'Data contestuale o successiva',unknown_settlement:'Regolamento non noto',settlement_on_or_after:'Regolamento contestuale o successivo'};
   const details=x=>dl([['Movimento',x.movementId],['Data operazione',date(x.operationDate)],['Data valuta',x.settlementDate?date(x.settlementDate):'Non documentata'],['Strumento',x.instrumentId==null?'—':instrument(x.instrumentId)],['Deposito',x.depositId==null?'—':deposit(x.depositId)],['Conto',x.accountId==null?'—':lookup(inv().accounts,x.accountId)],['Rapporti fiscali',x.relationshipIds.map(id=>lookup(inv().relationships,id)).join(', ')||'—'],...(x.reasons?[['Motivi di inclusione',x.reasons.map(k=>names[k]??k).join(', ')]]:[])]);
   const nav='<div class="actions">'+(offset>0?action('Precedenti','impact-page','data-id="'+Math.max(0,offset-limit)+'"'):'')+(offset+limit<rows.length?action('Successivi','impact-page','data-id="'+(offset+limit)+'"'):'')+'</div>';
-  view(title('Impatto della rettifica')+block('Solo analisi',dl([['Evento','#'+p.event.id],['Prima data',date(p.firstDate)],['Movimenti dell’evento',p.legs.length],['Movimenti candidati',rows.length]])+'<p role="status">Nessuna modifica effettuata. Sono inclusi anche movimenti potenzialmente collegati; il risultato non calcola uno storno e non abilita la scrittura.</p>')+block('Gambe protette',p.legs.map(x=>record(x.operation,details(x))).join(''))+block('Movimenti da riconciliare',rows.length?'<p>'+E((offset+1)+'–'+Math.min(offset+limit,rows.length)+' di '+rows.length)+'</p>'+rows.slice(offset,offset+limit).map(x=>record(x.operation,details(x))).join('')+nav:empty('Nessun altro movimento candidato.'))+action('Torna agli eventi','overview'));
+  view(title('Impatto della rettifica')+block('Solo analisi',dl([['Evento','#'+p.event.id],['Prima data',date(p.firstDate)],['Movimenti dell’evento',p.legs.length],['Movimenti candidati',rows.length]])+'<p role="status">Nessuna modifica effettuata. Sono inclusi anche movimenti potenzialmente collegati; il risultato non calcola uno storno e non abilita la scrittura.</p>')+block('Gambe protette',p.legs.map(x=>record(x.operation,details(x))).join(''))+block('Movimenti da riconciliare',rows.length?'<p>'+E((offset+1)+'–'+Math.min(offset+limit,rows.length)+' di '+rows.length)+'</p>'+rows.slice(offset,offset+limit).map(x=>record(x.operation,details(x))).join('')+nav:empty('Nessun altro movimento candidato.')) +action('Simula assenza dell’evento','event-counterfactual')+action('Torna agli eventi','overview'));
  }
  async function requestImpact(f){
   const id=Number(new FormData(f).get('movementId'));if(!Number.isSafeInteger(id)||id<1){PortfolioUI.notify('Selezionare un evento.','error');return;}
   H.setLocked(true);app.setAttribute('aria-busy','true');
   try{const p=await get('/event-impact?revision='+encodeURIComponent(data.revision)+'&movementId='+id);if(p.status!=='review_required'||p.writeSupported!==false||p.approval!==null)throw Error('Analisi non disponibile.');if(H.current()==='eventi'){impact=p;impactView();}}
   catch(e){PortfolioUI.notify(e.message,'error');}
+  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
+ }
+
+ async function requestCounterfactual(){
+  if(!impact||H.isLocked())return;const p=impact;
+  H.setLocked(true);app.setAttribute('aria-busy','true');
+  try{
+   const r=await get('/event-counterfactual?revision='+encodeURIComponent(p.revision)+'&movementId='+p.event.id);
+   if(r.writeSupported!==false||r.approval!==null||!['simulation_blocked','counterfactual_only'].includes(r.status))throw Error('Simulazione non disponibile.');
+   if(H.current()!=='eventi')return;
+   const back=action('Torna all’impatto','impact-page','data-id="0"')+action('Torna agli eventi','overview');
+   if(r.status==='simulation_blocked'){view(title('Simulazione della rettifica')+block('Simulazione non disponibile','<p role="status">Nessuna modifica effettuata.</p>'+r.reasons.map(x=>'<p>'+E(x)+'</p>').join(''))+back);return;}
+   const a=r.before,b=r.hypothetical;
+   const ids=[...new Set([...a.aggregate,...b.aggregate].map(x=>x.id))];
+   const positions=ids.map(id=>{const x=a.aggregate.find(y=>y.id===id),z=b.aggregate.find(y=>y.id===id);if(!x||!z||x.qty!==z.qty||x.cost!==z.cost||x.realized!==z.realized)return record(instrument(id),dl([['Quantità registrata',number(x?.qty??'0')],['Quantità ipotetica',number(z?.qty??'0')],['Costo registrato',money(x?.cost??'0')],['Costo ipotetico',money(z?.cost??'0')],['Realizzato registrato',money(x?.realized??'0')],['Realizzato ipotetico',money(z?.realized??'0')]]));return '';}).join('');
+   const accounts=[...new Set([...a.accountFlows,...b.accountFlows].map(x=>x.id))].map(id=>{const x=a.accountFlows.find(y=>y.id===id),z=b.accountFlows.find(y=>y.id===id);return record(lookup(inv().accounts,id),dl([['Netto cumulativo registrato',money(x?.net??'0')],['Netto cumulativo ipotetico',money(z?.net??'0')]]));}).join('');
+   const pools=(rows)=>rows.map(x=>record(lookup(inv().relationships,x.relationshipId),dl([['Stato',x.status==='calculated'?'Calcolato':'Da riconciliare'],...(x.losses??[]).map(l=>['Anno '+l.year,money(l.remaining)])]))).join('');
+   view(title('Simulazione della rettifica')+block('Ipotesi di assenza dell’evento','<p role="status">Nessuna modifica effettuata. Questa simulazione non è uno storno contabile o fiscale. I flussi cumulativi non rappresentano saldi bancari osservati. Rendimenti non determinati.</p>')+block('Posizioni interessate',positions||empty('Nessuna differenza.'))+block('Flussi monetari',accounts||empty('Nessun flusso.'))+block('Fiscalità', '<p>'+E(r.fiscalReady?'Proiezioni calcolate, non certificate.':'Proiezioni non completamente riconciliate.')+'</p>'+record('Registrato',pools(a.fiscalPools))+record('Ipotetico',pools(b.fiscalPools)))+back);
+  }catch(e){PortfolioUI.notify(e.message,'error');}
   finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
  }
  function basisTransferForm(){
@@ -238,6 +257,7 @@ window.PortfolioV3Events=H=>{
   const k=b.dataset.kind,id=Number(b.dataset.id);
   if(k==='event-impact')impactForm();
   else if(k==='impact-page'&&mode==='event-impact')impactView(id);
+  else if(k==='event-counterfactual'&&mode==='event-impact')requestCounterfactual();
   else if(k==='transfer')transferForm();
   else if(k==='transfer-basis')basisTransferForm();
   else if(['transfer-open','transfer-receive','transfer-divergence'].includes(k))transferLifecycleForm(k,id);
