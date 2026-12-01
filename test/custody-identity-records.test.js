@@ -1,0 +1,37 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite'),custody=require('../lib/custody-ledger'),{context}=require('../lib/custody-accounting'),{preview,commit,displayTicker,ENTITY}=require('../lib/custody-identity');
+const db=new DatabaseSync(':memory:'),now='2026-12-01T10:00:00Z';
+for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+db.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(1,'OLD','Synthetic old','IE00B4L5Y983','ETF','Unità','EUR'),(2,'NEW','Synthetic new','IE00B3RBWM25','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'A','EUR','10000','2026-11-24'); INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'A','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'A','Doc'),(2,1,1,'B','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-11-25',1,'2026-11-25',1,1,'Acquisto','10','100','0','0','0'),(2,'2026-11-25',2,'2026-11-25',1,1,'Acquisto','4','200','0','0','0'),(3,'2026-11-25',3,'2026-11-25',2,1,'Acquisto','3','10','0','0','0')");
+for(const e of custody.load(db).entries)db.prepare("INSERT INTO movement_custody VALUES(?,?,?,?,?)").run(e.movement.id,e.movement.id===2?2:1,e.revision,'Doc',now);
+const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>r.name);
+const snapshot=()=>JSON.stringify(tables.map(t=>db.prepare('SELECT * FROM "'+t+'" ORDER BY 1').all()));
+const identity=require('../lib/custody-identity'),fiscal=require('../lib/custody-fiscal'),base={source:'Documento sintetico',reason:'Storicizzazione',actor:'Operatore sintetico'};
+function plan(v){return {...base,revision:context(db).revision,...v};}
+function save(v){const b=plan(v),p=preview(db,b,now);assert.equal(p.writeSupported,true,JSON.stringify(p.blockers));return commit(db,b,p.approval,now);}
+const old=plan({kind:'ticker',subject:1,effectiveFrom:'2026-11-27',newTicker:'OLD.NEW',confirmSameListing:true}),before=snapshot();
+db.exec('PRAGMA query_only=ON');const pp=preview(db,old,now);assert.equal(pp.writeSupported,true);assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
+assert.throws(()=>preview(db,{...old,newTicker:'NEW'},now),/già associato/);
+assert.throws(()=>commit(db,{...old,reason:'Altro'},pp.approval,now),/Conferma/);
+commit(db,old,pp.approval,now);let c=context(db);assert.equal(displayTicker(c.identityEvents,c.instruments[0],'2026-11-26'),'OLD');assert.equal(displayTicker(c.identityEvents,c.instruments[0],'2026-11-27'),'OLD.NEW');assert.equal(c.instruments[0].ticker,'OLD');
+assert.throws(()=>preview(db,plan({...old,revision:c.revision,effectiveFrom:'2026-11-26',newTicker:'OLDER'}),now),/decorrenza/);
+assert.equal(require('../lib/instrument-catalogue').listCustody(db,{now}).items.find(x=>x.id===1).displayTicker,'OLD.NEW');
+const original=save({kind:'holders',subject:1,effectiveFrom:'2026-11-24',holderRef:'H-ORIGINAL',confirmDocumented:true});
+assert.throws(()=>preview(db,plan({kind:'holders',subject:1,effectiveFrom:'2026-11-24',holderRef:'H-OTHER',confirmDocumented:true}),now),/prima evidenza/);
+db.exec("INSERT INTO fiscal_relationships VALUES(2,1,'Empty old','amministrato','Doc'),(3,1,'Empty new','dichiarativo','Doc'); INSERT INTO securities_deposits VALUES(3,1,2,'Old empty','Doc'),(4,1,3,'New empty','Doc'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(2,'Old empty','EUR','0','2026-11-24'),(3,'New empty','EUR','0','2026-11-30'); INSERT INTO cash_account_relationships VALUES(2,1,2,'Doc'),(3,1,3,'Doc')");
+save({kind:'holders',subject:2,effectiveFrom:'2026-11-24',holderRef:'H-ORIGINAL',confirmDocumented:true});save({kind:'holders',subject:3,effectiveFrom:'2026-11-30',holderRef:'H-NEW',confirmDocumented:true});
+const blocked=preview(db,plan({kind:'transition',subject:1,to:3,effectiveFrom:'2026-11-30',confirmZeroClosure:true}),now);assert.equal(blocked.writeSupported,false);assert.ok(blocked.blockers.some(x=>/Posizioni aperte/.test(x)));assert.ok(blocked.blockers.some(x=>/Saldo monetario/.test(x)));
+let b=plan({kind:'transition',subject:2,to:3,effectiveFrom:'2026-11-30',confirmZeroClosure:true});assert.equal(preview(db,b,now).writeSupported,false);
+const cert=fiscal.list(db,{now}).certificates.find(x=>x.relationshipId===2);
+fiscal.save(db,{action:'scope',id:2,relationshipFingerprint:cert.relationshipFingerprint,snapshotFingerprint:cert.snapshotFingerprint,revision:null,asOf:'2026-11-28',losses:[],source:'Documento sintetico',reason:'Zainetto zero',actor:'Operatore',confirm:true},now);
+b=plan({kind:'transition',subject:2,to:3,effectiveFrom:'2026-11-30',confirmZeroClosure:true});const ready=preview(db,b,now);assert.equal(ready.writeSupported,true,JSON.stringify(ready.blockers));assert.equal(ready.checks.destinationFiscalSupported,false);
+const snap=snapshot();db.exec("CREATE TRIGGER fail_identity_record BEFORE INSERT ON audit_log WHEN NEW.entity='custody_identity_v1' AND NEW.action='transition' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");assert.throws(()=>commit(db,b,ready.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_identity_record');assert.equal(snapshot(),snap);
+const result=commit(db,b,ready.approval,now);assert.equal(result.ok,true);c=context(db);assert.equal(c.identityEvents.at(-1).kind,'transition');assert.equal(c.relationships.find(x=>x.id===2).regime,'amministrato');assert.equal(c.relationships.find(x=>x.id===3).regime,'dichiarativo');
+const accounting=require('../lib/custody-accounting'),buy={revision:c.revision,depositId:3,source:'Eseguito',reason:'Acquisto',actor:'Operatore',fields:{operation_date:'2026-11-30',settlement_date:'2026-11-30',instrument_id:1,account_id:2,operation:'Acquisto',quantity:'1',price:'50',commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'}};
+assert.throws(()=>accounting.preview(db,buy,now),/Replay/);
+assert.throws(()=>accounting.preview(db,{...buy,depositId:4,fields:{...buy.fields,account_id:3,operation_date:'2026-11-29',settlement_date:'2026-11-29'}},now),/Replay/);
+db.exec('BEGIN');db.prepare("UPDATE accounts SET opening_balance='1' WHERE id=2").run();assert.throws(()=>context(db),/non riconciliata/);db.exec('ROLLBACK');
+db.exec('BEGIN');db.prepare("UPDATE audit_log SET after_json='{}' WHERE entity=? AND action='ticker'").run(ENTITY);assert.throws(()=>context(db),/Integrità/);db.exec('ROLLBACK');
+assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
+console.log('PASS: dated ticker aliases, pseudonymous holder baseline, zero-balance relationship transition, scope boundaries and rollback');

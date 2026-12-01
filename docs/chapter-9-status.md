@@ -164,8 +164,14 @@ API locali /merger-cash/preview e /commit, conferma autenticata e actor lato ser
 
 Collaudo conclusivo 7a–7g: https://github.com/nickg1093/Portafoglio/actions/runs/46711463833.
 
-## 9.R.3d.8a — Successione ISIN documentata (in collaudo)
+## 9.R.3d.8a — Successione ISIN documentata (collaudo sintetico superato)
 
 Caso ristretto di azione EUR, unità, rapporto 1:1, ISIN distinti, nuova anagrafica priva di movimenti, stesso strumento economico e intestatari documentati. Riutilizza il replay di concambio non monetario con sottotipo esplicito identity_successor, audit, evidenze fiscali a zero e atomicità già collaudati; nessuna modifica dell'anagrafica originaria. Vincolo temporale: nessuna operazione precedente/contestuale sul successore o contestuale/successiva sull'origine fuori dalle gambe documentate. Verificato sia nel replay in memoria sia nella rilettura. Blocco se calendario futuro o condizioni versionate da riconciliare. Registro e form dedicati, stessa API dei concambi, nessuna promozione produttiva. Restano cambi ticker a ISIN invariato, strumenti diversi, condizioni temporali di intestatari e regime fiscale, trasferimenti con basi divergenti e valorizzazioni individuali.
 
 Test HTTP e Chrome dedicati alla successione ISIN: anteprima senza scritture, approvazione vincolata all'attore, separazione dal registro fusioni, rifiuto del vecchio ISIN dopo la decorrenza, compatibilità con eventi esistenti. Il test di carico HTTP usa istanza separata e mantiene il limite operativo invariato.
+
+Collaudo conclusivo 8a: https://github.com/nickg1093/Portafoglio/actions/runs/46714462977.
+
+## 9.R.3d.8b–8g — Ticker, intestatari e transizioni di rapporto (in collaudo, perimetro ristretto)
+
+Registro append-only custody_identity_v1 con catena di revisioni, decorrenza, fonte, attore, motivazione. Alias ticker documentato e consultabile alla data, visualizzazione attuale distinta dal ticker anagrafico usato per fonti e replay; nessuna modifica automatica di mercato. Evidenza iniziale degli intestatari con codice pseudonimo H-... e riferimento documentale, non dati personali. Transizione tra record distinti dello stesso intermediario solo con origine amministrata, posizioni/conti/residui fiscali riconciliati a zero, destinazione non movimentata, saldi di apertura zero e attestazioni; nessun trasferimento implicito di attività, basi o minusvalenze. Vincoli temporali nei movimenti e nelle relazioni, impronta delle fonti di chiusura, audit atomico e replay invariato. Destinazione non amministrata esplicitamente fuori dal motore fiscale. Casi con attività o residui aperti in anteprima bloccante, cambi in corso non supportati; non si considera questo perimetro equivalente a migrazione patrimoniale reale. API e PWA locali con test sintetici. Nessuna certificazione reale o promozione produttiva.
