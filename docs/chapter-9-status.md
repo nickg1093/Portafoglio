@@ -66,6 +66,12 @@ Il motore performance riconosce le coppie documentate di gambe non monetarie: pa
 
 La conferma vincolata al digest richiede documento fiscale completo, attore e motivazione. Scrive tutte le gambe, associazioni e audit in BEGIN IMMEDIATE; rilettura verifica revisioni, completezza, identità, storico dei due titoli ed evidenza fiscale. Replay e proiezione fiscale sono verificati prima del commit. Le gambe sono protette nel registro generico; correzioni storiche che invalidano il digest non sono ammesse. Lo storico esclude i flussi fittizi, le chiusure per concambio e blocca perimetri attraversati senza valore di mercato. Rimane ambiente v3 locale: nessuna API/PWA di scrittura per il concambio, nessuna persistenza remota o certificazione. Collaudo rendimenti: https://github.com/nickg1093/Portafoglio/actions/runs/46680172521.
 
-## 9.R.3d.2g — API e interfaccia PWA locale del concambio (in collaudo)
+## 9.R.3d.2g — API e interfaccia PWA locale del concambio (collaudo sintetico superato)
 
 Le rotte /api/v3/mergers/preview e /commit riusano le protezioni di origine, passkey e actor server-side della copia locale. La sezione Eventi mostra registro fusioni, form per tutti i depositi aperti dello strumento originario, quantità e costi documentati, attestazioni fiscali e conferma separata vincolata al digest. Date e decimali tramite controlli italiani condivisi. Nessuna scrittura in anteprima, nessun retry automatico dopo esito incerto, nessuna modifica isolata delle gambe dai registri generici. Test HTTP su SQLite separato e browser con motori effettivi. Perimetro limitato a concambio integrale documentato senza conguagli né divergenze fiscali; nessuna promozione produttiva, riconciliazione reale ancora necessaria. Collaudo precedente: https://github.com/nickg1093/Portafoglio/actions/runs/46681113663.
+
+Collaudo conclusivo 9.R.3d.2a–2g: https://github.com/nickg1093/Portafoglio/actions/runs/46684726675 (API e Chrome inclusi). Resta il perimetro ristretto documentato.
+
+## 9.R.3d.3a — Anteprima scissione/spin-off (in collaudo)
+
+Solo scissione con quantità originaria invariata, un titolo derivato unitario con ISIN distinto e stessa valuta, nessun conguaglio, medesimo deposito e regime amministrato. Tutti i depositi aperti devono documentare quantità ricevuta e ripartizione assoluta del costo; la somma del costo trattenuto e attribuito deve coincidere esattamente con il costo originario, incluse eventuali posizioni già detenute nel ricevente. Nessuna inferenza fiscale o di prezzo, nessuna scrittura o replay della scissione. Restano replay contabile, integrazione fiscale e rendimenti, registrazione e UI. I test sintetici usano SQLite query_only e verificano l'invarianza integrale del database.
