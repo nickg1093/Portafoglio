@@ -320,3 +320,5 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 .history-graph{display:block;width:100%;height:auto;max-height:300px;color:var(--accent);border-bottom:1px solid var(--line);margin-block:8px}.history-axis,.history-range{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}.history-range{font-variant-numeric:tabular-nums}#history-point-detail dd{overflow-wrap:anywhere;min-width:0}
 
 @media(min-width:600px){.tabs.mobile-nav{grid-template-columns:repeat(9,minmax(0,1fr))}}#settings-cash-weight[hidden]{display:none!important}.summary-allocation-row>*{min-width:0;overflow-wrap:anywhere}
+
+@media(min-width:600px){.tabs.mobile-nav{grid-template-columns:repeat(10,minmax(0,1fr))}}#exchange-file{max-width:100%;min-width:0}#exchange-preview dd,#exchange-file-name{overflow-wrap:anywhere;min-width:0}

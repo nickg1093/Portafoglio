@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return settingsRoute()?loadSettings(force,keep,button):historyRoute()?loadPortfolioHistory(force,keep,button):fiscalRoute()?loadFiscal(force,keep,button):simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return exchangeRoute()?loadExchange(force,keep,button):settingsRoute()?loadSettings(force,keep,button):historyRoute()?loadPortfolioHistory(force,keep,button):fiscalRoute()?loadFiscal(force,keep,button):simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; FISCAL=null; HISTORY=null; SETTINGS=null; historyQuery={}; fiscalFilter={}; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; FISCAL=null; HISTORY=null; SETTINGS=null; EXCHANGE=null; exchangeFile=null; exchangePreview=null; historyQuery={}; fiscalFilter={}; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,8 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(!exchangeRoute()){exchangeFile=null;exchangePreview=null;EXCHANGE=null;}
+  if(exchangeRoute()){document.getElementById('app').dataset.view='scambio';setTab('scambio');if(EXCHANGE)renderExchange();else if(!PortfolioUI.isBusy('exchange-load'))loadExchange(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(settingsRoute()){document.getElementById('app').dataset.view='impostazioni';setTab('impostazioni');if(SETTINGS)renderSettings();else if(!PortfolioUI.isBusy('settings-load'))loadSettings(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(historyRoute()){document.getElementById('app').dataset.view='storico';setTab('storico');if(HISTORY)renderPortfolioHistory();else if(!PortfolioUI.isBusy('history-load'))loadPortfolioHistory(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(fiscalRoute()){document.getElementById('app').dataset.view='fisco';setTab('fisco');if(FISCAL)renderFiscal();else if(!PortfolioUI.isBusy('fiscal-load'))loadFiscal(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -76,7 +78,7 @@ function route(keep) {
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
-  document.querySelector('.nav-more')?.classList.toggle('is-current',['liquidita','calendario','simula','fisco','storico','impostazioni'].includes(t));
+  document.querySelector('.nav-more')?.classList.toggle('is-current',['liquidita','calendario','simula','fisco','storico','impostazioni','scambio'].includes(t));
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -876,7 +878,7 @@ function renderMovementRegister(){
  if(arg){view('<h1 class="page">Movimento non trovato</h1><a class="btn" href="'+movementHref()+'">Torna al registro</a>');return;}
  const f=movementFilters,types=[...new Set([...MOVEMENTS.operations,...MOVEMENTS.items.map(i=>i.fields.operation)])],instruments=[['','Tutti'],...MOVEMENTS.instruments.map(i=>[i.id,i.ticker+' — '+i.name])];
  const items=MOVEMENTS.items.filter(i=>{const m=i.fields;return(!f.operation||m.operation===f.operation)&&(!f.instrument_id||String(m.instrument_id)===f.instrument_id)&&(!f.from||m.operation_date>=f.from)&&(!f.to||m.operation_date<=f.to);});
- view('<h1 class="page">Movimenti</h1><div class="catalogue-toolbar"><a class="btn primary" href="'+movementHref('nuovo')+'">'+summaryIcon('list')+' Nuovo movimento</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="movement-filters" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',f.operation,[['','Tutte'],...types.map(t=>[t,t])])+movementOptions('instrument_id',f.instrument_id,instruments)+movementInput('from',f.from)+movementInput('to',f.to)+'</div><div class="actions"><button type="submit" class="btn">Filtra</button><button type="button" class="btn" data-act="movement-reset">Azzera filtri</button></div></form></section><section class="block"><h2>Registro · '+items.length+' operazioni</h2>'+(items.length?items.slice(0,movementLimit).map(i=>{const m=i.fields,c=i.calculation;return '<a class="catalogue-row movement-row" href="'+movementHref(i.id)+'"><span><strong>'+esc(m.operation)+' · '+esc(movementInstrument(m.instrument_id)?.ticker??movementAccount(m.account_id)?.name??'Portafoglio')+'</strong><small>'+dt(m.operation_date)+(m.settlement_date?' · Valuta '+dt(m.settlement_date):'')+'</small><small>'+esc(m.quantity!=null?'Quantità '+String(m.quantity).replace('.',','):m.notes??'')+'</small></span><span class="catalogue-value"><strong class="'+summaryClass(c.net)+'">'+summaryDecimal(c.net??c.gross)+'</strong><small>'+esc(c.net==null?'Lordo · netto non noto':'Netto effettivo')+'</small></span>'+summaryIcon('chevron-right')+'</a>';}).join(''):'<p class="note">Nessun movimento corrispondente.</p>')+(items.length>movementLimit?'<button class="btn" data-act="movement-more">Mostra altri</button>':'')+'</section>');
+ view('<h1 class="page">Movimenti</h1><div class="catalogue-toolbar"><a class="btn primary" href="'+movementHref('nuovo')+'">'+summaryIcon('list')+' Nuovo movimento</a><a class="btn" href="#/scambio">Import / export</a><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="movement-filters" class="catalogue-form"><div class="catalogue-form-grid">'+movementOptions('operation',f.operation,[['','Tutte'],...types.map(t=>[t,t])])+movementOptions('instrument_id',f.instrument_id,instruments)+movementInput('from',f.from)+movementInput('to',f.to)+'</div><div class="actions"><button type="submit" class="btn">Filtra</button><button type="button" class="btn" data-act="movement-reset">Azzera filtri</button></div></form></section><section class="block"><h2>Registro · '+items.length+' operazioni</h2>'+(items.length?items.slice(0,movementLimit).map(i=>{const m=i.fields,c=i.calculation;return '<a class="catalogue-row movement-row" href="'+movementHref(i.id)+'"><span><strong>'+esc(m.operation)+' · '+esc(movementInstrument(m.instrument_id)?.ticker??movementAccount(m.account_id)?.name??'Portafoglio')+'</strong><small>'+dt(m.operation_date)+(m.settlement_date?' · Valuta '+dt(m.settlement_date):'')+'</small><small>'+esc(m.quantity!=null?'Quantità '+String(m.quantity).replace('.',','):m.notes??'')+'</small></span><span class="catalogue-value"><strong class="'+summaryClass(c.net)+'">'+summaryDecimal(c.net??c.gross)+'</strong><small>'+esc(c.net==null?'Lordo · netto non noto':'Netto effettivo')+'</small></span>'+summaryIcon('chevron-right')+'</a>';}).join(''):'<p class="note">Nessun movimento corrispondente.</p>')+(items.length>movementLimit?'<button class="btn" data-act="movement-more">Mostra altri</button>':'')+'</section>');
 }
 function renderMovementForm(item){
  const draft=!item?simulationDraft:null;simulationDraft=null;
@@ -1335,6 +1337,59 @@ function saveDeviceSettings(form){
  }catch(e){PortfolioUI.notify('Preferenze non salvate: '+e.message,'error');}
 }
 
+
+let EXCHANGE=null,exchangeFile=null,exchangePreview=null;
+const exchangeRoute=()=>currentSection()==='scambio';
+async function loadExchange(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('exchange-load','Caricamento import/export…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!EXCHANGE&&exchangeRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento import/export…</p>');
+ try{EXCHANGE=await PortfolioUI.request('/api/exchange');exchangePreview=null;if(exchangeRoute()){a.dataset.view='scambio';setTab('scambio');renderExchange();if(!keep)window.scrollTo(0,0);}return EXCHANGE.status==='ready';}
+ catch(e){if(exchangeRoute()&&!EXCHANGE)view('<h1 class="page">Import / export</h1><section class="block"><p>Archivio non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify(e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function exchangeLink(k,label){return '<a class="btn" href="/api/exchange/export/'+k+'" download>'+esc(label)+'</a>';}
+function renderExchange(){
+ if(!EXCHANGE)return;
+ if(EXCHANGE.status!=='ready'){view('<h1 class="page">Import / export</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Nessun dato importato o esportato.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const d=EXCHANGE,p=exchangePreview;
+ const rows=p?.items.map(x=>{const f=x.fields,i=d.instruments.find(z=>z.id===f.instrument_id);return '<details class="summary-position summary-details"><summary><span><strong>Riga '+x.row+' · '+esc(f.operation)+'</strong><small>'+dt(f.operation_date)+' · sequenza '+f.sequence_no+'</small></span><span class="summary-position-value"><strong>'+esc(String(f.quantity??f.amount_eur??'–').replace('.',','))+'</strong><small>Quantità / importo</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+Object.entries(f).filter(([k])=>!['operation','operation_date','sequence_no'].includes(k)).map(([k,v])=>'<dt>'+esc(movementFields[k]??k)+'</dt><dd>'+esc(k.endsWith('_date')?dt(v):String(v??'–').replace(/^(-?\d+)\.(\d+)$/,'$1,$2'))+'</dd>').join('')+'</dl></details>';}).join('')??'';
+ view('<h1 class="page">Import / export</h1><section class="block"><h2>Importa movimenti</h2><p class="note">Usa il modello dedicato. Massimo '+d.maxRows+' righe e '+Math.floor(d.limit/1024)+' KiB per file. CSV UTF-8 con separatore punto e virgola, decimali con virgola e date gg/mm/aaaa. XLSX: celle testuali, nessuna formula. Sequenza esplicita nella giornata. Ticker e conti devono esistere. I movimenti di sola liquidità e i trasferimenti restano nel relativo modulo.</p><div class="actions">'+exchangeLink('template','Modello CSV')+exchangeLink('template-xlsx','Modello Excel')+'</div><details class="summary-details"><summary>Conti disponibili e istruzioni</summary><dl class="kv">'+d.accounts.map(a=>'<dt>'+a.id+'</dt><dd>'+esc(a.name)+' · '+esc(a.currency)+'</dd>').join('')+'</dl><p class="note">Lascia il conto vuoto solo se realmente non associato. Non riutilizzare report esportati come file di importazione. Per la migrazione iniziale di Investimenti_Pro.xlsx usa il processo dedicato fuori dalla PWA.</p></details><form id="exchange-file-form" class="catalogue-form"><label>File CSV o XLSX<input id="exchange-file" type="file" accept=".csv,.xlsx" required></label><p class="note" id="exchange-file-name">'+(exchangeFile?esc(exchangeFile.name):'Nessun file selezionato')+'</p><div class="actions"><button type="submit" class="btn primary">Verifica anteprima</button></div></form><div id="exchange-preview">'+(p?'<h3>Anteprima · '+p.count+' righe</h3><p class="note">'+(p.status==='ready'?'Verifica tecnica superata. Nessun movimento ancora scritto.':'Importazione bloccata. Correggi il file e ripeti la verifica.')+'</p>'+(p.errors.length?'<ul class="note">'+p.errors.map(e=>'<li>'+(e.row?'Riga '+e.row+': ':'')+esc(e.message)+'</li>').join('')+'</ul>':'')+rows+(p.status==='ready'?'<details class="summary-details"><summary>Posizioni risultanti dopo il lotto</summary><dl class="kv">'+p.positions.map(x=>'<dt>Strumento '+x.id+'</dt><dd>'+esc(x.quantity.replace('.',','))+' · costo '+summaryDecimal(x.cost)+'</dd>').join('')+'</dl></details><form id="exchange-confirm-form" class="catalogue-form"><label class="movement-check"><input name="confirm" type="checkbox" required> Confermo di aver verificato tutte le righe con gli eseguiti. Importa l’intero lotto senza modificare i movimenti esistenti.</label><button type="submit" class="btn primary">Conferma importazione</button></form>':''):'')+'</div></section><section class="block"><h2>Esportazioni CSV</h2><p class="note">Report consultabili in Excel; non sono backup ripristinabili e non sono modelli di reimportazione. Gli importi mancanti restano vuoti.</p><div class="actions">'+[['movements','Movimenti'],['positions','Posizioni aperte'],['fiscal','Registro fiscale'],['settings','Impostazioni versionate']].map(([k,v])=>exchangeLink(k,v)).join('')+'</div></section><section class="block"><h2>Ultimi lotti importati</h2>'+(d.batches.length?d.batches.map(b=>'<div class="summary-allocation-row"><span>'+dt(b.time.slice(0,10))+' · '+tm(b.time)+'</span><strong>'+b.count+' righe</strong><small>'+esc(b.sha.slice(0,12))+'…</small></div>').join(''):'<p class="note">Nessun lotto incrementale registrato.</p>')+'</section>');
+ // A browser file input cannot be restored programmatically; cached bytes are
+ // session-memory only, with the original name displayed.
+ if(exchangeFile)document.getElementById('exchange-file').required=false;
+}
+async function previewExchange(form){
+ const done=PortfolioUI.busy('exchange-preview','Verifica file e storico…',form.querySelector('[type=submit]'));if(!done)return;
+ const input=form.querySelector('input[type=file]'),chosen=input.files[0],hash=location.hash;input.disabled=true;
+ try{
+  exchangePreview=null;document.getElementById('exchange-preview').textContent='';
+  if(chosen){
+   if(chosen.size>EXCHANGE.limit||!chosen.size)throw Error('Dimensione file non valida.');
+   const format=chosen.name.toLowerCase().split('.').at(-1);if(!['csv','xlsx'].includes(format))throw Error('Formato non valido.');
+   const bytes=new Uint8Array(await chosen.arrayBuffer());let text='';for(let j=0;j<bytes.length;j+=8192)text+=String.fromCharCode(...bytes.subarray(j,j+8192));
+   if(location.hash!==hash||!form.isConnected)return;
+   exchangeFile={name:chosen.name,format,data:btoa(text)};
+  }
+  if(!exchangeFile)throw Error('Seleziona un file.');
+  const r=await postJ('/api/exchange/preview',{format:exchangeFile.format,data:exchangeFile.data});
+  if(location.hash===hash&&form.isConnected){exchangePreview=r;renderExchange();}
+ }catch(e){if(form.isConnected)PortfolioUI.notify('Verifica non riuscita: '+e.message,'error');}
+ finally{input.disabled=false;done();}
+}
+async function confirmExchange(form){
+ if(!exchangeFile||exchangePreview?.status!=='ready'||!form.elements.confirm.checked)return;
+ const done=PortfolioUI.busy('exchange-commit','Importazione atomica…',form.querySelector('[type=submit]'));if(!done)return;
+ const file=exchangeFile,revision=exchangePreview.revision;form.elements.confirm.disabled=true;
+ try{
+  const r=await postJ('/api/exchange/commit',{format:file.format,data:file.data,revision,confirm:true});
+  if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;FISCAL=null;HISTORY=null;SETTINGS=null;simulationResult=null;simulationDraft=null;EXCHANGE=null;exchangePreview=null;exchangeFile=null;
+  PortfolioUI.notify('Importati '+r.count+' movimenti nel database locale.','success');if(exchangeRoute())await loadExchange(false,true);
+ }catch(e){PortfolioUI.notify('Importazione non riuscita: '+e.message,'error');if(exchangeRoute()&&form.isConnected){exchangePreview=null;renderExchange();}}
+ finally{form.elements.confirm.disabled=false;done();}
+}
+
 // ---------------------------------------------------------------- eventi
 async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
@@ -1372,6 +1427,8 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='exchange-file-form'){e.preventDefault();previewExchange(e.target);return;}
+  if(e.target.id==='exchange-confirm-form'){e.preventDefault();confirmExchange(e.target);return;}
   if(e.target.id==='device-settings-form'){e.preventDefault();saveDeviceSettings(e.target);return;}
   if(e.target.id==='settings-allocation-form'||e.target.id==='settings-commission-form'){e.preventDefault();saveSettings(e.target,e.target.id==='settings-allocation-form'?'allocation':'commission');return;}
   if(e.target.id==='history-filters'){e.preventDefault();try{const f=e.target.elements,from=calendarDate(f.from.value),to=calendarDate(f.to.value);if(from>=to)throw Error('Intervallo non valido.');loadPortfolioHistory(false,true,e.target.querySelector('[type=submit]'),{from,to,scope:f.scope.value,frequency:f.frequency.value,reference:f.reference.value||null});}catch(err){PortfolioUI.notify(err.message,'error');}return;}
@@ -1387,6 +1444,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
+  if(e.target.id==='exchange-file'){exchangeFile=null;exchangePreview=null;document.getElementById('exchange-preview').textContent='';document.getElementById('exchange-file-name').textContent=e.target.files[0]?.name??'Nessun file selezionato';e.target.required=true;return;}
   if(e.target.closest('#settings-allocation-form')){updateSettingsWeights();return;}
   if(e.target.name==='point'&&historyRoute()){historyPoint=e.target.value;historyDetail();return;}
   if(e.target.closest('#simulation-form')){simInvalidate();if(['instrumentId','operation'].includes(e.target.name)){const f=e.target.form,i=SIMULATION.instruments.find(x=>x.id===Number(f.elements.instrumentId.value)),buy=f.elements.operation.value==='Acquisto';for(const k of ['quantity','budget','lot','price','fx','coefficient','accrued','issueDiscount','tax','basis','whiteListShare','losses','source'])f.elements.namedItem(k).value='';f.elements.commission.value=String((buy?i?.buyCommission:i?.sellCommission)??'').replace('.',',');f.elements.tobin.value=buy?'':'0';f.elements.fiscalMode.value='none';f.elements.accountId.value=i?.accountId??'';for(const k of ['fiscalMode','accountId']){const el=f.elements.namedItem(k);for(const opt of el.options)opt.toggleAttribute('selected',opt.value===el.value);}}refreshSimulationFields();return;}

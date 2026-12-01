@@ -14,6 +14,8 @@ const state=()=>JSON.stringify({m:db.prepare('SELECT * FROM movements ORDER BY i
  const wrong=await exchange.decode('csv',csv([row('01/12/2026','1','Vendita','1','120')]));assert.equal(exchange.plan(db,wrong,now).status,'blocked');assert.throws(()=>exchange.commit(db,wrong,'x',now),/bloccata/);assert.equal(state(),before);
  const malformed=await exchange.decode('csv',csv([row('31/02/2026','1','Acquisto','1','100')]));assert.equal(exchange.plan(db,malformed,now).status,'blocked');
  const duplicate=await exchange.decode('csv',csv([row('01/12/2026','1','Acquisto','1','100'),row('01/12/2026','2','Acquisto','1','100')]));assert.equal(exchange.plan(db,duplicate,now).status,'blocked');
+ db.exec("CREATE TRIGGER test_rollback BEFORE INSERT ON movements WHEN NEW.sequence_no=2 BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+ assert.throws(()=>exchange.commit(db,file,p.revision,now),/test rollback/);assert.equal(state(),before);db.exec('DROP TRIGGER test_rollback');
  assert.equal(exchange.commit(db,file,p.revision,now).count,2);assert.equal(mov.list(db).items.length,2);assert.equal(exchange.info(db).batches[0].count,2);assert.equal(exchange.plan(db,file,now).status,'blocked');
  const second=await exchange.decode('csv',csv([row('01/12/2026','3','Acquisto','2','100,5')]));assert.equal(exchange.plan(db,second,now).status,'blocked');
  const third=await exchange.decode('csv',csv([row('01/12/2026','3','Acquisto','1','120','=HYPERLINK("x")')]));const t=exchange.plan(db,third,now);assert.equal(t.status,'ready');
