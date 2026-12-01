@@ -37,6 +37,17 @@ function home(r){
  block('Allocazione',r.allocation?.length?r.allocation.map(p=>record(p.key,dl([['Valore',money(p.value)],['Peso',p.weight==null?'Non disponibile':new Intl.NumberFormat('it-IT',{style:'percent',maximumFractionDigits:2}).format(Number(p.weight))]]))).join(''):empty('Allocazione non disponibile.'))+
  '<p class="muted">Rendimenti e imposte non sono ancora presentati in questa vista. <a href="#/custodia">Gestisci custodia</a> · <a href="#/qualita">Controlla qualità dati</a></p>';
 }
+function deviceView(r){
+ return title('Dispositivi')+block('Accessi autorizzati',r.devices.map(d=>record(d.name,dl([['Dispositivo',d.actor===r.current?'Questo dispositivo':'Registrato']])+(d.actor===r.current?'': '<form data-device-revoke data-actor="'+E(d.actor)+'" class="stage-form"><label class="stage-check"><input type="checkbox" name="confirm" required>Confermo la revoca definitiva del dispositivo.</label><button class="btn" type="submit">Revoca accesso</button></form>'))).join(''))+block('Nuovo dispositivo',btn('Genera invito','device-invite')+'<p>Codice monouso valido dieci minuti, da inserire sulla pagina di accesso del nuovo dispositivo.</p><div id="device-invite-code" role="status"></div>');
+}
+async function deviceAction(action,form){
+ if(locked)return;setLocked(true);app.setAttribute('aria-busy','true');
+ try{
+  if(action==='invite'){const r=await post('/devices/invite',{});const node=document.getElementById('device-invite-code');if(node)node.textContent='Codice: '+r.code+' · valido '+r.expiresMinutes+' minuti.';}
+  else{const r=await post('/devices/revoke',{actor:form.dataset.actor,confirm:form.elements.confirm.checked});if(r.ok!==true)throw Error('Revoca non confermata.');PortfolioUI.notify('Dispositivo revocato.');setLocked(false);await load();}
+ }catch(e){PortfolioUI.notify(e.message,'error');}
+ finally{setLocked(false);app.removeAttribute('aria-busy');if(section!==routeSection())load();}
+}
 function quality(r){
  const counts=r.counts??{},issues=r.issues??[];
  return title('Qualità dati')+block('Esito dei controlli',dl([['Bloccanti',counts.blocking??0],['Avvisi',counts.warning??0],['Informazioni',counts.info??0]])+'<p>La diagnostica non certifica la completezza dell’archivio.</p>')+
@@ -120,7 +131,7 @@ const moduleHelpers={E,date,money,number,status,lookup,dl,block,record,btn,title
 const operational=window.PortfolioV3Operations(moduleHelpers),analysis=window.PortfolioV3Analysis(moduleHelpers),configuration=window.PortfolioV3Settings(moduleHelpers),events=window.PortfolioV3Events(moduleHelpers);
 const moduleFor=s=>events.sections.includes(s)?events:configuration.sections.includes(s)?configuration:analysis.sections.includes(s)?analysis:operational;
 const operations={sections:[...operational.sections,...analysis.sections,...configuration.sections,...events.sections],reset(){operational.reset();analysis.reset();configuration.reset();events.reset();},endpoint:s=>moduleFor(s).endpoint(s),render:(s,r)=>moduleFor(s).render(s,r),click:b=>moduleFor(section).click(b),change:e=>moduleFor(section).change(e),submit:f=>moduleFor(section).submit(f)};
-const routeSection=()=>{const k=location.hash.replace(/^#\/?/,'');return ['custodia','qualita',...operations.sections].includes(k)?k:'home';};
+const routeSection=()=>{const k=location.hash.replace(/^#\/?/,'');return ['custodia','qualita','dispositivi',...operations.sections].includes(k)?k:'home';};
 async function load(){
  if(locked)return;
  const token=++generation;controller?.abort();controller=new AbortController();const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]);
@@ -131,9 +142,9 @@ async function load(){
   const s=await get('/status',signal);if(s.schema!==3||s.status!=='staging'||s.productionReady!==false)throw Error('Ambiente di prova non verificato.');
   if(s.capabilities?.hostedPilot)banner='<div class="stage-banner"><strong>Collaudo remoto — solo dati sintetici</strong><p>Non inserire dati reali. Salvataggi cifrati su archivio separato; nessun collegamento con Excel.</p></div>';
   if(section==='custodia'||section==='home'||operations.sections.includes(section)){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
-  const r=section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
+  const r=section==='dispositivi'?await get('/devices',signal):section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
   if(token!==generation)return;
-  view(section==='home'?home(r):section==='qualita'?quality(r):section==='custodia'?custody():operations.render(section,r));
+  view(section==='dispositivi'?deviceView(r):section==='home'?home(r):section==='qualita'?quality(r):section==='custodia'?custody():operations.render(section,r));
   if(uncertain){PortfolioUI.notify('Verifica l’archivio: una conferma precedente non ha restituito un esito certo.','error');uncertain=false;}
  }catch(e){if(token===generation)view(title('Dati non disponibili')+'<p role="alert">'+E(e.message)+'</p><p>Nessun passaggio automatico al gestionale v2.</p>');}
  finally{if(token===generation)app.removeAttribute('aria-busy');}
@@ -167,6 +178,7 @@ app.addEventListener('click',e=>{
  const b=e.target.closest('[data-stage-action]');if(!b||locked)return;
  const action=b.dataset.stageAction;
  if(action==='reload'||action==='cancel'){load();return;}
+ if(section==='dispositivi'&&action==='device-invite'){deviceAction('invite');return;}
  if(operations.sections.includes(section)){operations.click(b);return;}
  if(!inventory||section!=='custodia')return;
  if(action==='mapping'){editor={kind:'mapping',id:Number(b.dataset.id)};renderEditor();return;}
@@ -185,7 +197,7 @@ app.addEventListener('change',e=>{
  select.replaceChildren(new Option('Non documentato',''),...relationOptions(Number(e.target.value)).map(([k,t])=>new Option(t,k)));
  select.dispatchEvent(new Event('change',{bubbles:true}));
 });
-app.addEventListener('submit',e=>{if(operations.sections.includes(section)){e.preventDefault();operations.submit(e.target);return;}if(['stage-editor','stage-confirm'].includes(e.target.id)){e.preventDefault();submit(e.target);}});
+app.addEventListener('submit',e=>{if(section==='dispositivi'&&e.target.hasAttribute('data-device-revoke')){e.preventDefault();deviceAction('revoke',e.target);return;}if(operations.sections.includes(section)){e.preventDefault();operations.submit(e.target);return;}if(['stage-editor','stage-confirm'].includes(e.target.id)){e.preventDefault();submit(e.target);}});
 window.addEventListener('hashchange',()=>{if(!locked)load();});
 window.addEventListener('pagehide',()=>{controller?.abort();inventory=null;editor=null;preview=null;operations.reset();app.replaceChildren();});
 window.addEventListener('pageshow',e=>{if(e.persisted)load();});

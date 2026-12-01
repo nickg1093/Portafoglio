@@ -30,3 +30,5 @@ Storni societari complessi, rendimenti individuali di flussi non monetari non va
 - Collaudi completi 46743382431 e 46743589976 superati. Modalità hosted pilot separata, esclusivamente sintetica, con avvio subordinato al ripristino, HTTPS/host e sessione passkey, nessun accesso alle API legacy o a Excel. Non abilitata sul servizio attivo. Richiede un servizio Render distinto con hostname portafoglio-pilot*.onrender.com e repository di test dedicata. Test in CI; nessuna prova Render effettiva.
 
 - Pilot: registrazione iniziale passkey e contatore WebAuthn archiviati cifrati prima della conferma; codice di bootstrap non riutilizzabile dopo riavvio, nessuna copia manuale di PASSKEYS nel pilot. Gestione di ulteriori dispositivi e revoca durevole ancora da completare. La configurazione legacy resta invariata.
+
+- Pilot: inviti monouso con autorità dell'emittente, persistenza prima della conferma, revoca durevole di altri dispositivi (non l'ultimo o il dispositivo corrente), annullamento delle sessioni e degli inviti del dispositivo revocato. UI dispositivi separata. In collaudo; il vero WebAuthn remoto resta da verificare.

@@ -22,6 +22,14 @@ const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-sn
   mode='fail';await assert.rejects(()=>store.advanceCounter(c.id,1,2),/REMOTE_UNCERTAIN/);assert.equal(session.state().status,'recovery_required');
   session.close();session=await start(opts);store=createStore(session);assert.equal((await store.list())[0].counter,1);
   assert.equal(await session.read(db=>db.prepare("SELECT count(*) n FROM audit_log WHERE entity='device' AND action='enroll'").get().n),1);
-  console.log('PASS: durable initial passkey enrollment, restart, counter compare-and-swap, duplicate bootstrap prevention and remote failure suspension');
+  mode='ok';const actor=id=>'passkey:'+crypto.createHash('sha256').update(id).digest('hex'),owner=actor(c.id),second={...c,id:'second',name:'Second'};
+  await assert.rejects(()=>store.enrollInvited(second,actor('unknown')),/ISSUER_REVOKED/);
+  await store.enrollInvited(second,owner);assert.equal((await store.list()).length,2);
+  await assert.rejects(()=>store.revoke(owner,owner),/REVOCATION_INVALID/);
+  await store.revoke(actor(second.id),owner);assert.equal((await store.list()).length,1);
+  await assert.rejects(()=>store.enrollInvited({...c,id:'third'},actor(second.id)),/ISSUER_REVOKED/);
+  await assert.rejects(()=>store.enrollInvited(second,owner),/DUPLICATE/);
+  session.close();session=await start(opts);store=createStore(session);assert.equal((await store.list()).length,1);assert.equal((await store.list())[0].id,c.id);
+  console.log('PASS: durable enrollment, counter, invitation authority, restart, revocation and remote failure suspension');
  }finally{db?.close();session?.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

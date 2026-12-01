@@ -73,7 +73,7 @@ function sameOrigin(req, res, next) {
   next();
 }
 
-const session = (req) => pilotConfig&&pilotArchive?.state().status==='recovery_required'?null:auth.checkSession(req.cookies[COOKIE]);
+const session = req=>{const s=auth.checkSession(req.cookies[COOKIE]);if(!pilotConfig)return s;return pilotArchive?.state().status!=='recovery_required'&&s&&pk.isActiveActor(s.actor)?s:null;};
 function requireAuth(req, res, next) {
   if (session(req)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ errore: 'Sessione scaduta: accedi di nuovo.' });
@@ -141,13 +141,14 @@ app.post('/auth/login/verify', sameOrigin, json, async (req, res) => {
 });
 app.post('/auth/register/options', sameOrigin, json, async (req, res) => {
   if (!auth.loginAllowed(req.ip)) return res.status(429).json({ errore: 'Troppi tentativi. Riprova più tardi.' });
-  if (!pk.useCode(req.body.code)) {
+  const authorization=pk.useCode(req.body.code);
+  if (!authorization) {
     auth.loginFailed(req.ip);
     console.warn(`[registrazione] codice errato da ${req.ip}`);
     await slow();
     return res.status(403).json({ errore: 'Codice non valido o scaduto.' });
   }
-  const { opts, key } = await pk.registrationOptions(RP_ID, req.body.name);
+  const { opts, key } = await pk.registrationOptions(RP_ID, req.body.name, authorization);
   chalCookie(res, key);
   res.json(opts);
 });
@@ -554,10 +555,18 @@ async function finishStartup(){
   pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
   await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive));
   const {createRouter}=require('./lib/custody-api');
+  app.get('/api/v3/devices',requireAuth,(req,res)=>{if(Object.keys(req.query).length)return res.status(400).json({errore:'Parametri non validi.'});res.json({devices:pk.durableDevices(),current:session(req).actor});});
+  app.post('/api/v3/devices/invite',requireAuth,json,(req,res)=>{if(Object.keys(req.query).length||!req.is('application/json')||!req.body||Array.isArray(req.body)||Object.keys(req.body).length)return res.status(400).json({errore:'Richiesta non valida.'});try{res.json({code:pk.newInvite(session(req).actor),expiresMinutes:10});}catch{res.status(409).json({errore:'Invito non disponibile.'});}});
+  app.post('/api/v3/devices/revoke',requireAuth,json,async(req,res)=>{
+   const s=session(req),b=req.body;
+   if(Object.keys(req.query).length||!req.is('application/json')||!b||Array.isArray(b)||Object.keys(b).some(k=>!['actor','confirm'].includes(k))||b.confirm!==true||!/^passkey:[a-f0-9]{64}$/.test(b.actor??'')||b.actor===s.actor)return res.status(400).json({errore:'Revoca non valida.'});
+   try{await pk.revokeDurable(b.actor,s.actor);auth.destroyActorSessions(b.actor);res.json({ok:true});}
+   catch{res.status(503).json({errore:'Revoca non confermata. Verificare lo stato prima di ripetere.'});}
+  });
   app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req)}));
   for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{
    if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
-   if(url==='/v3')return res.type('html').send(fs.readFileSync(path.join(PRIVATE,file),'utf8').replace('<a class="btn" href="/">V2</a>','<form method="post" action="/logout"><button type="submit" class="btn">Esci</button></form>'));
+   if(url==='/v3')return res.type('html').send(fs.readFileSync(path.join(PRIVATE,file),'utf8').replace('<a class="btn" href="/">V2</a>','<a class="btn" href="#/dispositivi">Dispositivi</a><form method="post" action="/logout"><button type="submit" class="btn">Esci</button></form>'));
    res.sendFile(path.join(PRIVATE,file));
   });
  }
