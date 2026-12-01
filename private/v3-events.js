@@ -54,7 +54,7 @@ window.PortfolioV3Events=H=>{
   H.setLocked(true);app.setAttribute('aria-busy','true');
   try{const p=await get('/event-impact?revision='+encodeURIComponent(data.revision)+'&movementId='+id);if(p.status!=='review_required'||p.writeSupported!==false||p.approval!==null)throw Error('Analisi non disponibile.');if(H.current()==='eventi'){impact=p;impactView();}}
   catch(e){PortfolioUI.notify(e.message,'error');}
-  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\\/?/,'')||'home')!==H.current())H.load();}
+  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
  }
  function basisTransferForm(){
   mode='transfer-basis';const eligible=data.instruments.filter(i=>i.instrumentType==='Azione'&&i.currency==='EUR'&&i.quotation==='Unità');
