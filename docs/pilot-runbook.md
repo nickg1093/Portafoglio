@@ -25,6 +25,8 @@ Non impostare ONEDRIVE_URL, LOCAL_XLSX, XLSX_PASSWORD, EXCEL_TOKEN, PASSKEYS, PO
 
 Mercati (facoltativo per il primo collaudo pilot): PORTAFOGLIO_PILOT_MARKET=1, MARKET_CACHE_REPO, MARKET_CACHE_TOKEN e MARKET_CACHE_KEY, con repository, token e chiave distinti da quelli dell'archivio. Usare dati di mercato pubblici; verificare copertura e freschezza, non soltanto esito del ciclo. Nessun aggiornamento del solo mercato deve produrre un commit dell'archivio finanziario.
 
+La cache pubblica esistente è aggiornata dal workflow `Market cache refresh`, pianificato alle 20:17 UTC nei giorni feriali. Le sue credenziali rimangono nei Repository Secrets. Il servizio pilota di questo collaudo usa solo l'archivio sintetico dedicato.
+
 ## Gate prima della produzione
 
 - Verificare effettivo login/registrazione/revoca da browser sul pilot, operazioni ordinarie sintetiche, riavvio e recupero, concorrenza, perdita della risposta remota, limiti di memoria e latenza. Esito incerto: sospendere e verificare prima di ripetere una registrazione.

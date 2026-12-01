@@ -1,6 +1,8 @@
-name: Market cache initial data
+name: Market cache refresh
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 20 * * 1-5'
 permissions:
   contents: read
 concurrency:
