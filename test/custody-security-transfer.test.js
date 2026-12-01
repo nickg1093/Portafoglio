@@ -42,5 +42,21 @@ assert.throws(()=>custody.inspect(db),/CUSTODY_TRANSFER_BASIS/);
 db.prepare('UPDATE movements SET price=? WHERE id=1').run(first.price);db.prepare('UPDATE movement_custody SET movement_revision=? WHERE movement_id=1').run(custody.revision(first));
 const audit=db.prepare("SELECT id,after_json FROM audit_log WHERE entity=? ORDER BY id LIMIT 1").get(custody.SECURITY_TRANSFER);db.prepare("UPDATE audit_log SET after_json='{}' WHERE id=?").run(audit.id);
 assert.throws(()=>custody.inspect(db),/CUSTODY_TRANSFER_EVIDENCE/);db.prepare('UPDATE audit_log SET after_json=? WHERE id=?').run(audit.after_json,audit.id);
+
+// Completed cross-broker transfer with historical transit. No cash, no tax
+// realization, no transfer of opening fiscal losses.
+const third={...request,from:2,to:3,date:'2026-11-30',receivedOn:'2026-12-01',quantity:'3',cost:'400',receivedCost:'400',sourceRef:'Terza uscita',receiptRef:'Terza ricezione',fiscalBasisRef:'Attestazione fiscale e costo ricevuto',confirmFiscalContinuity:true,revision:read().revision};
+assert.throws(()=>transfer.preview(db,{...third,receivedCost:'401'},now),/Costo ricevuto diverso/);
+assert.throws(()=>transfer.preview(db,{...third,confirmFiscalContinuity:false},now),/continuità fiscale/);
+assert.throws(()=>transfer.preview(db,{...third,receivedOn:'2026-11-29'},now),/precedente/);
+const tp=transfer.preview(db,third,now);transfer.commit(db,third,tp.approval,now);
+r=custody.inspect(db);assert.equal(r.transit.length,0);assert.deepEqual(r.aggregate,initial.aggregate);assert.deepEqual(r.accountFlows,initial.accountFlows);assert.equal(r.positions.find(x=>x.depositId===3).qty,'3');assert.equal(r.positions.find(x=>x.depositId===3).cost,'400');
+const ctx=acc.context(db),between=acc.at(db,ctx,'2026-11-30');assert.equal(between.transit.length,1);assert.equal(between.transit[0].cost,'400');assert.equal(between.aggregate[0].qty,'15');assert.equal(between.aggregate[0].cost,'2000');
+assert.equal(summary(db,{now}).securities.value,null);assert.equal(summary(db,{now}).securities.cost,'2000');assert.equal(summary(db,{now}).aggregate[0].value,null);assert.equal(summary(db,{now}).total,null);
+const hr=report('securities');assert.equal(hr.points.at(-1).value,null);assert.equal(hr.points.at(-1).transit.length,1);assert.equal(hr.performance.net.profit,null);
+const cf=fiscal.list(db,{now});const legs=cf.rows.filter(x=>x.operation.startsWith('Trasferimento titoli')&&[tp.payload.out.id,tp.payload.in.id].includes(x.movementId));assert.equal(legs.length,2);assert.deepEqual(legs.map(x=>x.relationshipId).sort(),[1,2]);assert.ok(legs.every(x=>x.gross==='0'&&x.netEffective==='0'));
+const historicalFiscal=fiscal.list(db,{now:'2026-11-30T12:00:00Z'});assert.equal(historicalFiscal.rows.filter(x=>[tp.payload.out.id,tp.payload.in.id].includes(x.movementId)).length,1);
+const rows=ctx.entries.filter(e=>e.movement.operation_date<='2026-11-30');assert.throws(()=>custody.replayCustody(ctx.instruments,rows,{...ctx,knownTransferIds:new Set()}),/CUSTODY_TRANSFER_PAIR/);
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
+
 console.log('PASS: atomic same-relationship security transfers, exact partial/full basis carry, no cash/tax realization, history and scenario integration, rollback and stale evidence rejection');
