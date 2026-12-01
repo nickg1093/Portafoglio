@@ -65,7 +65,7 @@ function renderEditor(){
  const {kind,row,id}=editor,r=inventory;
  let fields='';
  if(kind==='mapping'){
-  const movements=r.movements.filter(m=>m.instrumentId===id&&!m.transferId&&!m.corporateId);
+  const movements=r.movements.filter(m=>m.instrumentId===id&&!m.transferId&&!m.corporateId&&!m.mergerId);
   fields='<p>Per ciascun movimento seleziona il deposito documentato oppure la revoca. I movimenti già associati mantengono il valore corrente finché non vengono modificati. Le associazioni obsolete richiedono una nuova fonte.</p>'+movements.map(m=>'<div class="stage-record" data-movement="'+m.id+'"><strong>'+E(date(m.date)+' · '+m.operation+' · #'+m.id)+'</strong>'+dl([['Quantità',number(m.quantity)],['Conto',lookup(r.accounts,m.accountId)],['Stato',m.mappingStale?'Da riconfermare':m.depositId!=null?'Associato':'Non associato']])+select('Deposito','deposit_'+m.id,opts(r.deposits),m.depositId,false)+field('Fonte documentale','source_'+m.id,m.mappingSource??'',false,'maxlength="500"')+'</div>').join('');
  }else{
   if(kind==='account'){
@@ -87,7 +87,7 @@ function makePlan(form){
  const data=new FormData(form),v=k=>String(data.get(k)??'').trim(),id=k=>v(k)?Number(v(k)):null;
  const {kind,row}=editor;let changes=[];
  if(kind==='mapping'){
-  for(const m of inventory.movements.filter(m=>m.instrumentId===editor.id&&!m.transferId&&!m.corporateId)){
+  for(const m of inventory.movements.filter(m=>m.instrumentId===editor.id&&!m.transferId&&!m.corporateId&&!m.mergerId)){
    const d=id('deposit_'+m.id),source=v('source_'+m.id);
    if(d==null&&m.depositId==null)continue;
    if(d===m.depositId&&!m.mappingStale&&source===(m.mappingSource??''))continue;
