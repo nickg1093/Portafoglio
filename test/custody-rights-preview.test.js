@@ -43,21 +43,24 @@ const fp=preview(db,{...taxPlan,fiscalEvidence},now);assert.equal(fp.fiscal.read
 assert.throws(()=>preview(db,{...b,fiscalEvidence},now),/divergenti/);
 assert.throws(()=>preview(db,{...taxPlan,fiscalEvidence:[{...fiscalEvidence[0],actions:[{...fiscalEvidence[0].actions[0],lossUsed:'1'},fiscalEvidence[0].actions[1]]},fiscalEvidence[1]]},now),/non nulli/);
 assert.equal(snapshot(),before);assert.equal(db.isTransaction,false);db.exec('PRAGMA query_only=OFF');
-const plan={...taxPlan,fiscalEvidence,actor:'Operatore sintetico',reason:'Ciclo chiuso documentato',confirmNotPreviouslyRecorded:true};
+const deferred=process.argv.includes('--deferred'),settled='2026-12-01';
+const plan={...taxPlan,...(deferred?{confirmSettlement:true,deposits:taxPlan.deposits.map(l=>({...l,actions:l.actions.map(a=>a.type==='exercise'?{...a,settlementDate:settled}:a)}))}:{}),fiscalEvidence,actor:'Operatore sintetico',reason:'Ciclo chiuso documentato',confirmNotPreviouslyRecorded:true};
 const approved=preview(db,plan,now);assert.equal(approved.writeSupported,true);assert.equal(approved.cashReady,true);
+if(deferred){assert.equal(approved.cashFlows[0].date,settled);assert.throws(()=>preview(db,{...plan,confirmSettlement:false},now),/differito/);assert.throws(()=>preview(db,{...plan,deposits:plan.deposits.map(l=>({...l,actions:l.actions.map(a=>a.type==='exercise'?{...a,settlementDate:'2026-12-02'}:a)}))},now),/differito/);}
 assert.throws(()=>commit(db,{...plan,reason:'Altro'},approved.approval,now),/conferma/);
-db.exec("INSERT INTO movements(id,operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES(90,'2026-11-28',1,'2026-11-28',1,'Prelievo','201')");
+db.exec("INSERT INTO movements(id,operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES(90,'"+(deferred?settled:'2026-11-28')+"',1,'"+(deferred?settled:'2026-11-28')+"',1,'Prelievo','201')");
 assert.throws(()=>preview(db,{...plan,revision:context(db).revision},now),/duplicato/);db.prepare('DELETE FROM movements WHERE id=90').run();assert.equal(snapshot(),before);
 db.exec("CREATE TRIGGER fail_rights BEFORE INSERT ON movements WHEN NEW.operation='Scadenza diritti' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
 assert.throws(()=>commit(db,plan,approved.approval,now),/forced rollback/);assert.equal(snapshot(),before);db.exec('DROP TRIGGER fail_rights');
 const saved=commit(db,plan,approved.approval,now);assert.equal(saved.status,'staged');const r=custody.inspect(db);
 assert.deepEqual(r.aggregate.map(p=>[p.qty,p.cost]),[['18','2001'],['3','30'],['0','0']]);
 assert.equal(require('../lib/custody-accounting').list(db,{now}).liquidity.value,'7969');
+if(deferred){const ac=require('../lib/custody-accounting'),ctx=context(db),mid=ac.at(db,ctx,'2026-11-30');assert.equal(mid.liquidity.value,'8170');assert.equal(mid.pendingSettlement.length,2);assert.equal(mid.aggregate[0].qty,'18');assert.equal(ac.at(db,ctx,settled).pendingSettlement.length,0);}
 assert.throws(()=>commit(db,plan,approved.approval,now),/Archivio cambiato/);assert.throws(()=>preview(db,{...plan,revision:context(db).revision},now),/già registrato/);
 const fiscalRows=require('../lib/custody-fiscal').list(db,{now}).rows.filter(r=>custody.rightsOps.has(r.operation));assert.equal(fiscalRows.length,9);assert.ok(fiscalRows.every(r=>r.effective==='0'&&r.netEffective===r.gross&&r.evidenceStatus==='documented'));
 const inv=require('../lib/custody-register').inventory(db),leg=inv.movements.find(m=>m.id===saved.id);assert.equal(leg.rightsId,saved.id);
 assert.throws(()=>require('../lib/custody-register').preview(db,{revision:inv.revision,actor:'A',reason:'R',changes:[{kind:'mapping',action:'upsert',record:{movement_id:leg.id,deposit_id:2,movement_revision:leg.revision,source:'Altro'}}]},now),/protette/);
 db.exec('BEGIN');db.prepare('DELETE FROM audit_log WHERE entity=?').run(custody.RIGHTS);assert.throws(()=>custody.inspect(db),/PREVIEW_ONLY/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE movements SET quantity='999' WHERE id=?").run(saved.id);assert.throws(()=>custody.inspect(db),/AUDIT/);db.exec('ROLLBACK');
-db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('2026-11-28',99,'2026-11-28',1,'Prelievo','201')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CASH/);db.exec('ROLLBACK');
+db.exec('BEGIN');db.exec("INSERT INTO movements(operation_date,sequence_no,settlement_date,account_id,operation,amount_eur) VALUES('"+(deferred?settled:'2026-11-28')+"',99,'"+(deferred?settled:'2026-11-28')+"',1,'Prelievo','201')");assert.throws(()=>custody.inspect(db),/DUPLICATE_CASH/);db.exec('ROLLBACK');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();console.log('PASS: documented rights assignment, partial exercise/sale, explicit expiry, cost and cash conservation, pending rights and read-only rejection paths');

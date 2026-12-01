@@ -221,3 +221,9 @@ Collaudo conclusivo 9f.2: https://github.com/nickg1093/Portafoglio/actions/runs/
 ## 9.R.3d.9f.3 — Frazioni e conguagli con accredito differito già avvenuto (in collaudo)
 
 Estensione dei moduli frazioni e concambi misti. Data dell'evento distinta dalla data valuta comune dei soli flussi monetari, stessa annualità 2021–2026 e accredito effettivo documentato. Le gambe senza denaro conservano la data dell'evento. Costo e quantità alla data evento, liquidità e proiezione fiscale delle gambe monetarie alla data accredito. Saldi intermedi senza anticipazione e totale patrimoniale sospeso durante il regolamento, vincoli audit e duplicati alla data valuta, conservazione delle regole fiscali documentali. Test separati contestuali/differiti, rollback e storico. Non supportati incassi ancora pendenti, più date per evento, regolamenti tra annualità o conguagli a debito. Nessuna certificazione reale.
+
+Collaudo conclusivo 9f.3: https://github.com/nickg1093/Portafoglio/actions/runs/46735308352 (72 passaggi).
+
+## 9.R.3d.9f.4 — Regolamenti differiti dei diritti, ciclo documentato (in collaudo)
+
+Esercizio e vendita dei diritti: quantità e costo alla data operazione, pagamento/incasso alla data valuta effettiva, anche distinta per azione e deposito. Conferma documentale, stessa annualità 2021–2026, date non future, manifest con data valuta vincolata al replay e audit. Gambe non monetarie invarianti. Proiezione fiscale alla data valuta e verifica del pool; rendimento con blocchi temporali durante il regolamento, senza inferire valore dei flussi non monetari. UI con attestazione e data valuta. Test separati esercizio differito a base zero e vendita imponibile dopo scadenza, rollback e duplicati. Restano ciclo ancora aperto, regolamento futuro/ignoto, attribuzione a diversa data fiscale documentale, annualità diverse e riconciliazione reale.

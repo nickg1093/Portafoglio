@@ -65,7 +65,9 @@ jobs:
       - run: node test/custody-capital-lifecycle.test.js
       - run: node test/custody-capital-replay.test.js
       - run: node test/custody-rights-preview.test.js
+      - run: node test/custody-rights-preview.test.js --deferred
       - run: node test/custody-rights-taxable.test.js
+      - run: node test/custody-rights-taxable.test.js --deferred
       - run: node test/custody-fraction-preview.test.js
       - run: node test/custody-fraction-preview.test.js --deferred
       - run: node test/custody-merger-replay.test.js
