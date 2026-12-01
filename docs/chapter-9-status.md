@@ -136,10 +136,16 @@ Caso ristretto: azione EUR con unità intere iniziali, stesso ISIN, raggruppamen
 
 Collaudo 6a–6c: https://github.com/nickg1093/Portafoglio/actions/runs/46698225970.
 
-## 9.R.3d.6d–6f — Fiscalità, rendimenti e persistenza delle frazioni (in collaudo)
+## 9.R.3d.6d–6f — Fiscalità, rendimenti e persistenza delle frazioni (collaudo sintetico superato)
 
 Evidenze fiscali per tutti i depositi, ordine esplicito coerente con le gambe, costo fiscale coincidente, trattamento ordinario documentato per redditi diversi, ritenute e perdite create/usate riconciliate con lo zainetto antecedente. Replay fiscale dell'intero archivio in sola lettura, nessun effetto retroattivo non riconciliato, confronto integrale delle proiezioni e trasferimenti prima/dopo scrittura. Accredito positivo nel perimetro titoli e interno nel patrimonio, benchmark escluso se attraversa l'evento, TWR subordinato a checkpoint. Salvataggio locale atomico con audit, controllo duplicato e saldi, protezione delle gambe, identità, storico e fiscalità. Test di rollback, zainetto, manomissione e rendimenti. Restano API/PWA, casi con basi divergenti, conguagli di fusione e regolamenti differiti. Nessuna certificazione reale.
 
-## 9.R.3d.6g — API e interfaccia PWA liquidazione frazioni (in collaudo)
+## 9.R.3d.6g — API e interfaccia PWA liquidazione frazioni (collaudo sintetico superato)
 
 API locali /fractions/preview e /commit, protezioni sessione e approvazione lato server, registro Eventi e condizioni. Modulo italiano per quantità intere, frazione razionale ridotta, costi, accrediti, ordine e trattamento fiscale documentati; anteprima senza scritture possibile anche senza evidenze fiscali, conferma separata solo dopo quadrature. Test HTTP e Chrome, coesistenza con eventi precedenti. Nessuna promozione produttiva. Collaudo dei motori 6d–6f: https://github.com/nickg1093/Portafoglio/actions/runs/46700642911.
+
+Collaudo conclusivo 6a–6g: https://github.com/nickg1093/Portafoglio/actions/runs/46701285054.
+
+## 9.R.3d.7a–7c — Concambio con conguaglio monetario (in collaudo)
+
+Anteprima e replay opt-in di concambio tra azioni unitarie EUR con ISIN distinti; rapporto rappresentabile entro 18 decimali, intera posizione originaria per deposito, costo originario ripartito documentalmente tra azioni ricevute e parte monetaria, nessuna ripartizione presunta. Coppie adiacenti dedicate, copertura di tutti i depositi, risultato economico sul conguaglio, accredito effettivo distinto da spese e ritenute, conto del medesimo rapporto, regolamento contestuale, riferimenti univoci nel singolo evento. Verifica posizioni, costo aggregato e flussi per conto. Nessuna scrittura o qualificazione fiscale, nessuna fusione con pagamento a debito o frazione non rappresentabile. Restano fiscalità, rendimento, saldo/duplicati storici, persistenza e API/PWA.

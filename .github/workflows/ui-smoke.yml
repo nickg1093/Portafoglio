@@ -51,6 +51,7 @@ jobs:
       - run: node test/custody-security-transfer.test.js
       - run: node test/custody-corporate.test.js
       - run: node test/custody-merger-preview.test.js
+      - run: node test/custody-merger-cash-preview.test.js
       - run: node test/custody-spinoff-preview.test.js
       - run: node test/custody-spinoff-replay.test.js
       - run: node test/custody-capital-preview.test.js
