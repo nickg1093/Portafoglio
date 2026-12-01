@@ -78,3 +78,14 @@ for(const id of [1,2])assert.equal(sg['instrument:'+id].net.xirr.reason,'VALORE_
 sg=spin([{id:1,asset_class:'A'},{id:2,asset_class:'B'}],spinRows);assert.equal(sg['class:A'].net.profit,null);assert.equal(sg.securities.net.profit,'10');
 for(const rows of [[spinRows[0]], [spinRows[0],mergerRows[1]], [mergerRows[0],spinRows[1]],[spinRows[0],{...spinRows[1],gross:'1'}]])assert.equal(spin(instruments,rows).securities.net.xirr.reason,'CONCAMBIO_NON_RICONCILIATO');
 console.log('PASS: spin-off aggregate performance, individual and cross-class scope guards, mixed event types rejected');
+
+ // A cash return is a distribution for securities and internal for total wealth.
+const capPeriod={start:'2025-01-01',end:'2026-01-01'},capRows=[row(1,capPeriod.end,'Rimborso parziale capitale','100','98',{actual:'2',accountId:7})];
+const capVal=(end,before)=>({start:'1000',end,basis:'market',verified:true,source:'Synthetic market valuations',...(before==null?{}:{checkpoints:[{key:'2026-01-01:1',before}]})});
+const capPerf=performanceReport({instruments:[instruments[0]],fiscal:{rows:capRows},period:capPeriod,valuations:{'instrument:1':{complete:true,gross:capVal('900','1000'),net:capVal('900','998')},portfolio:{complete:true,net:capVal('998')}}}).groups;
+assert.equal(capPerf['instrument:1'].gross.profit,'0');assert.equal(capPerf['instrument:1'].gross.xirr.value,'0');assert.equal(capPerf['instrument:1'].gross.twr.value,'0');
+assert.equal(capPerf['instrument:1'].net.profit,'-2');assert.equal(capPerf['instrument:1'].net.xirr.value,'-0.002');assert.equal(capPerf['instrument:1'].net.twr.value,'-0.002');
+assert.equal(capPerf.portfolio.net.profit,'-2');assert.equal(capPerf.portfolio.net.xirr.value,'-0.002');assert.equal(capPerf.portfolio.net.twr.value,'-0.002');
+const capMissing=performanceReport({instruments:[instruments[0]],fiscal:{rows:capRows},period:capPeriod,valuations:{'instrument:1':{complete:true,net:capVal('900')}}}).groups;
+assert.equal(capMissing['instrument:1'].net.twr.reason,'VALUTAZIONE_PRE_FLUSSO_MANCANTE');
+console.log('PASS: capital return counted once, gross/net and portfolio internal flow, TWR checkpoint required');

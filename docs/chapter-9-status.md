@@ -90,6 +90,10 @@ Registro separato custody_spinoff_v1, con digest di conferma, audit legato a tut
 
 Collaudo conclusivo 9.R.3d.3a–3g: https://github.com/nickg1093/Portafoglio/actions/runs/46688203081 (API e Chrome inclusi).
 
-## 9.R.3d.4a–4c — Anteprima e replay del rimborso parziale di capitale (in collaudo)
+## 9.R.3d.4a–4c — Anteprima e replay del rimborso parziale di capitale (collaudo sintetico superato)
 
 Caso ristretto: strumento unitario EUR, quantità invariata, accredito già regolato in data evento, conto monetario EUR dello stesso rapporto amministrato, tutti i depositi documentati, riduzione di costo pari al lordo e non superiore al costo residuo. Ritenuta effettiva e netto espliciti, quadratura in centesimi; nessuna inferenza fiscale, nessun realizzo né provento ordinario contabile, nessuna compravendita fittizia. Replay opt-in verifica posizione e flussi monetari per conto, anche se condiviso, in memoria. Test di vendita successiva, evidenze, limiti e query_only. Restano integrazione fiscale, rendimenti, persistenza e UI. Non supportati rimborsi con annullamento di unità, nominale variabile, eccedenza del costo, valuta diversa o regolamento differito.
+
+## 9.R.3d.4d–4e — Fiscalità documentata e rendimenti dei rimborsi di capitale (in collaudo)
+
+Anteprima contabile anche con ritenute registrate non nulle; la proiezione fiscale abilitata al futuro salvataggio è limitata a costo fiscale pregresso/residuo documentati coincidenti con la contabilità, restituzione di capitale pari al lordo e imponibili, ritenute, perdite create/usate pari a zero documentato. Non è una classificazione fiscale automatica. Il rimborso è flusso positivo nel perimetro titoli e interno nel patrimonio complessivo; il TWR richiede checkpoint documentati, non una chiusura giornaliera inventata. Incassi storici comprendono il capitale restituito senza classificarlo come reddito ordinario. La serie di riferimento attraversata dall'evento è esclusa finché non riconciliata. Collaudo 4a–4c: https://github.com/nickg1093/Portafoglio/actions/runs/46689009560.
