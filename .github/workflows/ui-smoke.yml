@@ -47,6 +47,7 @@ on:
       - 'lib/custody-fiscal.js'
       - 'tools/custody-fiscal.js'
       - 'test/custody-fiscal.test.js'
+      - 'test/custody-transfer.test.js'
       - 'tools/custody-finance.js'
       - 'test/custody-finance.test.js'
       - 'tools/custody-accounting.js'
@@ -95,6 +96,7 @@ jobs:
       - run: node test/custody-accounting.test.js
       - run: node test/custody-finance.test.js
       - run: node test/custody-fiscal.test.js
+      - run: node test/custody-transfer.test.js
       - run: node test/fiscal.test.js
       - run: node test/fiscal-ledger.test.js
       - run: node test/fiscal-register.test.js
