@@ -1,0 +1,44 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {DatabaseSync}=require('node:sqlite'),reg=require('../lib/custody-register'),{inspect}=require('../lib/custody-ledger'),{openStaged,main}=require('../tools/custody-register');
+const now='2026-12-01T10:00:00Z',later='2026-12-01T10:01:00Z',dir=fs.mkdtempSync(path.join(os.tmpdir(),'custody-register-')),file=path.join(dir,'stage.db'),json=path.join(dir,'plan.json');
+let db;
+try{
+ db=new DatabaseSync(file);for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+ db.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'ETF','Synthetic','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency) VALUES(1,'A','EUR'),(2,'B','EUR'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-05',1,1,'Acquisto','10','10','0','0','0'),(2,'2026-01-06',1,'2026-01-06',1,2,'Acquisto','5','20','0','0','0'),(3,'2026-01-07',1,'2026-01-07',1,1,'Vendita','2','15','0','0','1.3')");
+ const inv=()=>reg.inventory(db),manifest=changes=>({revision:inv().revision,actor:'Operatore sintetico',reason:'Riconciliazione documentata',changes});
+ const up=(kind,record)=>({kind,action:'upsert',record:{...record,source:'Documento sintetico'}});
+ const mapping=(id,deposit)=>up('mapping',{movement_id:id,deposit_id:deposit,movement_revision:inv().movements.find(x=>x.id===id).revision});
+ const revoke=id=>({kind:'mapping',action:'revoke',record:{movement_id:id,movement_revision:inv().movements.find(x=>x.id===id).revision,source:'Revoca documentata'}});
+ const state=()=>JSON.stringify({inventory:inv(),audit:db.prepare('SELECT * FROM audit_log ORDER BY id').all(),moves:db.prepare('SELECT * FROM movements ORDER BY id').all()});
+ const original=state(),moves=JSON.stringify(db.prepare('SELECT * FROM movements ORDER BY id').all());
+ const base=[up('intermediary',{id:1,name:'Broker A'}),up('intermediary',{id:2,name:'Broker B'}),up('relationship',{id:1,intermediary_id:1,name:'Fisco A',regime:'amministrato'}),up('relationship',{id:2,intermediary_id:2,name:'Fisco B',regime:'amministrato'}),up('deposit',{id:1,intermediary_id:1,fiscal_relationship_id:1,name:'Deposito A'}),up('deposit',{id:2,intermediary_id:2,fiscal_relationship_id:2,name:'Deposito B'}),up('account',{account_id:1,intermediary_id:1,fiscal_relationship_id:1}),up('account',{account_id:2,intermediary_id:2,fiscal_relationship_id:2})];
+ assert.throws(()=>reg.preview(db,manifest([...base,mapping(1,1)]),now),/intero storico/);
+ assert.throws(()=>reg.preview(db,manifest([...base,mapping(1,1),mapping(2,2),mapping(3,2)]),now),/intermediari differenti/);
+ assert.throws(()=>reg.preview(db,manifest([up('intermediary',{id:1,name:'Broker'}),up('intermediary',{id:2,name:'broker'})]),now),/duplicata/);
+ const m=manifest([mapping(3,1),...base,mapping(2,2),mapping(1,1)]);
+ db.exec('PRAGMA query_only=ON');const p=reg.preview(db,m,now);assert.equal(p.complete,true);assert.equal(p.aggregate[0].cost,'180');assert.equal(p.aggregate[0].qty,'13');assert.equal(state(),original);db.exec('PRAGMA query_only=OFF');
+ assert.throws(()=>reg.commit(db,m,'wrong',now),/Conferma/);assert.equal(state(),original);
+ db.exec("CREATE TRIGGER test_fail BEFORE INSERT ON movement_custody WHEN NEW.movement_id=2 BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
+ assert.throws(()=>reg.commit(db,m,p.approval,later),/forced rollback/);assert.equal(state(),original);db.exec('DROP TRIGGER test_fail');
+ assert.equal(reg.commit(db,m,p.approval,later).changes,11);assert.equal(inspect(db).complete,true);assert.equal(JSON.stringify(db.prepare('SELECT * FROM movements ORDER BY id').all()),moves);
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_log WHERE actor='Operatore sintetico'").get().n,11);
+ assert.throws(()=>reg.commit(db,m,p.approval,later),/Archivio cambiato/);
+ assert.throws(()=>reg.preview(db,manifest([up('relationship',{id:1,intermediary_id:1,name:'Fisco A',regime:'dichiarativo'})]),now),/immutabile/);
+ assert.throws(()=>reg.preview(db,manifest([up('deposit',{id:3,intermediary_id:1,fiscal_relationship_id:2,name:'Altro'})]),now),/altro intermediario/);
+ assert.throws(()=>reg.preview(db,manifest([revoke(1)]),now),/intero storico/);
+ const rename=manifest([up('intermediary',{id:1,name:'Broker A aggiornato'})]),r=reg.preview(db,rename,now);
+ db.exec("UPDATE movements SET notes='rettifica' WHERE id=1");assert.throws(()=>reg.commit(db,rename,r.approval,later),/Archivio cambiato/);
+ assert.throws(()=>reg.preview(db,manifest([up('intermediary',{id:1,name:'Broker A aggiornato'})]),now),/riconfermare/);
+ const repair=manifest([mapping(1,1)]),rp=reg.preview(db,repair,now);reg.commit(db,repair,rp.approval,later);
+ const allRevoke=manifest([revoke(1),revoke(2),revoke(3)]);
+ // Unmapped v2 replay would merge the two accounts: reject, do not erase evidence.
+ assert.throws(()=>reg.preview(db,allRevoke,now),/Replay/);
+ assert.equal(inspect(db).complete,true);
+ const cliPlan=manifest([up('intermediary',{id:1,name:'Broker A nuovo'})]);fs.writeFileSync(json,JSON.stringify(cliPlan),{mode:0o600});
+ db.close();db=null;
+ const cp=main(['preview',file,json]);assert.equal(cp.status,'ready');assert.equal(main(['commit',file,json,cp.approval]).ok,true);
+ assert.equal(main(['inventory',file]).intermediaries[0].name,'Broker A nuovo');
+ process.env.PORTAFOGLIO_DB=file;assert.throws(()=>openStaged(file,true),/attivo/);delete process.env.PORTAFOGLIO_DB;
+ console.log('PASS: offline custody inventory, atomic batch, immutable identity, full mapping, audit actor, stale revision, forced rollback, local CLI, active archive guard');
+}finally{db?.close();fs.rmSync(dir,{recursive:true,force:true});}

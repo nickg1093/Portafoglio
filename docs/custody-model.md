@@ -26,3 +26,35 @@ Apre la sorgente in sola lettura, backup SQLite consistente, crea file esclusivo
 6. Verificare limiti dimensionali e memoria nella 9.R.4. Attuali limiti del replay parallelo: 100 strumenti, 2000 movimenti, 2000 righe per relazione; non dichiarato scalabile oltre tali soglie.
 
 La migrazione e i test sintetici non attestano completezza documentale, non risolvono ancora la fiscalità multi-rapporto e non implicano compatibilità di produzione.
+
+
+## 9.R.2b — Registro documentale di prova
+
+Gestione offline di una copia v3 con `tools/custody-register.js` (non esposto in HTTP). Tre comandi:
+```sh
+node tools/custody-register.js inventory copia-v3.db
+node tools/custody-register.js preview copia-v3.db piano.json
+node tools/custody-register.js commit copia-v3.db piano.json APPROVAL
+```
+
+Inventario con revisione SHA-256, identificativi di strumenti, conti, movimenti, mapping e relativa revisione. Preparare il piano in locale usando gli identificativi esatti. L'anteprima in transazione read-only restituisce modifiche prima/dopo, posizioni, cassa, lacune e digest di approvazione; non salva. La conferma richiede lo stesso piano, lo stesso archivio e il digest esatto, ricalcola in BEGIN IMMEDIATE e scrive l'intero lotto con audit o annulla tutto. Un nuovo timestamp di registrazione non invalida l'approvazione; una modifica di movimenti/anagrafica/mapping sì. Il piano non va pubblicato o caricato in GitHub: contiene dati personali. Anche inventario e anteprima sono informazioni riservate. Usare un archivio di prova indipendente in una cartella protetta, non un file attivo; il controllo contro PORTAFOGLIO_DB è una protezione aggiuntiva, non prova dell'assenza di altri processi.
+
+Manifesto JSON, esempio sintetico (sostituire tutti gli identificativi e revisioni dai dati locali):
+```json
+{
+  "revision": "REVISIONE_INVENTARIO",
+  "actor": "Operatore locale",
+  "reason": "Verifica con documentazione",
+  "changes": [
+    {"kind":"intermediary","action":"upsert","record":{"id":1,"name":"Broker A","source":"Documento A"}},
+    {"kind":"relationship","action":"upsert","record":{"id":1,"intermediary_id":1,"name":"Rapporto A","regime":"amministrato","source":"Documento A"}},
+    {"kind":"deposit","action":"upsert","record":{"id":1,"intermediary_id":1,"fiscal_relationship_id":1,"name":"Deposito A","source":"Documento A"}},
+    {"kind":"account","action":"upsert","record":{"account_id":1,"intermediary_id":1,"fiscal_relationship_id":1,"source":"Documento A"}},
+    {"kind":"mapping","action":"upsert","record":{"movement_id":1,"deposit_id":1,"movement_revision":"REVISIONE_MOVIMENTO","source":"Eseguito A"}}
+  ]
+}
+```
+
+L'esempio mapping va esteso a tutti i movimenti dello stesso strumento. Non dedurre associazioni automaticamente. I record possono essere presentati in qualsiasi ordine: la scrittura rispetta le dipendenze. I riferimenti incrociati e nomi duplicati vengono rifiutati. Si possono rettificare denominazione e fonte, non cambiare retroattivamente intermediario, regime o rapporto fiscale; la riconciliazione strutturale e le validità temporali saranno sviluppate nei blocchi successivi. Non si eliminano intermediari/rapporti/depositi/conti; un mapping si può revocare mediante kind=mapping, action=revoke, record con movement_id, movement_revision e source, solo se il replay completo resta coerente. Un deposito non acquisisce automaticamente la certificazione fiscale del conto. L'operatore locale è dichiarato, non autenticato; le API e l'identificazione tramite passkey restano da integrare. L'audit conserva record prima/dopo, fonte, motivazione, operatore e digest di approvazione.
+
+Il limite di 2000 modifiche per lotto e quelli del replay restano provvisori. Nessuna UI o API produttiva v3 attivata; il registro locale costituisce il primo strumento operativo di riconciliazione, da collegare alla PWA dopo l'integrazione dei consumer. Non modificare il database v2 o attivare v3 in produzione.
