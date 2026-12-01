@@ -13,7 +13,7 @@ const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-sn
   let bytes=await capture(src,key,id),n=1,revision=n.toString(16).padStart(40,'0'),writes=0;
   const transport={async read(){return {bytes,revision};},async publish(next,expected){assert.equal(expected,revision);writes++;bytes=next;revision=(++n).toString(16).padStart(40,'0');return {revision};}};
   const opts={transport,hex:key,id,tempRoot:dir};archive=await start(opts);
-  let release,entered,gate=new Promise(r=>entered=r);
+  let release,entered,gate=new Promise(r=>entered=r),partial=false;
   overlay=await createOverlay(archive,{tempRoot:dir,clock:()=>now,runtimeFactory:worker=>{
    assert.equal(worker.prepare('SELECT count(*) n FROM accounts').get().n,0);
    assert.equal(worker.prepare('SELECT count(*) n FROM devices').get().n,0);
@@ -21,6 +21,7 @@ const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-sn
    assert.equal(worker.prepare('SELECT ticker FROM instruments').get().ticker,'M1');
    return {async cycle(){
     assert.equal(worker.prepare('SELECT name FROM instruments').get().name,'Market scope');
+    if(partial)return {status:'ok',expected:1,mapped:1,results:[],cache:{pending:1,results:[{status:'failed'}]},restore:{missing:1}};
     await new Promise(r=>{release=r;entered();});
     createStore(worker).write([{...price,period:'2026-12-01',value:'101'}]);return {status:'ok',expected:1,mapped:1,results:[]};
    }};
@@ -32,6 +33,7 @@ const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-sn
   assert.equal(await archive.read(read),'100');await archive.mutate(db=>db.exec("UPDATE accounts SET name='SYNTHETIC UPDATED' WHERE id=1"));assert.equal(writes,1);
   release();assert.equal((await refresh).status,'ok');assert.equal(await archive.read(read),'101');assert.equal(writes,1);
   assert.equal(await archive.read(read,{base:true}),'100');
+  partial=true;const degraded=await overlay.cycle();assert.equal(degraded.status,'partial');assert.equal(degraded.cachePending,1);assert.equal(degraded.restoreMissing,1);assert.equal(degraded.cacheFailed,true);assert.equal(writes,1);
   await archive.mutate(db=>{assert.equal(read(db),'101');db.exec("UPDATE accounts SET name='SYNTHETIC CONFIRMED' WHERE id=1");});
   assert.equal(writes,2);assert.equal(await archive.read(read),'101');assert.equal(await archive.read(read,{base:true}),'100');
   await assert.rejects(()=>archive.mutate(db=>db.exec("DELETE FROM market_overlay.market_observations")),/readonly/i);assert.equal(writes,2);

@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: portafoglio-pilot
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORTAFOGLIO_HOSTED_PILOT
+        value: "1"
+      - key: PORTAFOGLIO_ARCHIVE_TEST_REPO
+        value: nickg1093/Portafoglio-archive-test
+      - key: PORTAFOGLIO_ARCHIVE_TEST_TOKEN
+        sync: false
+      - key: PORTAFOGLIO_ARCHIVE_TEST_KEY
+        sync: false
+      - key: SETUP_CODE
+        sync: false
+      - key: NODE_VERSION
+        value: "22"

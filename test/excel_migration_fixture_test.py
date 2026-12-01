@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -111,7 +112,7 @@ def main():
         failed=subprocess.run([sys.executable,str(ROOT/'tools/prepare_migration.py'),str(corrupt),str(faildir)],capture_output=True,text=True,env=env)
         assert failed.returncode==1 and json.loads((faildir/'migration-report.json').read_text())['status']=='blocked'
 
-        with sqlite3.connect(v1) as db:
+        with closing(sqlite3.connect(v1)) as db, db:
             db.executescript(SCHEMA.read_text(encoding='utf-8'))
             migrate(xlsx, db)
             assert db.execute('SELECT count(*) FROM movements').fetchone()[0] == 3
@@ -148,12 +149,12 @@ def main():
         assert all(c['status']=='pass' for c in result['checks'] if c['id']!='custody-mapping')
         assert original.read_bytes()==baseline
         assert hashlib.sha256(xlsx.read_bytes()).digest()==digest
-        with sqlite3.connect(original) as db:
+        with closing(sqlite3.connect(original)) as db, db:
             db.execute("UPDATE movements SET price='101' WHERE id=1")
         result=reconcile(xlsx,original)
         assert not result['technicalParity']
         assert [c['table'] for c in result['checks'] if c['status']=='blocked']==['movements']
-        with sqlite3.connect(original) as db:
+        with closing(sqlite3.connect(original)) as db, db:
             db.execute("UPDATE movements SET price='100' WHERE id=1")
             db.execute("UPDATE import_rows SET cached_json='{}' WHERE sheet='Movimenti' AND row_no=6")
         assert [c['table'] for c in reconcile(xlsx,original)['checks'] if c['status']=='blocked']==['import_rows']

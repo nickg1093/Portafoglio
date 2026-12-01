@@ -6,13 +6,13 @@ Il servizio attivo gestionefinanze.onrender.com non viene modificato. Il pilot u
 
 ## Unica configurazione iniziale dello storage di test
 
-1. Creare una repository privata GitHub denominata `Portafoglio-archive-test`, con branch principale main e README iniziale. Non usare Portafoglio o Portafoglio-cache.
+1. Verificare che `nickg1093/Portafoglio-archive-test` sia privata, con branch principale `main` e README iniziale. È stata predisposta il 1 dicembre 2026 per il collaudo sintetico.
 2. Creare un token fine-grained limitato esclusivamente alla repository di test, con permesso Contents read/write; conservare il token in un gestore password. Non incollarlo nelle chat, nel codice o nei log. Generare una chiave indipendente di 32 byte con un generatore crittografico (esempio locale: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`); conservare anche la chiave separatamente e non condividerla.
-3. Nella sessione locale impostare PORTAFOGLIO_ARCHIVE_TEST_REPO, PORTAFOGLIO_ARCHIVE_TEST_TOKEN e PORTAFOGLIO_ARCHIVE_TEST_KEY. Eseguire, dalla repository aggiornata con Node 22, `node tools/archive-remote-smoke.js --confirm-synthetic`. Il programma crea e verifica due revisioni cifrate, recupera il database dopo riavvio e rifiuta una revisione obsoleta. Non stampa token, chiavi o dati patrimoniali. Se si interrompe dopo la pubblicazione, non rilanciarlo su un archivio non vuoto: verificare lo stato con l'operatore, senza cancellare o sovrascrivere.
+3. Nella sessione locale impostare `PORTAFOGLIO_ARCHIVE_TEST_REPO`, `PORTAFOGLIO_ARCHIVE_TEST_TOKEN` e `PORTAFOGLIO_ARCHIVE_TEST_KEY`. Eseguire con Node 22 `node tools/archive-remote-smoke.js --confirm-synthetic`. Il programma verifica tre revisioni cifrate, il ripristino, il rifiuto del writer obsoleto e il recupero da due guasti simulati, uno prima della pubblicazione e uno dopo la pubblicazione con conferma persa. La diagnostica restituisce solo stati. Se si interrompe dopo la pubblicazione, verificare la revisione e ripristinarla in una copia prima di decidere come riprendere. L'inizializzazione rifiuta un archivio già presente.
 
 ## Servizio Render di prova
 
-Creare un nuovo Web Service privato rispetto ai dati, con nome portafoglio-pilot (l'endpoint HTTPS è pubblico ma i dati richiedono una passkey). Il codice arriva da nickg1093/Portafoglio, branch main, piano free, regione Frankfurt, build `npm ci --omit=dev`, start `npm start`, Node 22, health check /healthz, auto deploy disabilitato. Verificare quota mensile condivisa: non aggiungere keep-alive.
+Creare un nuovo Web Service dal solo Blueprint `render.pilot.yaml` con auto-sync disabilitato. Il servizio `portafoglio-pilot` usa HTTPS con autenticazione passkey, branch `main`, piano Free da 512 MB, regione Frankfurt e health check `/healthz`. Gli aggiornamenti si pubblicano manualmente dopo la verifica della revisione. Il pilot usa la quota Free del workspace e il ciclo mercati opera mentre l'istanza è sveglia.
 
 Variabili:
 - PORTAFOGLIO_HOSTED_PILOT=1
@@ -31,5 +31,12 @@ Mercati (facoltativo per il primo collaudo pilot): PORTAFOGLIO_PILOT_MARKET=1, M
 - Preparare le copie del workbook reale fuori da GitHub e Render con `python tools/prepare_migration.py "<copia.xlsx>" "<cartella-nuova-privata>"`. Completare documentazione custodia, conti, date valuta, imposte e saldi iniziali; usare il nuovo strumento locale di evidenza storica solo se il perimetro è compatibile. Le lacune del workbook e il regime fiscale vanno verificati sugli estratti conto.
 - Riconciliare saldi, quantità, costi, fiscalità e rendimenti con le evidenze reali. Confermare le funzionalità essenziali, la copertura dati degli strumenti reali e i limiti di dimensione dell'archivio; definire recupero chiave e rollback. 
 - Solo dopo: repository privata di produzione separata, credenziali dedicate, procedura di inizializzazione reale verificata, attivazione del servizio definitivo e dismissione dell'Excel attivo dopo approvazione. La modalità pilot non accetta un archivio di produzione e non rappresenta una promozione.
+
+## Backup, passaggio e rollback
+
+1. Dopo la riconciliazione documentale, fissare una data e una revisione di chiusura. Verificare hash e leggibilità del workbook chiuso e conservare una copia immutabile insieme alle evidenze. Registrare la revisione del codice, la revisione dell'archivio cifrato e la data di chiusura in un verbale locale.
+2. Esportare uno snapshot cifrato SQLite dalla copia approvata. Custodire la chiave separatamente con un metodo recuperabile da un secondo dispositivo autorizzato. Su un percorso nuovo eseguire il ripristino e controllare schema v3, `integrity_check`, `foreign_key_check`, replay e parità logica. Ripetere la verifica con la revisione remota esatta prima di aprire le scritture.
+3. Ottenere l'approvazione al cambio, mantenere Excel e il servizio precedente disponibili in lettura e aprire un solo percorso di scrittura. Verificare sul nuovo servizio accesso e revoca, stato dell'archivio, controlli contabili e un ciclo operativo riconciliato. Conservare traccia delle operazioni successive al passaggio per un eventuale riallineamento.
+4. In caso di esito incerto, bloccare le scritture sul nuovo servizio e annotare l'ultima revisione confermata. Ripristinare la revisione remota in una copia indipendente. Confrontare audit, movimenti e regolamenti con la copia Excel di chiusura e con gli estratti conto. Prima di riaprire Excel alla scrittura, riportare o riconciliare su copia ogni registrazione già confermata da SQLite e verificare la parità. Se la verifica fallisce, mantenere entrambi in sola lettura fino al chiarimento. Conservare le revisioni per la diagnosi.
 
 Non inviare segreti in chat e non usare il repository del codice o il cache prezzi per l'archivio patrimoniale.

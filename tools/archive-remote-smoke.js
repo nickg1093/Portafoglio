@@ -27,7 +27,30 @@ async function smoke({transport,hex}){
   let rejected=false;try{await transport.publish(baseline,ack.revision);}catch(e){if(e.message!=='ARCHIVE_REMOTE_CONFLICT')throw e;rejected=true;}
   if(!rejected)throw Error('ARCHIVE_SMOKE_STALE_NOT_REJECTED');
   if((await transport.read()).revision!==revision)throw Error('ARCHIVE_SMOKE_REMOTE_CHANGED');
-  return {status:'pass',synthetic:true,initialPublication:true,durableMutation:true,restartRestore:true,staleWriteRejected:true,productionReady:false};
+  // Simulate loss of the acknowledgement after GitHub has accepted and
+  // verified a real revision. Recovery must discover it without resending it.
+  const unavailable={...transport,publish:async()=>{throw Error('ARCHIVE_SMOKE_NO_CONNECTION');}};
+  const lost={...transport,async publish(bytes,expected){await transport.publish(bytes,expected);throw Error('ARCHIVE_SMOKE_LOST_ACK');}};
+  const update=db=>db.exec("UPDATE instruments SET name='Synthetic remote smoke recovered' WHERE ticker='SYNTHETIC'");
+  async function checkUncertain(fault){
+   const subject=await start({transport:fault,hex,id,tempRoot:dir});
+   try{
+    let failed=false;try{await subject.mutate(update);}catch(e){if(e.message!=='ARCHIVE_REMOTE_UNCERTAIN')throw e;failed=true;}
+    if(!failed||subject.state().status!=='recovery_required')throw Error('ARCHIVE_SMOKE_NOT_SUSPENDED');
+   }finally{subject.close();}
+  }
+  await checkUncertain(unavailable);
+  if((await transport.read()).revision!==revision)throw Error('ARCHIVE_SMOKE_REMOTE_CHANGED');
+  await checkUncertain(lost);
+  const stale=session;session=null;
+  try{
+   let failed=false;try{await stale.mutate(update);}catch(e){if(e.message!=='ARCHIVE_REMOTE_UNCERTAIN')throw e;failed=true;}
+   if(!failed||stale.state().status!=='recovery_required')throw Error('ARCHIVE_SMOKE_STALE_NOT_REJECTED');
+  }finally{stale.close();}
+  session=await start({transport,hex,id,tempRoot:dir});
+  const restored=await session.read(db=>db.prepare('SELECT name FROM instruments WHERE ticker=?').get('SYNTHETIC'));
+  if(session.state().revision===revision||restored?.name!=='Synthetic remote smoke recovered'||await count()!==1)throw Error('ARCHIVE_SMOKE_LOST_ACK_RESTORE');
+  return {status:'pass',synthetic:true,initialPublication:true,durableMutation:true,restartRestore:true,staleWriteRejected:true,prePublicationFailure:true,lostAcknowledgementRecovered:true,productionReady:false};
  }finally{db?.close();session?.close();fs.rmSync(dir,{recursive:true,force:true});}
 }
 function config(env){
