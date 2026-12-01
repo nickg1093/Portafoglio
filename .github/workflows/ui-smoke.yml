@@ -9,6 +9,8 @@ on:
       - 'test/ui-responsive.test.js'
       - 'test/portfolio-summary.test.js'
       - 'lib/portfolio-summary.js'
+      - 'lib/management-settings.js'
+      - 'test/management-settings.test.js'
       - 'lib/portfolio-history.js'
       - 'lib/market-valuations.js'
       - 'lib/market-calendar.js'
@@ -69,4 +71,5 @@ jobs:
       - run: node test/portfolio-simulation.test.js
       - run: node test/market-db-history.test.js
       - run: node test/portfolio-history.test.js
+      - run: node test/management-settings.test.js
       - run: node test/ui-responsive.test.js
