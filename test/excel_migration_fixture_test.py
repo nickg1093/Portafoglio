@@ -85,19 +85,35 @@ def node(*args):
 def main():
     with tempfile.TemporaryDirectory() as d:
         d=Path(d)
-        xlsx, original, staged = d/'fixture.xlsx', d/'original.db', d/'staged.db'
+        xlsx, v1, original, staged = d/'fixture.xlsx', d/'v1.db', d/'original.db', d/'staged.db'
         fixture(xlsx)
         digest = hashlib.sha256(xlsx.read_bytes()).digest()
         check(xlsx)
         check_ledger(xlsx)
-        with sqlite3.connect(original) as db:
+        with sqlite3.connect(v1) as db:
             db.executescript(SCHEMA.read_text(encoding='utf-8'))
             migrate(xlsx, db)
             assert db.execute('SELECT count(*) FROM movements').fetchone()[0] == 3
             assert db.execute("SELECT count(*) FROM movements WHERE settlement_date IS NULL AND account_id IS NULL").fetchone()[0] == 3
             assert db.execute("SELECT count(*) FROM accounts WHERE opening_balance IS NULL AND opening_date IS NULL").fetchone()[0] == 1
             assert db.execute("SELECT count(*) FROM tax_opening_losses WHERE intermediary IS NULL").fetchone()[0] == 1
-            db.executescript((ROOT/'db/migrations/002_market_data.sql').read_text(encoding='utf-8'))
+        v1_bytes = v1.read_bytes()
+        cmd = [sys.executable, str(ROOT/'tools/stage_market.py')]
+        p = subprocess.run([*cmd, str(v1), str(original)], capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        assert json.loads(p.stdout)['schema'] == 2
+        assert v1.read_bytes() == v1_bytes
+        v2_bytes = original.read_bytes()
+        p = subprocess.run([*cmd, str(v1), str(original)], capture_output=True, text=True)
+        assert p.returncode == 1 and original.read_bytes() == v2_bytes
+        wrong = d/'wrong.db'
+        p = subprocess.run([*cmd, str(original), str(wrong)], capture_output=True, text=True)
+        assert p.returncode == 1 and not wrong.exists()
+        sidecar = Path(str(wrong) + '-wal')
+        sidecar.write_bytes(b'preserve')
+        p = subprocess.run([*cmd, str(v1), str(wrong)], capture_output=True, text=True)
+        assert p.returncode == 1 and not wrong.exists() and sidecar.read_bytes() == b'preserve'
+        assert v1.read_bytes() == v1_bytes
         assert reconcile(xlsx, original)['technicalParity']
         assert not reconcile(xlsx, original)['productionReady']
         baseline = original.read_bytes()
