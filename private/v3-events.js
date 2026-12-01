@@ -47,7 +47,7 @@ window.PortfolioV3Events=H=>{
    block('Registrazione',r.masterConsistent?(latest?action('Nuova decorrenza','change')+(latest.action!=='baseline'?action('Rettifica ultima versione','correction'):''):action('Documenta base iniziale','baseline')):empty('Riconciliazione obbligatoria.'))+
    block('Versioni documentate',r.versions.map(v=>record(date(v.effectiveFrom)+' · '+({baseline:'Base iniziale',change:'Variazione',correction:'Rettifica'}[v.action]),dl([['Registrata',date(v.recordedAt)],['ID audit',v.auditId],['Fonte',v.source],['Motivazione',v.reason],['Attivazione',activated.has(v.digest)?'Registrata':'Non attivata']])+
     '<details><summary>Condizioni e piano</summary>'+terms(v.snapshot)+'</details>'+
-    (!activated.has(v.digest)&&effective.get(v.effectiveFrom)?.digest===v.digest&&r.masterConsistent?action('Richiedi attivazione','activate','data-audit="'+v.auditId+'"'):'')).join('')||empty('Nessuna versione documentata.'))+
+    (!activated.has(v.digest)&&effective.get(v.effectiveFrom)?.digest===v.digest&&r.masterConsistent?action('Richiedi attivazione','activate','data-audit="'+v.auditId+'"'):''))).join('')||empty('Nessuna versione documentata.'))+
    block('Anagrafica originale','<details><summary>Condizioni di riferimento</summary>'+terms(r.master)+'</details>')+block('Indietro',action('Torna agli eventi','overview')));
  }
  async function loadVersion(id,query={}){
