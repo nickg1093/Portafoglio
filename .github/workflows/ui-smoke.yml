@@ -83,6 +83,12 @@ on:
       - 'db/migrations/**'
       - 'tools/stage-custody.js'
       - 'tools/reconcile-custody.js'
+      - 'tools/import_excel.py'
+      - 'tools/reconcile_excel.py'
+      - 'test/import_excel_test.py'
+      - 'test/ledger_excel_test.py'
+      - 'test/excel_migration_fixture_test.py'
+      - 'lib/ledger-import.js'
       - 'test/custody-reconcile.test.js'
       - 'test/custody-ledger.test.js'
       - 'lib/fiscal-ledger.js'
@@ -131,6 +137,7 @@ jobs:
       - run: node test/custody-security-transfer.test.js
       - run: node test/custody-corporate.test.js
       - run: node test/custody-reconcile.test.js
+      - run: python3 test/excel_migration_fixture_test.py
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js
       - run: node test/custody-finance.test.js

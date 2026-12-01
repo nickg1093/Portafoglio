@@ -1,0 +1,127 @@
+"""Synthetic XLSX -> v1 -> v2 -> independent v3 copy; no private data in CI."""
+import hashlib
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from import_excel import migrate, SCHEMA, NS, REL
+from reconcile_excel import reconcile
+from import_excel_test import check
+from ledger_excel_test import run as check_ledger
+
+NAMES = ['Anagrafica','Movimenti','Parametri','Posizioni','Allocazione','Zainetto',
+         'Calendario','Storico','Archivio chiusi','Piani cedolari','Indici',
+         'Prezzi web','Rendimenti','Report annuale','Simula acquisto','Dashboard','Vendi adesso']
+
+def fixture(path):
+    wb = ET.Element(NS+'workbook')
+    sheets = ET.SubElement(wb, NS+'sheets')
+    rels = ET.Element('Relationships')
+    data = {n: {} for n in NAMES}
+    data['Anagrafica'][6] = dict(A='TEST', B='Synthetic', C='IE00B4L5Y983', E='ETF', F='A', G='Unità', H='EUR')
+    data['Movimenti'][6] = dict(A='2026-01-05', B='TEST', C='Acquisto', D=10, E=100, H=2, I=0,
+        P=('1000',), Q=('2',), R=('0',), S=('10',), T=('0',), U=('0',), V=('1002',),
+        X=('0',), AB=('0',), AC=('-1002',), AD=('-1002',), AK=('1',), AM=('1',))
+    data['Movimenti'][7] = dict(A='2026-02-02', B='TEST', C='Vendita', D=2, E=110, H=1, I=0, K=3,
+        P=('220',), Q=('1',), R=('0',), S=('-2',), T=('10',), U=('1002',), V=('-200.4',),
+        X=('18.6',), AB=('3',), AC=('219',), AD=('216',), AK=('1',), AM=('1',))
+    data['Movimenti'][8] = dict(A='2026-03-02', B='TEST', C='Dividendo', F=5,
+        P=('0',), Q=('0',), R=('0',), S=('0',), T=('8',), U=('801.6',), V=('0',),
+        X=('0',), AB=('1.3',), AC=('5',), AD=('3.7',))
+    data['Posizioni'][6] = dict(A=('TEST',), E=('8',), F=('801.6',), G=('100.2',), Q=('3.7',), X=('1002',))
+    for r in range(5,16):
+        data['Parametri'][r] = dict(B='Synthetic parameter '+str(r))
+    data['Parametri'][5]['C'] = 0.26
+    data['Parametri'][12]['C'] = '2026-03-03'
+    data['Parametri'][38] = dict(B='Secret fixture', C='DO_NOT_IMPORT_SYNTHETIC_TOKEN')
+    data['Allocazione'][5] = dict(B='Conto sintetico', C=1000, D='Broker')
+    data['Allocazione'][15] = dict(B='A Synthetic', E=1)
+    data['Indici'][6] = dict(A='2026-01-01', B=101.2, C=2025, D=102, E=2025)
+    data['Zainetto'][6] = dict(A=2025, B=2029, C=100)
+    data['Calendario'][5] = dict(A='2026-04-01', B='TEST', C='Dividendo', D=0.01)
+    data['Storico'][5] = dict(A='2026-03-03', B=880, C=1000, E=1002, F=78.4)
+    data['Archivio chiusi'][5] = dict(A='Synthetic past holding', B='IE00B4L5Y983', C='2025-01-01', D='2025-12-01', E=100, F=110, G=10, H=0.1, I=0.1)
+    data['Report annuale'][2] = dict(A=2026, B=('10',))
+    data['Dashboard'][2] = dict(A='Synthetic cached evidence', B=('1880',))
+    data['Rendimenti'][2] = dict(BB=('0.01',))
+    data['Simula acquisto'][5] = dict(C='IE00B4L5Y983')
+    data['Vendi adesso'][2] = dict(A='TEST', B=('10',))
+    with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+        for i, name in enumerate(NAMES, 1):
+            ident = 'rId'+str(i)
+            ET.SubElement(sheets, NS+'sheet', {'name': name, 'sheetId': str(i), REL+'id': ident})
+            ET.SubElement(rels, 'Relationship', {'Id': ident, 'Target': 'worksheets/sheet'+str(i)+'.xml'})
+            ws = ET.Element(NS+'worksheet')
+            sd = ET.SubElement(ws, NS+'sheetData')
+            for n, vals in sorted(data[name].items()):
+                row = ET.SubElement(sd, NS+'row', {'r': str(n)})
+                for col, val in vals.items():
+                    cell = ET.SubElement(row, NS+'c', {'r': col+str(n)})
+                    if isinstance(val, tuple):
+                        if col == 'A' and name == 'Posizioni':
+                            cell.set('t', 'str')
+                        ET.SubElement(cell, NS+'f').text = '0'
+                        ET.SubElement(cell, NS+'v').text = val[0]
+                    elif isinstance(val, str):
+                        cell.set('t', 'inlineStr')
+                        ET.SubElement(ET.SubElement(cell, NS+'is'), NS+'t').text = val
+                    else:
+                        ET.SubElement(cell, NS+'v').text = str(val)
+            z.writestr('xl/worksheets/sheet'+str(i)+'.xml', ET.tostring(ws))
+        z.writestr('xl/workbook.xml', ET.tostring(wb))
+        z.writestr('xl/_rels/workbook.xml.rels', ET.tostring(rels))
+
+def node(*args):
+    p = subprocess.run(['node', *map(str,args)], cwd=ROOT, capture_output=True, text=True)
+    return p
+
+def main():
+    with tempfile.TemporaryDirectory() as d:
+        d=Path(d)
+        xlsx, original, staged = d/'fixture.xlsx', d/'original.db', d/'staged.db'
+        fixture(xlsx)
+        digest = hashlib.sha256(xlsx.read_bytes()).digest()
+        check(xlsx)
+        check_ledger(xlsx)
+        with sqlite3.connect(original) as db:
+            db.executescript(SCHEMA.read_text(encoding='utf-8'))
+            migrate(xlsx, db)
+            assert db.execute('SELECT count(*) FROM movements').fetchone()[0] == 3
+            assert db.execute("SELECT count(*) FROM movements WHERE settlement_date IS NULL AND account_id IS NULL").fetchone()[0] == 3
+            assert db.execute("SELECT count(*) FROM accounts WHERE opening_balance IS NULL AND opening_date IS NULL").fetchone()[0] == 1
+            assert db.execute("SELECT count(*) FROM tax_opening_losses WHERE intermediary IS NULL").fetchone()[0] == 1
+            db.executescript((ROOT/'db/migrations/002_market_data.sql').read_text(encoding='utf-8'))
+        assert reconcile(xlsx, original)['technicalParity']
+        assert not reconcile(xlsx, original)['productionReady']
+        baseline = original.read_bytes()
+        p=node('tools/stage-custody.js',original,staged)
+        assert p.returncode==0, p.stderr
+        assert json.loads(p.stdout)['unmapped']==3
+        p=node('tools/reconcile-custody.js',original,staged)
+        assert p.returncode==1, p.stderr
+        result=json.loads(p.stdout)
+        assert result['issues']==['custody-mapping'], result['issues']
+        assert all(c['status']=='pass' for c in result['checks'] if c['id']!='custody-mapping')
+        assert original.read_bytes()==baseline
+        assert hashlib.sha256(xlsx.read_bytes()).digest()==digest
+        with sqlite3.connect(original) as db:
+            db.execute("UPDATE movements SET price='101' WHERE id=1")
+        result=reconcile(xlsx,original)
+        assert not result['technicalParity']
+        assert [c['table'] for c in result['checks'] if c['status']=='blocked']==['movements']
+        with sqlite3.connect(original) as db:
+            db.execute("UPDATE movements SET price='100' WHERE id=1")
+            db.execute("UPDATE import_rows SET cached_json='{}' WHERE sheet='Movimenti' AND row_no=6")
+        assert [c['table'] for c in reconcile(xlsx,original)['checks'] if c['status']=='blocked']==['import_rows']
+        assert hashlib.sha256(xlsx.read_bytes()).digest()==digest
+        print('PASS: synthetic Excel import, cached accounting parity, strict v2 baseline, independent v3 copy, unknown custody gate and detected divergence')
+
+if __name__=='__main__':
+    main()

@@ -1,6 +1,7 @@
 """One-off offline XLSX -> SQLite migration. Python 3.10+, standard library only."""
 import argparse
 import hashlib
+import io
 import json
 import posixpath
 import re
@@ -19,9 +20,16 @@ SCHEMA = Path(__file__).resolve().parents[1] / 'db/migrations/001_initial.sql'
 
 def workbook(path):
     with zipfile.ZipFile(path) as z:
-        if sum(i.file_size for i in z.infolist()) > 200_000_000:
+        entries = z.infolist()
+        if len(entries) > 10000 or len({i.filename for i in entries}) != len(entries):
+            raise ValueError('Invalid XLSX entries')
+        if sum(i.file_size for i in entries) > 200_000_000:
             raise ValueError('XLSX expanded size exceeds limit')
-        def xml(p): return ET.fromstring(z.read(p))
+        def xml(p):
+            raw = z.read(p)
+            if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+                raise ValueError('XML declarations not supported')
+            return ET.fromstring(raw)
         root = xml('xl/workbook.xml')
         prop = root.find(NS+'workbookPr')
         epoch = datetime(1904, 1, 1) if prop is not None and prop.get('date1904') in ('1', 'true') else datetime(1899, 12, 30)
@@ -51,7 +59,14 @@ def workbook(path):
 
 
 def migrate(path, db):
-    sheets, epoch = workbook(path)
+    # Parse and hash the same immutable byte snapshot, even if the workbook changes on disk.
+    with path.open('rb') as source:
+        raw = source.read(64 * 1024 * 1024 + 1)
+    if len(raw) > 64 * 1024 * 1024:
+        raise ValueError('XLSX compressed size exceeds limit')
+    digest = hashlib.sha256(raw).hexdigest()
+    sheets, epoch = workbook(io.BytesIO(raw))
+    del raw
     required = {'Anagrafica','Movimenti','Parametri','Posizioni','Allocazione','Zainetto','Calendario','Storico','Archivio chiusi','Piani cedolari','Indici','Prezzi web','Rendimenti','Report annuale','Simula acquisto','Dashboard','Vendi adesso'}
     if required - sheets.keys(): raise ValueError('Missing required worksheets')
     def data(s, r):
@@ -79,7 +94,6 @@ def migrate(path, db):
         if v in (None,''): return None
         if not isinstance(v,str): raise ValueError('Invalid text cell')
         return v.strip() or None
-    digest=hashlib.sha256(path.read_bytes()).hexdigest()
     now=datetime.now(timezone.utc).isoformat()
     counts={}
     def put(table, **kw):
