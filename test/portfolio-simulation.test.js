@@ -33,7 +33,15 @@ assert.equal(run({...b,instrumentId:3,fx:'2'}).calculation.ctv,'110.5');
 assert.equal(snapshot(),before);
 function snapshot(){return snap();}
 db.exec('PRAGMA query_only=OFF');
-createStore(db).write([{kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:'2026-11-30T20:00:00Z',quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'},period:'2026-11-30',value:'110'}]);
-// Cache path can be unavailable for an incomplete instrument identity. No stale fallback.
+db.exec("UPDATE instruments SET market_url='https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983.html' WHERE id=1");
+const store=createStore(db);store.write([{kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:'2026-11-30T20:00:00Z',quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'},period:'2026-11-30',value:'110'}]);
+assert.equal(run({...b,price:null}).price,'110');
+assert.equal(run({...b,price:null}).priceSource,'AUTHORIZED_HISTORY');
+db.exec('DELETE FROM market_observations');
+store.write([{kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:'2026-11-30T20:00:00Z',quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'},period:'2026-11-27',value:'109'}]);
+assert.throws(()=>run({...b,price:null}),/Prezzo non disponibile/);
+db.exec("INSERT INTO accounts(id,name,currency) VALUES(2,'Saldo storico','EUR'); INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(2,'2026-11-27','5000','test')");
+assert.equal(run({...bond,accountId:2}).cash.before,null);
+assert.equal(run({...bond,accountId:2}).cash.after,null);
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
 db.close();console.log('PASS: read-only simulation, exact ledger, budget, oversell rejection, fiscal hypotheses, maturity, currency, allocation, no archive mutation');

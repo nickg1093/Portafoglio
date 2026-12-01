@@ -1173,7 +1173,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
-  if(e.target.closest('#simulation-form')){simInvalidate();refreshSimulationFields();return;}
+  if(e.target.closest('#simulation-form')){simInvalidate();if(['instrumentId','operation'].includes(e.target.name)){const f=e.target.form,i=SIMULATION.instruments.find(x=>x.id===Number(f.elements.instrumentId.value)),buy=f.elements.operation.value==='Acquisto';for(const k of ['quantity','budget','lot','price','fx','coefficient','accrued','issueDiscount','tax','basis','whiteListShare','losses','source'])f.elements.namedItem(k).value='';f.elements.commission.value=String((buy?i?.buyCommission:i?.sellCommission)??'').replace('.',',');f.elements.tobin.value=buy?'':'0';f.elements.fiscalMode.value='none';f.elements.accountId.value=i?.accountId??'';for(const k of ['fiscalMode','accountId']){const el=f.elements.namedItem(k);for(const opt of el.options)opt.toggleAttribute('selected',opt.value===el.value);}}refreshSimulationFields();return;}
   if(e.target.id==='cash-filter'){cashFilter=e.target.value;cashLimit=60;renderCash();return;}
   if(e.target.closest('#cash-event-form')&&e.target.name==='operation'){refreshCashFields();return;}
   if(e.target.closest('#movement-form')&&['operation','instrument_id'].includes(e.target.name)){refreshMovementFields();return;}
