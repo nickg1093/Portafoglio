@@ -263,3 +263,12 @@ La shell /v3 estende la navigazione a dieci viste. Il modulo v3-analysis.js most
 Calendario: periodo selezionabile, incassi registrati distinti dalle previsioni, annunci raggruppati per strumento, creazione/rettifica di annunci manuali, segnalazioni e coperture. Storico: scelta del periodo, della frequenza, del perimetro e del riferimento unitario non total-return; grafico con lacune non interpolate, valori puntuali, XIRR/TWR e risultati nei tre modi contabili distinti, posizioni chiuse per deposito. Le osservazioni Excel non sono utilizzate come conferma delle serie ricostruite. La geometria del grafico è soltanto presentazione; i calcoli finanziari provengono dal server. Date italiane, decimali con virgola, controlli condivisi, paginazione delle evidenze fiscali e delle previsioni. Nessun salvataggio automatico o fallback v2.
 
 Collaudo browser previsto su fixture v3 con motori effettivi: saldo fiscale documentato, annuncio manuale, filtro storico per deposito, separazione modalità rendimento e layout adattivo. Non equivale a verifica fiscale del patrimonio reale, né ad attivazione produttiva. Restano impostazioni/import-export, migrazione, versionamento, scalabilità e convergenza Excel/SQLite.
+
+
+## 9.R.2f.2d — Impostazioni e import/export v3
+
+La shell locale espone dodici viste; il modulo v3-settings.js visualizza versioni attive e programmate, politiche di allocazione per perimetro, commissioni ipotizzate e relative eccezioni, regole fiscali e osservazioni di mercato in sola lettura. Le modifiche richiedono decorrenza non retroattiva, fonte e motivazione, revisione e conferma; la somma dei pesi è verificata dal motore decimale server. I valori importati non sono automaticamente confermati come nuovi parametri. Il tema resta una preferenza visiva.
+
+Scambio incrementale: modelli CSV/XLSX e report CSV autenticati, riferimenti anagrafici espliciti, controllo dimensione file prima della lettura, anteprima con esito ed errori per riga. I byte del file sono conservati soltanto in memoria per la conferma vincolata al digest; il cambio vista elimina la bozza. Nessun retry automatico dopo esito incerto. I report non costituiscono backup integrale. Nessuna attivazione del v3 in produzione.
+
+Collaudo browser con fixture e motori v3 effettivi: versione allocazione, rifiuto formato non valido, anteprima senza modifiche, conferma atomica e blocco duplicati; verifica delle dodici viste su cinque larghezze e due temi, oltre alle regressioni v2. La migrazione reale e i successivi interventi 9.R.3–9.R.5 restano distinti.

@@ -36,7 +36,7 @@ for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])stage
 stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'V3TEST','Strumento sintetico v3','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Conto A','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','2','100','0','0','0'),(2,'2026-01-06',1,'2026-01-08',1,1,'Acquisto','1','100','0','0','0')");
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
-Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js'});
+Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js','/v3-settings.js':'private/v3-settings.js'});
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
@@ -51,6 +51,15 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
   const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
+  const stageSettings=require('../lib/management-settings'),stageExchange=require('../lib/custody-exchange');
+  if(req.method==='GET'&&endpoint==='/settings')return respond(()=>stageSettings.list(stageDb,{now:stageNow}));
+  if(req.method==='GET'&&endpoint==='/exchange')return respond(()=>stageExchange.info(stageDb));
+  if(req.method==='POST'&&['/settings','/exchange/preview','/exchange/commit'].includes(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',async()=>{try{const b=JSON.parse(raw),actor='passkey:'+'a'.repeat(64);if(endpoint==='/settings'){if(b.confirm!==true)throw Error('Conferma obbligatoria');return res.end(JSON.stringify(stageSettings.save(stageDb,b.plan,stageNow,actor)));}
+    const file=await stageExchange.decode(b.format,b.data),meta={actor,reason:b.reason};if(endpoint.endsWith('commit')&&b.confirm!==true)throw Error('Conferma obbligatoria');
+    res.end(JSON.stringify(endpoint.endsWith('preview')?stageExchange.preview(stageDb,file,meta,stageNow):stageExchange.commit(stageDb,file,meta,b.approval,stageNow)));
+   }catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;
+  }
   const stageFiscal=require('../lib/custody-fiscal'),stageCalendar=require('../lib/custody-calendar'),stageHistory=require('../lib/portfolio-history');
   if(req.method==='GET'&&['/fiscal','/calendar','/portfolio-history'].includes(endpoint)){
    const q=Object.fromEntries(new URL(req.url,'http://127.0.0.1').searchParams);
@@ -353,13 +362,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/v3'});await until(()=>ev('!!document.querySelector(".stage-value")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati'],['#/strumenti','Strumenti'],['#/movimenti','Movimenti'],['#/liquidita','Liquidità'],['#/simula','Simulazioni'],['#/fisco','Fiscalità'],['#/calendario','Calendario finanziario'],['#/storico','Storico e rendimenti']]){
+    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati'],['#/strumenti','Strumenti'],['#/movimenti','Movimenti'],['#/liquidita','Liquidità'],['#/simula','Simulazioni'],['#/fisco','Fiscalità'],['#/calendario','Calendario finanziario'],['#/storico','Storico e rendimenti'],['#/impostazioni','Impostazioni'],['#/scambio','Import/export']]){
      await ev('location.hash='+JSON.stringify(hash));await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));
      assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true,w+' '+theme+' '+hash);
      assert.equal(await ev('document.querySelectorAll(".stage-nav [aria-current=page]").length'),1);
     }
    }
-   console.log('PASS: v3 '+w+'x'+h+' ten views, light/dark');
+   console.log('PASS: v3 '+w+'x'+h+' twelve views, light/dark');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/custodia"');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));
@@ -437,6 +446,28 @@ async function run(){
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 fiscal snapshot, calendar announcement, history filters, distinct performance modes, no v2 fallback');
+  await openOps('#/impostazioni','Impostazioni');await ev('document.querySelector("[data-stage-action=settings-edit][data-kind=allocation]").click()');
+  await analysisFill({validFrom:'01/12/2026',basis:'securities',weight_0:'1',source:'Politica sintetica',reason:'Obiettivi'},'#stage-settings-form');
+  await ev('(()=>{const f=document.querySelector("#stage-settings-form");f.elements.confirm.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Impostazioni"'));
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM parameters WHERE key='management.v1.allocation'").get().n,1);
+  await openOps('#/scambio','Import/export');
+  const stageCsv=require('../lib/custody-exchange').columns.join(';')+'\n'+['01/12/2026','99','01/12/2026','V3TEST','1','Acquisto','1','100,25','','','0','0','','0','','','','1','Documento sintetico'].join(';')+'\n';
+  const stageFile=async content=>ev('(()=>{const dt=new DataTransfer();dt.items.add(new File(['+JSON.stringify(content)+'],"test-v3.csv",{type:"text/csv"}));const f=document.querySelector("#stage-exchange-form");f.elements.file.files=dt.files;f.elements.reason.value="Importazione documentata";f.requestSubmit()})()');
+  const beforeStageImport=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await stageFile('invalid');await until(()=>ev('document.getElementById("ui-error").textContent.includes("Intestazioni")'));
+  await stageFile(stageCsv);await until(()=>ev('!!document.querySelector("#stage-exchange-confirm")'));
+  assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),beforeStageImport);
+  assert.equal(await ev('document.querySelector("#stage-exchange-confirm").elements.confirm.checked'),false);
+  await ev('(()=>{const f=document.querySelector("#stage-exchange-confirm");f.elements.confirm.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Import/export"'));
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_import'").get().n,1);
+  assert.equal(stageDb.prepare("SELECT price FROM movements WHERE operation_date='2026-12-01' AND sequence_no=99").get().price,'100.25');
+  await stageFile(stageCsv);await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Anteprima importazione"'));
+  assert.equal(await ev('!!document.querySelector("#stage-exchange-confirm")'),false);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("File già importato")'),true);
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM movements WHERE operation_date='2026-12-01' AND sequence_no=99").get().n,1);
+  assert.equal(legacyCallsInStage,0);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 versioned settings, import validation, read-only preview, confirmation, duplicate protection and no v2 fallback');
+
 
 
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));

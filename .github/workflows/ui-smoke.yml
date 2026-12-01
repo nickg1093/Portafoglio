@@ -101,6 +101,7 @@ jobs:
       - run: node --check private/v3.js
       - run: node --check private/v3-operations.js
       - run: node --check private/v3-analysis.js
+      - run: node --check private/v3-settings.js
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js
