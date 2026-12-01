@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return fiscalRoute()?loadFiscal(force,keep,button):simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return historyRoute()?loadPortfolioHistory(force,keep,button):fiscalRoute()?loadFiscal(force,keep,button):simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; FISCAL=null; fiscalFilter={}; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; FISCAL=null; HISTORY=null; historyQuery={}; fiscalFilter={}; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(historyRoute()){document.getElementById('app').dataset.view='storico';setTab('storico');if(HISTORY)renderPortfolioHistory();else if(!PortfolioUI.isBusy('history-load'))loadPortfolioHistory(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(fiscalRoute()){document.getElementById('app').dataset.view='fisco';setTab('fisco');if(FISCAL)renderFiscal();else if(!PortfolioUI.isBusy('fiscal-load'))loadFiscal(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(simulationRoute()){document.getElementById('app').dataset.view='simula';setTab('simula');if(SIMULATION)renderSimulation();else if(!PortfolioUI.isBusy('simulation-load'))loadSimulation(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(calendarRoute()){document.getElementById('app').dataset.view='calendario';setTab('calendario');if(CALENDAR)renderCalendar();else if(!PortfolioUI.isBusy('calendar'))loadCalendar(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -74,7 +75,7 @@ function route(keep) {
   if (keep !== true) window.scrollTo(0, 0);
 }
 function setTab(t) {
-  document.querySelector('.nav-more')?.classList.toggle('is-current',['liquidita','calendario','simula','fisco'].includes(t));
+  document.querySelector('.nav-more')?.classList.toggle('is-current',['liquidita','calendario','simula','fisco','storico'].includes(t));
   document.querySelectorAll('.tabs a').forEach((a) => {
     if (a.dataset.tab === t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -116,7 +117,7 @@ function renderHome(){
  const info=d.warnings.length?'<details class="summary-details"><summary>'+summaryIcon('alert')+' Dati da verificare ('+d.warnings.length+') '+summaryIcon('chevron-down')+'</summary><ul>'+d.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'';
  view('<h1 class="page">Sintesi patrimoniale</h1><header class="hero"><p class="label">Patrimonio complessivo</p><p class="total num">'+summaryDecimal(d.total)+'</p><p class="meta">'+dt(d.asOf)+' · '+summaryStatus(d.totalStatus)+'</p><div class="summary-kpis"><div><small>Investimenti</small><strong>'+summaryDecimal(s.value)+'</strong><small>'+s.covered+'/'+s.total+' posizioni valorizzate</small></div><div><small>Liquidità</small><strong>'+summaryDecimal(d.liquidity.value)+'</strong><small>'+summaryStatus(d.liquidity.status)+'</small></div><div><small>Costo di carico</small><strong>'+summaryDecimal(s.cost)+'</strong><small>Posizioni aperte</small></div></div>'+(s.value==null&&s.covered?'<p class="note">Controvalore parziale: '+summaryDecimal(s.partial)+'</p>':'')+info+'</header>'+
  '<section class="block dashboard-half"><h2>Allocazione investimenti</h2><p class="note">Peso sui soli titoli, liquidità esclusa.</p><div class="summary-allocation">'+d.allocation.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+summaryDecimal(a.weight,true)+'</strong><small>'+summaryDecimal(a.value)+'</small></div>').join('')+'</div></section>'+
- '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p></section>'+
+ '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p><a class="btn" href="#/storico">Analizza storico e rendimenti '+summaryIcon('chevron-right')+'</a></section>'+
  '<section class="block dashboard-full"><h2>Posizioni aperte</h2><a class="btn" href="#/strumenti">Tutti gli strumenti '+summaryIcon('chevron-right')+'</a>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
  '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+'<dt>Minusvalenze</dt><dd>Per rapporto fiscale</dd>'+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale '+summaryIcon('chevron-right')+'</a></section>'+
  '<section class="block dashboard-half"><h2>Liquidità</h2><a class="btn" href="#/liquidita">Gestisci conti '+summaryIcon('chevron-right')+'</a>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati o ricostruiti dai movimenti registrati; verificare con gli estratti conto.</p></section>'+
@@ -829,7 +830,7 @@ async function saveCatalogue(form){
   if(!item?.locked)body.plans=[...form.querySelectorAll('.catalogue-plan')].map(row=>Object.fromEntries(['date_from','date_to','annual_rate','notes'].map(k=>[k,inputValue(row.querySelector('[name="'+k+'"]').value,k)])));
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/instruments',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;
+  SUMMARY=null;CATALOGUE=null;CALENDAR=null;SIMULATION=null;FISCAL=null;HISTORY=null;simulationResult=null;
   PortfolioUI.notify('Anagrafica salvata nel database locale.','success');
   if(location.hash===hash){location.hash=catalogueHref(result.id);await loadCatalogue(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -907,7 +908,7 @@ async function saveMovement(form){
   const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;simulationDraft=null;
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;FISCAL=null;HISTORY=null;simulationResult=null;simulationDraft=null;
   PortfolioUI.notify('Movimento salvato nel database locale.','success');
   if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -982,7 +983,7 @@ async function saveCash(form,action){
  if(action==='event')b.confirmDuplicate=form.elements.confirmDuplicate.checked;
  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
  const r=await postJ('/api/liquidity',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
- CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;simulationDraft=null;
+ CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;SIMULATION=null;FISCAL=null;HISTORY=null;simulationResult=null;simulationDraft=null;
  PortfolioUI.notify('Dati di liquidità salvati nel database locale.','success');
  if(location.hash===hash){location.hash=cashHref();await loadCash(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -1194,11 +1195,61 @@ async function saveFiscal(form,action){
   b.source=f.source.value.trim();b.reason=f.reason?.value.trim()??null;
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const r=await postJ('/api/fiscal',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  FISCAL=null;SUMMARY=null;CATALOGUE=null;SIMULATION=null;simulationResult=null;
+  FISCAL=null;HISTORY=null;SUMMARY=null;CATALOGUE=null;SIMULATION=null;simulationResult=null;
   PortfolioUI.notify('Dato fiscale documentato salvato. Movimenti effettivi invariati.','success');
   if(location.hash===hash){location.hash=fiscalHref();await loadFiscal(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
  finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+
+
+let HISTORY=null,historyQuery={},historyMode='net',historyPoint=null;
+const historyRoute=()=>currentSection()==='storico';
+const historyReason=s=>({STORICO_FLUSSI_NON_COMPLETO:'Storico dei flussi non completo',VALUTAZIONI_ESTREME_MANCANTI:'Valorizzazioni iniziale o finale mancanti',VALUTAZIONE_PRE_FLUSSO_MANCANTE:'Valorizzazione immediatamente precedente al flusso mancante',ORDINE_INTRAGIORNALIERO_NON_CONFERMATO:'Ordine dei flussi nella giornata non confermato',PATRIMONIO_LORDO_DISTINTO_MANCANTE:'Serie patrimoniale ante imposte e bollo mancante',FLUSSO_MANCANTE:'Importo effettivo di un flusso mancante',PRICE_MISSING:'Chiusura verificata mancante',FX_MISSING:'Cambio verificato mancante',ACCRUAL_MISSING:'Rateo non disponibile',INDEXATION_MISSING:'Coefficiente non verificato',NO_VERIFIED_SESSION:'Sessione di mercato non verificata',CONDITIONS_MISSING:'Condizioni non disponibili',RADICI_MULTIPLE:'Radici multiple',UNICITA_NON_DIMOSTRATA:'Unicità della radice non dimostrata'})[s]??String(s??'').replace(/_/g,' ').toLowerCase();
+function historySelect(k,label,value,opts){
+ return '<label>'+esc(label)+'<select name="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(a)===String(value??'')?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+function historyDate(k,label,v){
+ return '<label>'+esc(label)+'<input name="'+k+'" data-picker="date" value="'+esc(PortfolioControls.displayDate(v))+'" required maxlength="10" autocomplete="off"></label>';
+}
+async function loadPortfolioHistory(force=false,keep=false,button=null,query=historyQuery){
+ const done=PortfolioUI.busy('history-load','Ricostruzione storico…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!HISTORY&&historyRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Ricostruzione storico…</p>');
+ try{
+  const q=new URLSearchParams(Object.entries(query).filter(([,v])=>v!=null&&v!==''));
+  const next=await PortfolioUI.request('/api/portfolio-history'+(q.size?'?'+q.toString():''));
+  HISTORY=next;historyQuery=next.status==='ready'?{from:next.from,to:next.to,scope:next.scope,frequency:next.frequency,reference:next.reference}:query;historyPoint=null;
+  if(historyRoute()){a.dataset.view='storico';setTab('storico');renderPortfolioHistory();if(!keep)window.scrollTo(0,0);}
+  if(force)PortfolioUI.notify(next.status==='ready'?'Storico aggiornato.':'Archivio non collegato.',next.status==='ready'?'success':'info');
+  return next.status==='ready';
+ }catch(e){if(historyRoute()&&!HISTORY)view('<h1 class="page">Storico e rendimenti</h1><section class="block"><p>Storico non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify('Ricostruzione non riuscita: '+e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function historyGraph(points,field,percent=false){
+ const finite=points.filter(p=>p[field]!=null&&Number.isFinite(Number(p[field])));if(!finite.length)return '<p class="note">Nessun punto disponibile per questa serie.</p>';
+ const numbers=finite.map(p=>Number(p[field])),lo=Math.min(...numbers),hi=Math.max(...numbers),min=lo===hi?lo-Math.max(1,Math.abs(lo)*.01):lo,max=lo===hi?hi+Math.max(1,Math.abs(hi)*.01):hi;
+ const w=640,h=220,pad=14,first=Date.parse(points[0].date),span=Math.max(1,Date.parse(points.at(-1).date)-first);
+ const x=p=>pad+(w-pad*2)*(Date.parse(p.date)-first)/span,y=p=>h-pad-(h-pad*2)*(Number(p[field])-min)/(max-min);
+ let prev=false,path='',dots='';
+ for(const p of points){if(p[field]==null||!Number.isFinite(Number(p[field]))){prev=false;continue;}const px=x(p).toFixed(2),py=y(p).toFixed(2);path+=(prev?'L':'M')+px+' '+py+' ';prev=true;dots+='<circle cx="'+px+'" cy="'+py+'" r="2.8" fill="currentColor"/>';}
+ return '<div class="history-range"><span>'+summaryDecimal(String(hi),percent)+'</span><span>'+summaryDecimal(String(lo),percent)+'</span></div><svg class="history-graph" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Grafico dei punti disponibili; i dati mancanti interrompono la linea"><path d="'+path+'" stroke="currentColor" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>'+dots+'</svg><div class="history-axis"><span>'+dt(points[0].date)+'</span><span>'+dt(points.at(-1).date)+'</span></div>';
+}
+function historyDetail(){
+ const d=HISTORY,point=d.points.find(p=>p.date===historyPoint)??d.points.at(-1),box=document.getElementById('history-point-detail');if(!box)return;
+ box.innerHTML='<dl class="kv"><dt>Data</dt><dd>'+dt(point.date)+'</dd>'+summaryRow('Valore del perimetro',point.value)+summaryRow('Titoli noti (parziale)',point.partial)+(d.scope==='portfolio'?summaryRow('Liquidità',point.cash)+summaryRow('Apporti netti registrati dal giorno iniziale',point.external):'')+'<dt>Copertura titoli</dt><dd>'+point.coverage.known+' / '+point.coverage.total+'</dd></dl>'+(point.pending?'<p class="note">Regolamento pendente: quantità e cassa non temporalmente omogenee.</p>':'')+(point.missing.length?'<ul class="note">'+point.missing.map(m=>'<li>'+esc(m.ticker)+' · '+esc(historyReason(m.reason))+'</li>').join('')+'</ul>':'');
+}
+function renderPortfolioHistory(){
+ if(!HISTORY)return;
+ if(HISTORY.status!=='ready'){view('<h1 class="page">Storico e rendimenti</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Nessun valore storico inventato o recuperato da stime Excel.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const d=HISTORY,p=d.performance[historyMode]??{},isPortfolio=d.scope==='portfolio',point=historyPoint??d.points.at(-1).date;
+ const modeLabel=historyMode==='net'?'Netto effettivo':'Lordo di imposte e bollo';
+ const reason=r=>r?.reason?'<small>'+esc(historyReason(r.reason))+'</small>':'';
+ const closed=d.closed.map(c=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(c.ticker)+'</strong><small>'+dt(c.first)+' – '+dt(c.last)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(c.net)+'</strong><small>Flusso netto cumulato</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Esborsi acquisti',c.invested)+summaryRow('Risultato contabile vendite/rimborsi',c.realized)+summaryRow('Proventi lordi',c.proceedsGross)+summaryRow('Proventi netti effettivi',c.proceedsNet)+summaryRow('Flusso lordo cumulato',c.gross)+'</dl><a class="btn" href="#/strumenti/'+c.id+'">Scheda strumento</a></details>').join('');
+ const archive=d.archived.map(c=>'<div class="summary-allocation-row"><span>'+esc(c.name)+'<small>'+dt(c.closing_date)+'</small></span><strong>'+summaryDecimal(c.net_result)+'</strong><small>Archivio Excel</small></div>').join('');
+ const obs=d.observed.map(o=>'<div class="summary-allocation-row"><span>'+dt(o.as_of_date)+'<small>'+esc(o.source)+'</small></span><strong>'+summaryDecimal(o.securities_value)+'</strong><small>Liquidità '+summaryDecimal(o.cash_value)+'</small></div>').join('');
+ view('<h1 class="page">Storico e rendimenti</h1><div class="catalogue-toolbar"><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><form id="history-filters" class="catalogue-form"><div class="catalogue-form-grid">'+historyDate('from','Chiusura iniziale',d.from)+historyDate('to','Chiusura finale',d.to)+historySelect('scope','Perimetro',d.scope,d.choices.map(x=>[x.key,x.name]))+historySelect('frequency','Frequenza',d.frequency,[['daily','Giornaliera'],['weekly','Settimanale'],['monthly','Mensile']])+historySelect('reference','Prezzo di riferimento',d.reference,[['','Nessuno'],...d.refOptions.map(x=>[x.id,x.name])])+'</div><div class="actions"><button type="submit" class="btn primary">Calcola periodo</button></div></form><p class="note">Ultima sessione disponibile: '+dt(d.last)+'. Le date degli estremi non sono sostituite da quotazioni di altri giorni.</p></section><section class="block"><h2>Andamento del valore</h2><p class="note">'+esc(d.basis)+' Non è un grafico del rendimento; le lacune interrompono la linea. Copertura: '+d.coverage.known+'/'+d.coverage.total+' punti.</p>'+historyGraph(d.points,'value')+'<div class="catalogue-form">'+historySelect('point','Dettaglio data',point,d.points.map(p=>[p.date,dt(p.date)]))+'</div><div id="history-point-detail"></div></section><section class="block"><h2>Rendimenti del periodo</h2><div class="summary-mode" role="group" aria-label="Criterio">'+['net','gross'].map(m=>'<button class="chip" data-act="history-mode" data-k="'+m+'" aria-pressed="'+(m===historyMode)+'">'+(m==='net'?'Netto effettivo':'Lordo')+'</button>').join('')+'</div><p class="note">'+modeLabel+'. Valore a mercato, non di liquidazione. Risultati subordinati alla completezza del registro.</p><div class="summary-rates"><div><small>XIRR annualizzato</small>'+summaryRate(p.xirr)+reason(p.xirr)+'</div><div><small>TWR cumulato</small>'+summaryRate(p.twr)+reason(p.twr)+'</div></div><dl class="kv">'+summaryRow('Risultato economico del periodo',p.profit)+(isPortfolio?summaryRow('Apporti meno prelievi registrati',d.flows.externalNet):summaryRow('Esborsi per acquisti',d.flows.invested)+summaryRow('Incassi lordi registrati',d.flows.received))+'<dt>Movimenti nel perimetro</dt><dd>'+d.flows.count+'</dd></dl><p class="note">Netto: solo imposte effettive e flussi noti, senza sostituire stime fiscali. TWR con flussi richiede dati pre-flusso documentati, non semplici chiusure giornaliere.</p>'+(p.warnings?.length?'<ul class="note">'+p.warnings.map(x=>'<li>'+esc(historyReason(x))+'</li>').join('')+'</ul>':'')+(d.issues.length?'<ul class="note">'+d.issues.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+'</section>'+(d.reference?'<section class="block"><h2>Serie di riferimento: solo prezzo</h2><p class="note">Variazione del prezzo in EUR dalla chiusura iniziale, senza dividendi reinvestiti; non è un benchmark total return e non è direttamente confrontabile con XIRR o TWR. Eventi societari non certificati.</p>'+historyGraph(d.points,'referenceChange',true)+'</section>':'')+'<section class="block"><h2>Strumenti chiusi alla data finale</h2><p class="note">Risultati cumulati del registro per strumento, non del singolo ciclo di investimento. Nessuna posizione aperta riceve un valore finale zero per prezzo mancante.</p>'+(closed||'<p class="note">Nessuno strumento chiuso nel registro.</p>')+(archive?'<details class="summary-details"><summary>Archivio Excel separato</summary><p class="note">Osservazioni non riconciliate; non sommate ai movimenti o ai rendimenti.</p>'+archive+'</details>':'')+'</section>'+(obs?'<section class="block"><h2>Osservazioni patrimoniali archiviate</h2><p class="note">Non utilizzate come chiusure ricostruite o checkpoint TWR.</p>'+obs+'</section>':''));
+ historyDetail();
 }
 
 // ---------------------------------------------------------------- eventi
@@ -1207,6 +1258,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='history-mode'){historyMode=b.dataset.k;const y=window.scrollY;renderPortfolioHistory();window.scrollTo(0,y);return;}
   if(a==='fiscal-more'){fiscalLimit+=60;const y=window.scrollY;renderFiscal();window.scrollTo(0,y);return;}
   if(a==='simulation-draft'){if(!simulationResult)return;simulationDraft={...simulationResult.draft};location.hash='#/movimenti/nuovo';return;}
   if(a==='calendar-reset'){calendarFilter={};calendarPeriod={};calendarLimit=60;loadCalendar(false,true,b,{});return;}
@@ -1237,6 +1289,7 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='history-filters'){e.preventDefault();try{const f=e.target.elements,from=calendarDate(f.from.value),to=calendarDate(f.to.value);if(from>=to)throw Error('Intervallo non valido.');loadPortfolioHistory(false,true,e.target.querySelector('[type=submit]'),{from,to,scope:f.scope.value,frequency:f.frequency.value,reference:f.reference.value||null});}catch(err){PortfolioUI.notify(err.message,'error');}return;}
   if(e.target.id==='fiscal-scope-form'||e.target.id==='fiscal-evidence-form'){e.preventDefault();saveFiscal(e.target,e.target.id==='fiscal-scope-form'?'scope':'evidence');return;}
   if(e.target.id==='fiscal-filters'){e.preventDefault();const f=e.target.elements;fiscalFilter={filterYear:f.filterYear.value,status:f.status.value,instrument:f.instrument.value,account:f.account.value};fiscalLimit=60;renderFiscal();return;}
   if(e.target.id==='simulation-form'){e.preventDefault();calculateSimulation(e.target);return;}
@@ -1249,6 +1302,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'simform') { e.preventDefault(); runSim(e.target); }
 });
 document.addEventListener('change', (e) => {
+  if(e.target.name==='point'&&historyRoute()){historyPoint=e.target.value;historyDetail();return;}
   if(e.target.closest('#simulation-form')){simInvalidate();if(['instrumentId','operation'].includes(e.target.name)){const f=e.target.form,i=SIMULATION.instruments.find(x=>x.id===Number(f.elements.instrumentId.value)),buy=f.elements.operation.value==='Acquisto';for(const k of ['quantity','budget','lot','price','fx','coefficient','accrued','issueDiscount','tax','basis','whiteListShare','losses','source'])f.elements.namedItem(k).value='';f.elements.commission.value=String((buy?i?.buyCommission:i?.sellCommission)??'').replace('.',',');f.elements.tobin.value=buy?'':'0';f.elements.fiscalMode.value='none';f.elements.accountId.value=i?.accountId??'';for(const k of ['fiscalMode','accountId']){const el=f.elements.namedItem(k);for(const opt of el.options)opt.toggleAttribute('selected',opt.value===el.value);}}refreshSimulationFields();return;}
   if(e.target.id==='cash-filter'){cashFilter=e.target.value;cashLimit=60;renderCash();return;}
   if(e.target.closest('#cash-event-form')&&e.target.name==='operation'){refreshCashFields();return;}
@@ -1285,7 +1339,7 @@ document.addEventListener('visibilitychange', () => {
   else if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { clearAll(); location.reload(); }
 });
 window.addEventListener('pagehide', clearAll);
-setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita|calendario|simula/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
+setInterval(() => { if (document.visibilityState === 'visible' && !/movimenti|fisco|strumenti|liquidita|calendario|simula|storico/.test(location.hash)) { const y = window.scrollY; load(false, true).then(() => window.scrollTo(0, y)); } }, 5 * 60 * 1000);
 load();
 
 document.addEventListener('input',e=>{if(e.target.closest('#simulation-form'))simInvalidate();});

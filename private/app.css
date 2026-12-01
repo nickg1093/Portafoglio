@@ -315,3 +315,6 @@ select,.simform input { border:1px solid var(--control-border);font-size:var(--f
 #simulation-form label[hidden]{display:none!important}#simulation-output .summary-allocation-row{overflow-wrap:anywhere}#simulation-output .summary-allocation-row strong{min-width:0;white-space:normal}
 
 .fiscal-scope .note,.fiscal-row .note,.fiscal-scope dd,.fiscal-row dd{overflow-wrap:anywhere;min-width:0}.fiscal-loss-row{margin-block:8px}.fiscal-row ul{padding-inline-start:20px}
+
+@media(min-width:600px){.tabs.mobile-nav{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.history-graph{display:block;width:100%;height:auto;max-height:300px;color:var(--accent);border-bottom:1px solid var(--line);margin-block:8px}.history-axis,.history-range{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}.history-range{font-variant-numeric:tabular-nums}#history-point-detail dd{overflow-wrap:anywhere;min-width:0}

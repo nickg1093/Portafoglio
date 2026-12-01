@@ -25,12 +25,14 @@ const calNow='2026-12-01T10:00:00Z';
 movementDb.exec("INSERT INTO calendar_events(instrument_id,payment_date,event_type,source,notes) VALUES(1,'2027-01-15','Dividendo','Excel forecast','Previsione sintetica')");
 const simulation=require('../lib/portfolio-simulation');
 const fiscal=require('../lib/fiscal-register');
+const historical=require('../lib/portfolio-history');
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/portfolio-history'){res.setHeader('Content-Type','application/json');const q=new URL(req.url,'http://127.0.0.1').searchParams;try{return res.end(JSON.stringify(historical.report(movementDb,{now:calNow,from:q.get('from'),to:q.get('to'),scope:q.get('scope')??'securities',frequency:q.get('frequency')??'monthly',reference:q.get('reference')})));}catch(e){res.statusCode=e.status??503;return res.end(JSON.stringify({errore:e.message}));}}
  if(url==='/api/fiscal'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(fiscal.save(movementDb,JSON.parse(raw),calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(fiscal.dashboard(movementDb,{now:calNow})));}
  if(url==='/api/simulation'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(simulation.simulate(movementDb,JSON.parse(raw),{now:calNow})));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(simulation.list(movementDb,{now:calNow})));}
  if(url==='/api/calendar'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(calendar.save(movementDb,JSON.parse(raw),calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}const q=new URL(req.url,'http://127.0.0.1').searchParams;try{return res.end(JSON.stringify(calendar.list(movementDb,{now:calNow,from:q.get('from'),to:q.get('to')})));}catch(e){res.statusCode=e.status??503;return res.end(JSON.stringify({errore:e.message}));}}
@@ -69,13 +71,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/'});await until(()=>ev('!!document.querySelector(".hero")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':route==='#/simula'?'&&!!document.querySelector("#simulation-form")':route==='#/fisco'?'&&!!document.querySelector("#fiscal-filters")':'')));
+    for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti','#/storico']){
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':route==='#/simula'?'&&!!document.querySelector("#simulation-form")':route==='#/fisco'?'&&!!document.querySelector("#fiscal-filters")':route==='#/storico'?'&&!!document.querySelector("#history-filters")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
    }
-   console.log('PASS: '+w+'x'+h+' seven views, light/dark, no horizontal overflow');
+   console.log('PASS: '+w+'x'+h+' eight views, light/dark, no horizontal overflow');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/"');await until(()=>ev('document.getElementById("app").dataset.view==="home"&&!!document.querySelector(".summary-rates")&&!matchMedia("(min-width:600px)").matches&&getComputedStyle(document.querySelector(".nav-more")).display!=="none"'));
@@ -233,6 +235,16 @@ async function run(){
   assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),fiscalBefore);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: fiscal filters, certificate, validation retains input, documentary basis, no movement mutation');
+  const beforeHistory=JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('location.hash="#/storico"');await until(()=>ev('!!document.querySelector("#history-filters")'));
+  assert.equal(await ev('document.querySelector("#history-filters [name=from]").type'),"text");
+  await ev('(()=>{const f=document.querySelector("#history-filters");f.elements.from.value="25/11/2026";f.elements.to.value="30/11/2026";f.elements.frequency.value="daily";f.requestSubmit()})()');
+  await until(()=>ev('document.getElementById("app").textContent.includes("25/11/2026")&&document.querySelector("#history-filters").elements.from.value==="25/11/2026"'));
+  await ev('document.querySelector("[data-act=history-mode][data-k=gross]").click()');
+  assert.equal(await ev('document.querySelector("[data-act=history-mode][data-k=gross]").getAttribute("aria-pressed")'),"true");
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),beforeHistory);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: history Italian dates, per-period filters, gross/net switch and no movement mutation');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);
