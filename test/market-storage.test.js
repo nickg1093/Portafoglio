@@ -26,6 +26,7 @@ async function run(){
  const remotePath=pathFor(id,key);
  const github=githubTransport({repo:'owner/cache',token:'synthetic',fetchImpl:async(url,options)=>{
   const u=new URL(url),ref=u.searchParams.get('ref');requests.push([options.method,ref]);
+  if(u.pathname.endsWith('/git/ref/heads/main'))return Response.json({ref:'refs/heads/main',object:{type:'commit',sha:revision}});
   if(!u.pathname.includes('/contents/'))return Response.json({private:true,full_name:'owner/cache',default_branch:'main'});
   if(options.method==='PUT'){
    const p=JSON.parse(options.body);assert.equal(p.sha,oldSha);assert.equal(p.branch,'main');
@@ -37,6 +38,7 @@ async function run(){
  assert.equal((await github.read(remotePath)).sha,oldSha);
  assert.equal(await github.write(remotePath,bytes,oldSha),newSha);
  assert.deepEqual(requests.slice(-2),[['PUT',null],['GET',revision]]);
+ assert.equal((await (await github.snapshot()).read(remotePath)).sha,newSha);
  console.log('PASS: SQLite cache, transaction validation, snapshot AES-GCM tamper detection and restore');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());

@@ -68,11 +68,14 @@ async function run(){
    console.log('Cache batch:',JSON.stringify({processed:r.results.length,pending:r.pending}));
    saved+=r.results.length;
   }
-  const restored=createPersistence(createStore(b),transport,key),report=await restored.restore();assert.equal(report.missing.length,0);
+  const restored=createPersistence(createStore(b),transport,key),report=await restored.restore();
+  console.log('Final restore:',JSON.stringify({restored:report.restored,missing:report.missing.length}));
+  if(report.missing.length)throw Error('CACHE_RESTORE_MISSING_SHARDS');
   const count=d=>Number(d.prepare('SELECT count(*) AS n FROM market_observations').get().n);
-  assert.equal(count(a),count(b));
+  if(count(a)!==count(b))throw Error('CACHE_RESTORE_ROW_COUNT_MISMATCH');
   const rowsA=a.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate(),rowsB=b.prepare('SELECT * FROM market_observations ORDER BY kind,series_key,period,source').iterate();
-  for(const row of rowsA)assert.deepEqual(rowsB.next().value,row);assert.equal(rowsB.next().done,true);
+  try{for(const row of rowsA)assert.deepEqual(rowsB.next().value,row);assert.equal(rowsB.next().done,true);}
+  catch{throw Error('CACHE_RESTORE_ROW_MISMATCH');}
   console.log(JSON.stringify({quotes:specs.length,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   if(requiredFailures)process.exitCode=1;
  }finally{a.close();b.close();}
