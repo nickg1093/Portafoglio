@@ -44,6 +44,9 @@ on:
       - 'lib/custody-accounting.js'
       - 'lib/custody-cash.js'
       - 'lib/custody-summary.js'
+      - 'lib/custody-fiscal.js'
+      - 'tools/custody-fiscal.js'
+      - 'test/custody-fiscal.test.js'
       - 'tools/custody-finance.js'
       - 'test/custody-finance.test.js'
       - 'tools/custody-accounting.js'
@@ -91,6 +94,7 @@ jobs:
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js
       - run: node test/custody-finance.test.js
+      - run: node test/custody-fiscal.test.js
       - run: node test/fiscal.test.js
       - run: node test/fiscal-ledger.test.js
       - run: node test/fiscal-register.test.js

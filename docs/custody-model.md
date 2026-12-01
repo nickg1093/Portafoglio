@@ -125,3 +125,21 @@ Sintesi: posizioni distinte per deposito, quantità/costi e valori aggregati per
 Simulazioni: aggiungere depositId alla richiesta del simulatore esistente e selezionare un conto monetario EUR documentato dello stesso intermediario. Il costo e le disponibilità di vendita appartengono solo al deposito selezionato. Riuso del calcolo contabile/decimale, budget, ipotesi fiscali, rateo, cambio, rendimento lordo a scadenza; mai aggiornamento di pool reali. Allocazione titoli aggregata su tutti i depositi; per lo strumento negoziato l'ipotesi di prezzo si applica a tutte le quantità aggregate, non soltanto al deposito selezionato; gli altri titoli richiedono valori disponibili e quantità uguali alla sessione. Proiezione monetaria non disponibile se presenti altri regolamenti pertinenti, valuta mancante, flussi non attribuiti o saldo/imposta ignoti. Non è previsione completa dei flussi futuri. Le commissioni configurate rimangono suggerimenti. Scenario read-only, non converte automaticamente in movimento. La fiscalità è ancora ipotetica e non multi-rapporto.
 
 Restano: integrazione fiscale 9.R.2d, calendario/storico/rendimenti/import/export e diagnostica v3 9.R.2e, API/UI autentiche e migrazione reale 9.R.2f. Trasferimenti titoli, validità storiche delle relazioni, archivi grandi, cash in valuta e regolamenti monetari asincroni rimangono da affrontare. Nessuna attivazione dello schema v3 nel servizio.
+
+
+## 9.R.2d.1 — Fiscalità per rapporto documentato
+
+Il motore fiscale condivide il calcolo e la validazione delle basi con lo schema v2, ma riceve flussi e costi dal replay v3. Il rapporto titoli deriva dal deposito documentato, non dal conto monetario. Un rapporto amministrato noto ma senza saldo iniziale documentato non blocca un altro rapporto; un rapporto ignoto con evento potenzialmente rilevante può bloccare i pool che potrebbero essere interessati. I regimi dichiarativo/gestito e ignoto non ricevono stime automatiche amministrate. Imposte effettive e flussi contabili sono conservati. Evidenze e saldi v2/importati restano separati, non sono automaticamente certificati nel v3.
+
+Comandi offline sulla copia v3:
+```sh
+node tools/custody-fiscal.js list copia-v3.db
+node tools/custody-fiscal.js list copia-v3.db 2026-11-30
+node tools/custody-fiscal.js save copia-v3.db documento.json
+```
+
+Per registrare una base documentata usare action=evidence, id movimento, movementFingerprint e revision restituiti dalla lista (revision null per nuovo record), data fiscale ISO, sequence ordine fiscale documentato, kind/treatment coerenti, capital/other/adjustment secondo le regole del motore, whiteListShare quando necessaria, actor, source, reason, confirm=true. L'ordine fiscale è univoco nella data e nel rapporto, anche per depositi differenti. Evidenze con ordine duplicato vengono invalidate; eventi ignoti precedono quelli documentati della stessa data. Il fingerprint comprende la catena contabile del deposito, celle archiviate, mapping e relazione documentale. Una rettifica precedente invalida le evidenze interessate.
+
+Per il saldo di chiusura documentato usare action=scope, id rapporto, relationshipFingerprint, snapshotFingerprint e revision dalla lista, asOf data del saldo di chiusura, losses [{year,remaining}] (residui normalizzati al 26%, non imposte risparmiate), actor, source, reason, confirm=true. Saldo nullo/assente non equivale a zero; losses=[] è un saldo zero esplicitamente documentato. Le annualità mantengono le scadenze originarie. Il fingerprint del saldo lega anche le revisioni delle evidenze rilevanti alla data: modifiche precedenti possono richiedere nuova conferma. La revisione dell'intero contesto del rapporto impedisce la conferma da una lista superata. Audit separato custody_fiscal_evidence/custody_fiscal_scope; scritture transazionali, nessuna modifica alle imposte registrate, ai movimenti o alle celle Excel.
+
+Periodo e aliquote rimangono quelli verificati nel motore precedente (2021–2026), non estesi per ipotesi. La validità delle relazioni è ancora statica. Non si presume trasferibilità delle minusvalenze: trasferimenti documentati, chiusura/riapertura e conservazione annualità dovranno essere affrontati in 9.R.2d.2, con evidenze dei due intermediari e riconciliazione. Nessuna attestazione fiscale professionale, nessuna API/PWA v3 attivata, nessun accesso al patrimonio reale.
