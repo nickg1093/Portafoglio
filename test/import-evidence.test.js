@@ -1,10 +1,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),engine=require('../lib/import-evidence'),custody=require('../lib/custody-ledger');
 const now='2026-12-01T10:00:00Z';
+const cache=JSON.stringify({Q:'2',R:'0',AK:'1',AM:'1',AB:'0'});
 function seed(db){
 for(const name of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',name),'utf8'));
 db.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'SYN','Synthetic','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Cash','EUR','2000','2025-12-31'); INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'Tax','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'Custody','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc'); INSERT INTO import_batches VALUES(1,'"+'a'.repeat(64)+"','"+now+"')");
-const cache=JSON.stringify({Q:'2',R:'0',AK:'1',AM:'1',AB:'0'});
 for(const [id,day,op,qty,price] of [[1,'2026-01-05','Acquisto','10','100'],[2,'2026-02-02','Vendita','2','110']]){
  db.prepare("INSERT INTO import_rows VALUES(1,'Movimenti',?,'{}',?)").run(id+5,cache);
  db.prepare("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,import_batch_id,source_row) VALUES(?,?,1,1,?,?,?,1,?)").run(id,day,op,qty,price,id+5);
