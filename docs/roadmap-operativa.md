@@ -21,3 +21,5 @@ Storni societari complessi, rendimenti individuali di flussi non monetari non va
 - La v3 è ancora una copia di prova locale. Nessun nuovo deploy, attivazione, cancellazione di Excel o modifica dei dati reali.
 
 - Infrastruttura: implementata la base locale per snapshot v3 AES-256-GCM con identità archivio autenticata, limite 32 MiB, verifica SQLite/replay e restore esclusivo. Test sintetico in CI. Non è ancora persistenza remota né conferma durevole delle scritture; nessuna attivazione Render.
+
+- Backup locale verificato: CI 46741459046. Nuovo trasporto remoto per archivio cifrato su repository privata dedicata, distinta dal codice e dalla cache prezzi; aggiornamento non forzato e verifica rilettura. Test sintetici in CI, nessuna repository di dati reali configurata. Il coordinatore delle scritture e il collaudo remoto effettivo restano indispensabili.
