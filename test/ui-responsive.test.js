@@ -37,7 +37,7 @@ stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,c
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
 Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js','/v3-settings.js':'private/v3-settings.js','/v3-events.js':'private/v3-events.js'});
-let fail=false;
+let fail=false,pilotUI=false;const ownerActor='passkey:'+'a'.repeat(64),otherActor='passkey:'+'b'.repeat(64);let pilotDevices=[{name:'Telefono sintetico',actor:ownerActor},{name:'Computer sintetico',actor:otherActor}];
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
@@ -46,7 +46,10 @@ const server=http.createServer((req,res)=>{
   res.setHeader('Content-Type','application/json');const endpoint=url.slice(7);
   const respond=fn=>{try{res.end(JSON.stringify(fn()));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
   if(failStage){res.statusCode=503;return res.end('{"errore":"Archivio v3 non disponibile"}');}
-  if(endpoint==='/status')return respond(()=>({schema:3,status:'staging',productionReady:false}));
+  if(endpoint==='/status')return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow}}:{})}));
+  if(pilotUI&&endpoint==='/devices')return respond(()=>({devices:pilotDevices,current:ownerActor}));
+  if(pilotUI&&endpoint==='/devices/invite'&&req.method==='POST')return respond(()=>({code:'SYNTH123',expiresMinutes:10}));
+  if(pilotUI&&endpoint==='/devices/revoke'&&req.method==='POST'){let raw='';req.on('data',x=>raw+=x);req.on('end',()=>respond(()=>{const b=JSON.parse(raw);assert.equal(b.actor,otherActor);assert.equal(b.confirm,true);pilotDevices=pilotDevices.filter(d=>d.actor!==otherActor);return {ok:true};}));return;}
   if(endpoint==='/custody')return respond(()=>stageReg.inventory(stageDb));
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
@@ -689,6 +692,16 @@ async function run(){
 
 
 
+  pilotUI=true;
+  await openOps('#/dispositivi','Dispositivi');
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Collaudo remoto")&&document.getElementById("app").textContent.includes("Computer sintetico")&&document.getElementById("app").textContent.includes("Dati di mercato:")'),true);
+  await ev('document.querySelector("[data-stage-action=device-invite]").click()');
+  await until(()=>ev('document.getElementById("device-invite-code")?.textContent.includes("SYNTH123")'));
+  await ev('(()=>{const f=document.querySelector("[data-device-revoke]");f.elements.confirm.checked=true;f.requestSubmit()})()');
+  await until(()=>ev('!document.querySelector("[data-device-revoke]")&&document.querySelector(".stage-head h1")?.textContent==="Dispositivi"'));
+  assert.equal(pilotDevices.length,1);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: pilot device management UI, one-time invitation, explicit revocation and market runtime status');
+  pilotUI=false;
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

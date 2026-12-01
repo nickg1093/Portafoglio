@@ -34,7 +34,7 @@ if (pk.count() === 0 && (process.env.SETUP_CODE || '').length < 16) {
 }
 
 const pilotConfig=require('./lib/archive-pilot').config(process.env);
-let pilotArchive=null;
+let pilotArchive=null,pilotMarket=null;
 const app = express();
 app.set('trust proxy', 1); // Render: IP reale e HTTPS dal proxy
 app.disable('x-powered-by');
@@ -554,6 +554,7 @@ async function finishStartup(){
  if(pilotConfig){
   pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
   await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive));
+  if(pilotConfig.market)pilotMarket=await require('./lib/archive-market-overlay').createOverlay(pilotArchive,{remote:pilotConfig.market});
   const {createRouter}=require('./lib/custody-api');
   app.get('/api/v3/devices',requireAuth,(req,res)=>{if(Object.keys(req.query).length)return res.status(400).json({errore:'Parametri non validi.'});res.json({devices:pk.durableDevices(),current:session(req).actor});});
   app.post('/api/v3/devices/invite',requireAuth,json,(req,res)=>{if(Object.keys(req.query).length||!req.is('application/json')||!req.body||Array.isArray(req.body)||Object.keys(req.body).length)return res.status(400).json({errore:'Richiesta non valida.'});try{res.json({code:pk.newInvite(session(req).actor),expiresMinutes:10});}catch{res.status(409).json({errore:'Invito non disponibile.'});}});
@@ -563,7 +564,7 @@ async function finishStartup(){
    try{await pk.revokeDurable(b.actor,s.actor);auth.destroyActorSessions(b.actor);res.json({ok:true});}
    catch{res.status(503).json({errore:'Revoca non confermata. Verificare lo stato prima di ripetere.'});}
   });
-  app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req)}));
+  app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req),marketStatus:()=>pilotMarket?.state()??{status:'disabled'}}));
   for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{
    if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
    if(url==='/v3')return res.type('html').send(fs.readFileSync(path.join(PRIVATE,file),'utf8').replace('<a class="btn" href="/">V2</a>','<a class="btn" href="#/dispositivi">Dispositivi</a><form method="post" action="/logout"><button type="submit" class="btn">Esci</button></form>'));
@@ -577,6 +578,6 @@ async function finishStartup(){
     if (pk.count() === 0) console.log(`Codice per registrare il dispositivo: ${process.env.SETUP_CODE}`);
     console.log(`File Excel: ${process.env.ONEDRIVE_URL ? 'link OneDrive' : process.env.LOCAL_XLSX + (fs.existsSync(process.env.LOCAL_XLSX) ? '' : '  ⚠ NON TROVATO: copialo in questa cartella')}\n`);
   });
- } else app.listen(PORT, () => console.log('Portafoglio in ascolto sulla porta ' + PORT));
+ } else app.listen(PORT, () => {console.log('Portafoglio in ascolto sulla porta ' + PORT);if(pilotMarket)pilotMarket.schedule(300000);});
 }
 finishStartup().catch(e=>{console.error(/^[A-Z_0-9]{3,100}$/.test(e?.message??'')?e.message:'STARTUP_FAILED');process.exitCode=1;});

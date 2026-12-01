@@ -140,7 +140,7 @@ async function load(){
  view('<p class="skeleton" role="status">Caricamento…</p>');app.setAttribute('aria-busy','true');
  try{
   const s=await get('/status',signal);if(s.schema!==3||s.status!=='staging'||s.productionReady!==false)throw Error('Ambiente di prova non verificato.');
-  if(s.capabilities?.hostedPilot)banner='<div class="stage-banner"><strong>Collaudo remoto — solo dati sintetici</strong><p>Non inserire dati reali. Salvataggi cifrati su archivio separato; nessun collegamento con Excel.</p></div>';
+  if(s.capabilities?.hostedPilot){const m=s.market??{status:'disabled'},states={disabled:'Aggiornamento disattivato nel pilot',not_started:'Aggiornamento in preparazione',ok:'Ultimo ciclo eseguito; verificare copertura e qualità',unavailable:'Aggiornamento non disponibile',busy:'Aggiornamento in corso'};const at=m.at&&Number.isFinite(Date.parse(m.at))?new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Rome'}).format(new Date(m.at)):null;banner='<div class="stage-banner"><strong>Collaudo remoto — solo dati sintetici</strong><p>Non inserire dati reali. Salvataggi cifrati su archivio separato; nessun collegamento con Excel.</p><p>Dati di mercato: '+E(m.busy?'Aggiornamento in corso':states[m.status]??'Da verificare')+(at?' · '+E(at):'')+'</p></div>';}
   if(section==='custodia'||section==='home'||operations.sections.includes(section)){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
   const r=section==='dispositivi'?await get('/devices',signal):section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
   if(token!==generation)return;
