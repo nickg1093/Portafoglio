@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {createStore}=require('../lib/market-store');
-const {seal,openShard,syncShard}=require('../lib/market-snapshot');
+const {seal,openShard,syncShard,githubTransport,pathFor,armor,unarmor,blobHash}=require('../lib/market-snapshot');
 const db=new DatabaseSync(':memory:');
 for(const f of ['001_initial.sql','002_market_data.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
 const store=createStore(db),now='2026-11-30T12:00:00.000Z';
@@ -22,9 +22,23 @@ async function run(){
  assert.equal((await syncShard(store,transport,id,key,{publish:true})).published,false);
  db.exec('DELETE FROM market_observations');assert.equal((await syncShard(store,transport,id,key)).restored,true);assert.equal(store.exact(row.kind,row.series_key,row.period)[0].value,'105.4');
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ const old=armor(Buffer.alloc(64,0xab)),raw=armor(bytes),revision='a'.repeat(40),oldSha=blobHash(old),newSha=blobHash(raw),requests=[];
+ const remotePath=pathFor(id,key);
+ const github=githubTransport({repo:'owner/cache',token:'synthetic',fetchImpl:async(url,options)=>{
+  const u=new URL(url),ref=u.searchParams.get('ref');requests.push([options.method,ref]);
+  if(!u.pathname.includes('/contents/'))return Response.json({private:true,full_name:'owner/cache',default_branch:'main'});
+  if(options.method==='PUT'){
+   const p=JSON.parse(options.body);assert.equal(p.sha,oldSha);assert.equal(p.branch,'main');
+   return Response.json({content:{sha:newSha},commit:{sha:revision}});
+  }
+  const body=ref===revision?raw:old;
+  return Response.json({encoding:'base64',content:body.toString('base64'),sha:blobHash(body),size:body.length});
+ }});
+ assert.equal((await github.read(remotePath)).sha,oldSha);
+ assert.equal(await github.write(remotePath,bytes,oldSha),newSha);
+ assert.deepEqual(requests.slice(-2),[['PUT',null],['GET',revision]]);
  console.log('PASS: SQLite cache, transaction validation, snapshot AES-GCM tamper detection and restore');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
 
-const {armor,unarmor}=require('../lib/market-snapshot');
 const sample=Buffer.alloc(64,0xa9);assert.ok(unarmor(armor(sample)).equals(sample));assert.ok(unarmor(sample).equals(sample));assert.throws(()=>unarmor(Buffer.from('PORTAFOGLIO-CACHE-AESGCM-V1\ninvalid!\n')),/ARMOR_FORMAT/);
