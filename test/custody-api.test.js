@@ -113,7 +113,7 @@ let server;
  assert.equal((await rq('/rights/commit',{body:{plan:planR,approval:pr.approval,confirm:false}})).status,400);
  await postR('/rights/commit',{plan:planR,approval:pr.approval,confirm:true});
  const er=await getR('/events');assert.equal(er.rightsEvents.length,1);assert.equal(er.capitalReturns.length,1);assert.equal(er.spinoffs.length,1);assert.equal(er.mergers.length,1);
- const mr=await getR('/movements');assert.deepEqual(mr.aggregate.filter(p=>[sh.id,ri.id].includes(p.id)).map(p=>[p.qty,p.cost]),[['6','500'],['0','0']]);
+ const rightsMovements=await getR('/movements');assert.deepEqual(rightsMovements.aggregate.filter(p=>[sh.id,ri.id].includes(p.id)).map(p=>[p.qty,p.cost]),[['6','500'],['0','0']]);
  const cashR1=await getR('/liquidity');assert.equal(Number(cashR1.liquidity.value)-Number(cashR0.liquidity.value),-100);
  for(const url of ['/instruments','/summary','/simulation','/fiscal','/calendar','/portfolio-history','/settings','/exchange','/quality'])await getR(url);
  const csv=await request('/exchange/export/template');assert.equal(csv.status,200);assert.match(csv.headers['content-disposition'],/portafoglio-v3-template.csv/);assert.match(csv.value,/deposito_id/);
