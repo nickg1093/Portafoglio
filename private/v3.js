@@ -21,7 +21,7 @@ const dl=rows=>'<dl class="stage-dl">'+rows.map(([k,v])=>'<dt>'+E(k)+'</dt><dd>'
 const block=(title,body)=>'<section class="block"><h2>'+E(title)+'</h2>'+body+'</section>';
 const record=(title,body)=>'<div class="stage-record"><strong>'+E(title)+'</strong>'+body+'</div>';
 const btn=(label,action,attrs='')=>'<button type="button" class="btn" data-stage-action="'+E(action)+'" '+attrs+'>'+E(label)+'</button>';
-const banner='<div class="stage-banner"><strong>Ambiente di prova v3</strong><p>Archivio locale separato. Dati non riconciliati né certificati. Nessuna modifica al gestionale v2.</p></div>';
+let banner='<div class="stage-banner"><strong>Ambiente di prova v3</strong><p>Archivio locale separato. Dati non riconciliati né certificati. Nessuna modifica al gestionale v2.</p></div>';
 const title=s=>'<div class="stage-head"><h1>'+E(s)+'</h1>'+btn('Aggiorna','reload')+'</div>';
 const get=(p,signal)=>PortfolioUI.request(API+p,{signal});
 const post=(p,b)=>PortfolioUI.request(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
@@ -129,6 +129,7 @@ async function load(){
  view('<p class="skeleton" role="status">Caricamento…</p>');app.setAttribute('aria-busy','true');
  try{
   const s=await get('/status',signal);if(s.schema!==3||s.status!=='staging'||s.productionReady!==false)throw Error('Ambiente di prova non verificato.');
+  if(s.capabilities?.hostedPilot)banner='<div class="stage-banner"><strong>Collaudo remoto — solo dati sintetici</strong><p>Non inserire dati reali. Salvataggi cifrati su archivio separato; nessun collegamento con Excel.</p></div>';
   if(section==='custodia'||section==='home'||operations.sections.includes(section)){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
   const r=section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
   if(token!==generation)return;

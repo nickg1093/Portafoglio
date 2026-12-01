@@ -33,10 +33,22 @@ if (pk.count() === 0 && (process.env.SETUP_CODE || '').length < 16) {
   process.exit(1);
 }
 
+const pilotConfig=require('./lib/archive-pilot').config(process.env);
+let pilotArchive=null;
 const app = express();
 app.set('trust proxy', 1); // Render: IP reale e HTTPS dal proxy
 app.disable('x-powered-by');
 app.use(cookieParser());
+// A synthetic pilot cannot reach the workbook or legacy database APIs.
+if(pilotConfig)app.use((req,res,next)=>{
+ const host=new URL(pilotConfig.origin).host;
+ if(req.path==='/healthz')return next();
+ if(req.headers.host!==host||!req.secure||req.get('sec-fetch-site')==='cross-site')return res.status(403).end();
+ const publicPaths=new Set(['/','/ui-tokens.css','/ui-icons.svg','/theme-init.js','/ui-feedback.js','/ui-controls.js','/login.css','/login.js','/webauthn.js','/icon.svg','/icon-180.png','/icon-512.png','/manifest.webmanifest','/font.woff2','/app.css','/v3','/v3.js','/v3.css','/v3-operations.js','/v3-analysis.js','/v3-settings.js','/v3-events.js','/auth/login/options','/auth/login/verify','/auth/register/options','/auth/register/verify','/logout']);
+ if(!publicPaths.has(req.path)&&!req.path.startsWith('/api/v3/'))return res.status(404).end();
+ if(req.method==='POST'&&req.headers.origin!==pilotConfig.origin)return res.status(403).end();
+ next();
+});
 
 // ---------- intestazioni di sicurezza su ogni risposta
 app.use((req, res, next) => {
@@ -81,10 +93,11 @@ app.get('/login.js', pub('login.js'));
 app.get('/webauthn.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js')));
 app.get(['/icon.svg', '/icon-180.png', '/icon-512.png', '/manifest.webmanifest'], (req, res) => res.sendFile(path.join(__dirname, 'public', req.path)));
 app.get('/font.woff2', (req, res) => res.sendFile(require.resolve('@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2')));
-app.get('/healthz', (req, res) => res.send('ok'));
+app.get('/healthz', (req, res) => pilotConfig&&pilotArchive?.state().status!=='ready'&&pilotArchive?.state().status!=='busy'?res.status(503).send('unavailable'):res.send('ok'));
 
 app.get('/', (req, res) => {
   if (session(req)) {
+    if(pilotConfig)return res.redirect('/v3');
     if(process.env.PORTAFOGLIO_V3_STAGE_DB&&DEV) return res.type('html').send(fs.readFileSync(path.join(PRIVATE,'app.html'),'utf8').replace('<!--STAGE_LINK-->','<a class="btn" href="/v3">Prova v3</a>'));
     return res.sendFile(path.join(PRIVATE, 'app.html'));
   }
@@ -536,11 +549,24 @@ if(stagingV3){
   res.sendFile(path.join(PRIVATE,file));
  });
 }
-app.use((req, res) => res.status(404).send('Non trovato'));
-if (DEV) {
+async function finishStartup(){
+ if(pilotConfig){
+  pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
+  const {createRouter}=require('./lib/custody-api');
+  app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req)}));
+  for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{
+   if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
+   if(url==='/v3')return res.type('html').send(fs.readFileSync(path.join(PRIVATE,file),'utf8').replace('<a class="btn" href="/">V2</a>','<form method="post" action="/logout"><button type="submit" class="btn">Esci</button></form>'));
+   res.sendFile(path.join(PRIVATE,file));
+  });
+ }
+ app.use((req, res) => res.status(404).send('Non trovato'));
+ if (DEV) {
   app.listen(PORT, '127.0.0.1', () => {
     console.log(`\nMODALITÀ PROVA (solo da questo computer): apri http://localhost:${PORT}`);
     if (pk.count() === 0) console.log(`Codice per registrare il dispositivo: ${process.env.SETUP_CODE}`);
     console.log(`File Excel: ${process.env.ONEDRIVE_URL ? 'link OneDrive' : process.env.LOCAL_XLSX + (fs.existsSync(process.env.LOCAL_XLSX) ? '' : '  ⚠ NON TROVATO: copialo in questa cartella')}\n`);
   });
-} else app.listen(PORT, () => console.log('Portafoglio in ascolto sulla porta ' + PORT));
+ } else app.listen(PORT, () => console.log('Portafoglio in ascolto sulla porta ' + PORT));
+}
+finishStartup().catch(e=>{console.error(/^[A-Z_0-9]{3,100}$/.test(e?.message??'')?e.message:'STARTUP_FAILED');process.exitCode=1;});
