@@ -629,6 +629,16 @@ async function run(){
   await eventFill({instrumentId:'14',from:'2',to:'92',date:'01/12/2026',receivedOn:'01/12/2026',quantity:'1',cost:'100',sourceFiscalCost:'110',receivedFiscalCost:'120',sourceRef:'Review out',receiptRef:'Review in',sourceBasisRef:'Source basis',receivedBasisRef:'Received basis',source:'Intermediario',reason:'Divergenza'});
   await ev('(()=>{const f=document.querySelector("#stage-event-form");for(const k of ["sameHolders","confirmNoDisposal"])f.elements[k].checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Anteprima evento"'));assert.equal(await ev('!!document.querySelector("#stage-event-confirm")'),false);assert.equal(await ev('document.getElementById("app").textContent.includes("Non determinata")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 independently recorded departure and receipt, divergent fiscal basis preview without commit');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(15,'BASIS','Azione base separata','IT0000000098','Azione','Unità','EUR')");
+  const buyBasis9={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:15,quantity:'4'}};
+  co.commit(stageDb,buyBasis9,co.preview(stageDb,buyBasis9,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('transfer-basis');
+  await eventFill({instrumentId:'15',from:'1',to:'92',date:'01/12/2026',quantity:'4',cost:'400',sourceRef:'Basis out',receiptRef:'Basis in',sourceFiscalCost:'410',receivedFiscalCost:'480',sourceBasisRef:'Origine',receivedBasisRef:'Destinazione',treatmentRef:'Documento trattamento',source:'Documento',reason:'Base separata'});
+  await eventPreview(['sameHolders','confirmNoDisposal','confirmNoTaxEffect','confirmFiscalBasisComplete']);await eventConfirm();
+  assert.equal(require('../lib/custody-fiscal').list(stageDb,{now:stageNow}).fiscalPositions.find(p=>p.instrumentId===15).cost,'480');
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Costo fiscale ricevuto")'),true);
+  await openOps('#/fiscalita','Fiscalità');assert.equal(await ev('document.getElementById("app").textContent.includes("Basi fiscali separate documentate")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 independent fiscal basis transfer and separate fiscal positions');
 
 
 
