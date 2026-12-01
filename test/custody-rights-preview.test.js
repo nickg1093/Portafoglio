@@ -13,7 +13,7 @@ const sale={type:'sale',date:'2026-11-29',sequence:1,quantity:'2',documentRef:'V
 const expiry={type:'expiry',date:'2026-11-30',sequence:1,quantity:'4',documentRef:'Scadenza',reference:'X1'};
 const b={revision:context(db).revision,instrumentId:1,rightsInstrumentId:3,allocationDate:'2026-11-27',expiryDate:'2026-11-30',allocationNumerator:1,allocationDenominator:1,exerciseNumerator:1,exerciseDenominator:2,subscriptionPrice:'50',source:'Emittente',reference:'Aumento sintetico',confirmFreeAllocation:true,confirmSameShare:true,deposits:[{depositId:1,rightsReceived:'10',retainedCost:'900',rightsCost:'100',documentRef:'A',actions:[exercise,sale,expiry]},{depositId:2,rightsReceived:'4',retainedCost:'800',rightsCost:'0',documentRef:'B',actions:[{...exercise,reference:'E2',fees:'0',netDebit:'100'}]}]};
 const before=snapshot();db.exec('PRAGMA query_only=ON');
-const p=preview(db,b,now);assert.equal(p.writeSupported,false);assert.equal(p.replayVerified,false);assert.equal(p.taxStatus,'not_determined');assert.equal(p.completeLifecycle,true);
+const p=preview(db,b,now);assert.equal(p.writeSupported,false);assert.equal(p.replayVerified,true);assert.equal(p.accountFlowsVerified,true);assert.deepEqual(p.replayPositions.map(x=>[x.instrumentId,x.depositId,x.qty,x.cost]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),[[1,1,'12','1041'],[1,2,'6','900'],[3,1,'0','0'],[3,2,'0','0']]);assert.equal(p.taxStatus,'not_determined');assert.equal(p.completeLifecycle,true);
 assert.deepEqual(p.legs.map(l=>[l.depositId,l.shareQuantityAfter,l.shareCostAfter,l.rightsQuantityAfter,l.rightsCostAfter,l.economicResultBeforeTax,l.disposition]),[[1,'12','1041','0','0','-31','closed'],[2,'6','900','0','0','0','closed']]);
 assert.deepEqual(p.legs[0].actions.map(a=>[a.costRemoved,a.gross,a.net,a.economicResult]),[['40','-101','-101','0'],['20','29','27','9'],['40','0','0','-40']]);
 assert.deepEqual(p.cashFlows,[{accountId:1,date:'2026-11-28',gross:'-201',net:'-201'},{accountId:1,date:'2026-11-29',gross:'29',net:'27'}]);
@@ -33,5 +33,6 @@ assert.throws(()=>preview(db,replaceActions([exercise,{...sale,netCredit:'28'}])
 assert.throws(()=>preview(db,replaceActions([exercise,{...sale,reference:'E1'}]),now),/duplicato/);
 assert.throws(()=>preview(db,replaceActions([exercise,sale,{...expiry,quantity:'2'}]),now),/parziale/);
 assert.throws(()=>preview(db,replaceActions([exercise,sale,{...expiry,date:'2026-11-29',sequence:2}]),now),/periodo/);
+assert.throws(()=>custody.replayCustody(context(db).instruments,[...context(db).entries,{movement:{id:99,instrument_id:3,operation:'Scadenza diritti'}}],context(db)),/PREVIEW_ONLY/);
 assert.equal(snapshot(),before);assert.equal(db.isTransaction,false);db.exec('PRAGMA query_only=OFF');
 db.close();console.log('PASS: documented rights assignment, partial exercise/sale, explicit expiry, cost and cash conservation, pending rights and read-only rejection paths');
