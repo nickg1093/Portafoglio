@@ -116,7 +116,7 @@ try{
  if(db.prepare('PRAGMA user_version').get().user_version!==3||
  db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok'||
  db.prepare('PRAGMA foreign_key_check').get())throw Error('ARCHIVE_INTEGRITY');
- const movements=db.prepare('SELECT m.*,i.isin_held FROM movements m LEFT JOIN instruments i ON i.id=m.instrument_id ORDER BY m.operation_date,m.sequence_no LIMIT 2001').all();
+ const movements=db.prepare('SELECT m.*,i.isin_held,mc.deposit_id FROM movements m LEFT JOIN instruments i ON i.id=m.instrument_id LEFT JOIN movement_custody mc ON mc.movement_id=m.id ORDER BY m.operation_date,m.sequence_no LIMIT 2001').all();
  const instruments=db.prepare('SELECT id,isin_held FROM instruments ORDER BY id LIMIT 101').all();
  if(movements.length>2000||instruments.length>100||movements.some(m=>m.import_batch_id==null))throw Error('INITIAL_IMPORT_REQUIRED');
  const r=inspect(db);
@@ -207,9 +207,11 @@ def reconcile(archive, statement, positions):
             if any(f['status']=='conflict' for f in fields):
                 status='conflict'
         for field,doc in [('account_id','account relationship statement'),('deposit_id','custody relationship statement'),('settlement_date','execution statement'),('actual_tax_eur','tax statement or execution statement')]:
-            if field=='deposit_id' or m.get(field) is None:
-                if not any(f['field']==field for f in fields):
+            if not any(f['field']==field for f in fields):
+                if m.get(field) is None:
                     fields.append(dict(field=field,status='missing',document=doc))
+                else:
+                    fields.append(dict(field=field,status='unverified_existing',document=doc))
         result.append(dict(movementId=mid,sourceRow=m['source_row'],isin=m['isin_held'],day=m['operation_date'],operation=m['operation'],status=status,match=matched,fields=fields))
     by_isin=collections.defaultdict(list)
     inst={i['id']:i['isin_held'] for i in archive['instruments']}
