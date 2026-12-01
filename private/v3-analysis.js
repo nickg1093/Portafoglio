@@ -14,7 +14,7 @@ window.PortfolioV3Analysis=H=>{
  const nf=(l,k,v,req=false)=>field(l,k,dv(v),req,'inputmode="decimal" maxlength="35"');
  const tf=(l,k,v='',req=true)=>field(l,k,v??'',req,'maxlength="500"');
  const check=(l,k='confirm')=>'<label class="stage-check"><input name="'+E(k)+'" type="checkbox" required>'+E(l)+'</label>';
- const docs=(v={})=>tf('Fonte documentale','source',v.source)+tf('Motivazione','reason','');
+ const docs=(v={})=>tf('Fonte documentale','source',v?.source)+tf('Motivazione','reason','');
  const confirm=()=>check('Confermo di aver verificato i dati e i documenti.');
  const form=(body,label='Salva nella copia v3',id='stage-analysis-form')=>'<form id="'+id+'" class="stage-form"><div class="stage-fields">'+body+'</div><div class="actions"><button type="submit" class="btn primary">'+E(label)+'</button>'+btn('Annulla','cancel')+'</div></form>';
  const add=(k,l,id=null)=>btn(l,'analysis-edit','data-kind="'+k+'"'+(id==null?'':' data-id="'+id+'"'));
