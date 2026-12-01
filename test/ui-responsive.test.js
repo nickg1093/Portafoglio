@@ -28,12 +28,14 @@ const fiscal=require('../lib/fiscal-register');
 const historical=require('../lib/portfolio-history');
 const settings=require('../lib/management-settings');
 const exchange=require('../lib/portfolio-exchange');
+const quality=require('../lib/data-quality');
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(url==='/api/quality'){res.setHeader('Content-Type','application/json');if(fail){res.statusCode=503;return res.end('{"errore":"Diagnostica non disponibile"}');}return res.end(JSON.stringify(quality.inspect(movementDb,{now:calNow})));}
  if(url==='/api/exchange'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(exchange.info(movementDb)));}
  if(url==='/api/exchange/preview'||url==='/api/exchange/commit'){res.setHeader('Content-Type','application/json');let raw='';req.on('data',c=>raw+=c);req.on('end',async()=>{try{const b=JSON.parse(raw),file=await exchange.decode(b.format,b.data);if(url.endsWith('/commit')&&b.confirm!==true)throw Error('Conferma obbligatoria');res.end(JSON.stringify(url.endsWith('/preview')?exchange.plan(movementDb,file,calNow):exchange.commit(movementDb,file,b.revision,calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}
  if(url==='/api/settings'){res.setHeader('Content-Type','application/json');if(req.method==='POST'){let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{try{res.end(JSON.stringify(settings.save(movementDb,JSON.parse(raw),calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}return res.end(JSON.stringify(settings.list(movementDb,{now:calNow})));}
@@ -76,13 +78,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/'});await until(()=>ev('!!document.querySelector(".hero")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti','#/storico','#/impostazioni','#/scambio']){
-     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':route==='#/simula'?'&&!!document.querySelector("#simulation-form")':route==='#/fisco'?'&&!!document.querySelector("#fiscal-filters")':route==='#/storico'?'&&!!document.querySelector("#history-filters")':route==='#/impostazioni'?'&&!!document.querySelector("#settings-allocation-form")':route==='#/scambio'?'&&!!document.querySelector("#exchange-file-form")':'')));
+    for(const route of ['','#/movimenti','#/liquidita','#/calendario','#/simula','#/fisco','#/strumenti','#/storico','#/impostazioni','#/scambio','#/qualita']){
+     await ev('location.hash='+JSON.stringify(route));await until(()=>ev('document.getElementById("app").dataset.view==='+JSON.stringify(route?route.slice(2):'home')+'&&!document.querySelector("#app .skeleton")'+(route==='#/strumenti'?'&&!!document.querySelector("#catalogue-search")':route==='#/liquidita'?'&&!!document.querySelector("#cash-filter")':route==='#/movimenti'?'&&!!document.querySelector("#movement-filters")':route==='#/calendario'?'&&!!document.querySelector("#calendar-filters")':route==='#/simula'?'&&!!document.querySelector("#simulation-form")':route==='#/fisco'?'&&!!document.querySelector("#fiscal-filters")':route==='#/storico'?'&&!!document.querySelector("#history-filters")':route==='#/impostazioni'?'&&!!document.querySelector("#settings-allocation-form")':route==='#/scambio'?'&&!!document.querySelector("#exchange-file-form")':route==='#/qualita'?'&&!!document.querySelector("#quality-filters")':'')));
      const m=await ev('({overflow:document.documentElement.scrollWidth>innerWidth+1,visible:[...document.querySelectorAll(".tabs")].filter(x=>getComputedStyle(x).display!=="none").length,theme:document.documentElement.dataset.theme})');
      assert.equal(m.overflow,false,w+' '+theme+' '+route);assert.equal(m.visible,1);assert.equal(m.theme,theme);
     }
    }
-   console.log('PASS: '+w+'x'+h+' ten views, light/dark, no horizontal overflow');
+   console.log('PASS: '+w+'x'+h+' eleven views, light/dark, no horizontal overflow');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/"');await until(()=>ev('document.getElementById("app").dataset.view==="home"&&!!document.querySelector(".summary-rates")&&!matchMedia("(min-width:600px)").matches&&getComputedStyle(document.querySelector(".nav-more")).display!=="none"'));
@@ -285,6 +287,22 @@ async function run(){
   assert.equal(movementDb.prepare("SELECT count(*) n FROM movements WHERE operation_date='2026-12-01' AND sequence_no=99").get().n,1);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: import preview read-only, file validation, explicit confirmation, duplicate batch blocked, mobile layout');
+  const beforeQuality=JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('location.hash="#/qualita"');await until(()=>ev('!!document.querySelector("#quality-filters")'));
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Non è una certificazione")'),true);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Persistenza remota, backup e ripristino")'),true);
+  await ev('document.querySelector("[data-act=quality-severity][data-k=blocking]").click()');
+  assert.equal(await ev('document.querySelector("[data-act=quality-severity][data-k=blocking]").getAttribute("aria-pressed")'),"true");
+  assert.equal(await ev('Array.from(document.querySelectorAll(".quality-issue")).every(x=>x.querySelector(".quality-blocking"))'),true);
+  await ev('(()=>{const f=document.querySelector("#quality-filters");f.elements.severity.value="";f.elements.area.value="accounting";f.requestSubmit()})()');
+  assert.equal(await ev('Array.from(document.querySelectorAll(".quality-issue")).every(x=>x.textContent.includes("Contabilità"))'),true);
+  assert.equal(await ev('!!document.querySelector(".quality-issue a[href^=\\"#/movimenti\\"]")'),true);
+  assert.equal(JSON.stringify(movementDb.prepare('SELECT * FROM movements ORDER BY id').all()),beforeQuality);
+  fail=true;await ev('document.querySelector("[data-act=reload]").click()');
+  await until(()=>ev('document.getElementById("app").textContent.includes("Controllo non disponibile")&&!document.querySelector("#quality-filters")'));
+  fail=false;await ev('document.querySelector("[data-act=reload]").click()');await until(()=>ev('!!document.querySelector("#quality-filters")'));
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: quality dashboard filters, navigation links, limits separated, read-only and failure not shown as current');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);
