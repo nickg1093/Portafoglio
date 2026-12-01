@@ -431,6 +431,44 @@ app.post('/api/settings',requireAuth,sameOrigin,json,(req,res)=>{
  if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
  settingsDb(req,res,true);
 });
+// Phase 9.11: bounded import preview and explicit atomic commit.
+let importBusy=false;
+async function exchangeDb(req,res,action){
+ const filename=process.env.PORTAFOGLIO_DB;
+ if(!filename||!fs.existsSync(filename))return action==='info'?res.json({status:'unconfigured'}):res.status(409).json({errore:'Archivio gestionale non collegato.'});
+ if(importBusy||process.memoryUsage.rss()>350*1024*1024)return res.status(503).json({errore:'Import/export temporaneamente non disponibile.'});
+ let db;importBusy=true;
+ try{
+  const exchange=require('./lib/portfolio-exchange');
+  let file=null;
+  if(action==='preview'||action==='commit'){
+   const b=req.body;
+   if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['format','data','revision','confirm'].includes(k)))return res.status(400).json({errore:'Richiesta non valida.'});
+   if(action==='commit'&&b.confirm!==true)return res.status(400).json({errore:'Conferma esplicita obbligatoria.'});
+   file=await exchange.decode(b.format,b.data);
+  }
+  const {DatabaseSync}=require('node:sqlite');db=new DatabaseSync(filename,{readOnly:action!=='commit'});
+  db.exec('PRAGMA foreign_keys=ON;PRAGMA busy_timeout=1000');
+  if(db.prepare('PRAGMA user_version').get().user_version!==2)throw Error('DATABASE_MIGRATION_REQUIRED');
+  if(action!=='commit')db.exec('PRAGMA query_only=ON;BEGIN');
+  if(action==='export'){
+   const kind=req.params.kind;
+   const content=kind==='template-xlsx'?await exchange.templateXlsx():exchange.exportCsv(db,kind);
+   db.exec('COMMIT');
+   return res.set('Content-Disposition','attachment; filename="portafoglio-'+(kind==='template-xlsx'?'modello.xlsx':kind+'.csv')+'"').type(kind==='template-xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv; charset=utf-8').send(content);
+  }
+  const result=action==='info'?exchange.info(db):action==='preview'?exchange.plan(db,file):exchange.commit(db,file,req.body.revision);
+  if(action!=='commit')db.exec('COMMIT');res.json(result);
+ }catch(e){const safe=[400,404,409].includes(e.status);res.status(safe?e.status:503).json({errore:safe?e.message:'Import/export non disponibile. Verificare il file e i dati.'});}
+ finally{db?.close();importBusy=false;}
+}
+app.get('/api/exchange',requireAuth,(req,res)=>exchangeDb(req,res,'info'));
+app.get('/api/exchange/export/:kind',requireAuth,(req,res)=>exchangeDb(req,res,'export'));
+const exchangeJson=express.json({limit:'750kb',inflate:false});
+for(const action of ['preview','commit'])app.post('/api/exchange/'+action,requireAuth,sameOrigin,exchangeJson,(req,res)=>{
+ if(req.headers.origin!==req.protocol+'://'+req.headers.host)return res.status(403).json({errore:'Origine non consentita.'});
+ return exchangeDb(req,res,action);
+});
 app.get('/api/summary', requireAuth, (req,res)=>{
  const filename=process.env.PORTAFOGLIO_DB;
  if(!filename||!fs.existsSync(filename))return res.json({status:'unconfigured'});

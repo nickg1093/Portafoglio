@@ -10,6 +10,10 @@ on:
       - 'test/portfolio-summary.test.js'
       - 'lib/portfolio-summary.js'
       - 'lib/management-settings.js'
+      - 'lib/portfolio-exchange.js'
+      - 'test/portfolio-exchange.test.js'
+      - 'package-lock.json'
+      - 'package.json'
       - 'test/management-settings.test.js'
       - 'lib/portfolio-history.js'
       - 'lib/market-valuations.js'
@@ -54,6 +58,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check server.js
       - run: node --check private/app.js
       - run: node --check public/ui-feedback.js
@@ -72,4 +77,5 @@ jobs:
       - run: node test/market-db-history.test.js
       - run: node test/portfolio-history.test.js
       - run: node test/management-settings.test.js
+      - run: node test/portfolio-exchange.test.js
       - run: node test/ui-responsive.test.js
