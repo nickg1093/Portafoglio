@@ -84,7 +84,10 @@ app.get('/font.woff2', (req, res) => res.sendFile(require.resolve('@fontsource-v
 app.get('/healthz', (req, res) => res.send('ok'));
 
 app.get('/', (req, res) => {
-  if (session(req)) return res.sendFile(path.join(PRIVATE, 'app.html'));
+  if (session(req)) {
+    if(process.env.PORTAFOGLIO_V3_STAGE_DB&&DEV) return res.type('html').send(fs.readFileSync(path.join(PRIVATE,'app.html'),'utf8').replace('<!--STAGE_LINK-->','<a class="btn" href="/v3">Prova v3</a>'));
+    return res.sendFile(path.join(PRIVATE, 'app.html'));
+  }
   const html = fs.readFileSync(path.join(__dirname, 'public', 'login.html'), 'utf8')
     .replace('<!--FIRST-->', pk.count() === 0 ? ' open' : '');
   res.type('html').send(html);
@@ -527,6 +530,11 @@ if(stagingV3){
  if(!DEV || process.env.RENDER || ORIGIN !== 'http://localhost:'+PORT || RP_ID!=='localhost')throw Error('V3_STAGE_LOCAL_ONLY');
  const {createRouter}=require('./lib/custody-api');
  app.use('/api/v3',createRouter({filename:stagingV3,activeFilename:process.env.PORTAFOGLIO_DB,origin:ORIGIN,session:req=>session(req)}));
+ for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css']])app.get(url,requireAuth,(req,res)=>{
+  if(req.headers.host!==new URL(ORIGIN).host||req.get('sec-fetch-site')==='cross-site')return res.status(403).end();
+  if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
+  res.sendFile(path.join(PRIVATE,file));
+ });
 }
 app.use((req, res) => res.status(404).send('Non trovato'));
 if (DEV) {

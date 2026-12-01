@@ -31,10 +31,30 @@ const exchange=require('../lib/portfolio-exchange');
 const quality=require('../lib/data-quality');
 const files={'/':'private/app.html','/accesso':'public/login.html','/app.css':'private/app.css','/app.js':'private/app.js','/login.css':'public/login.css','/ui-tokens.css':'public/ui-tokens.css','/ui-icons.svg':'public/ui-icons.svg','/theme-init.js':'public/theme-init.js','/ui-feedback.js':'public/ui-feedback.js','/ui-controls.js':'public/ui-controls.js'};
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
+const stageDb=new DatabaseSync(':memory:');
+for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])stageDb.exec(fs.readFileSync(path.join(root,'db/migrations',f),'utf8'));
+stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'V3TEST','Strumento sintetico v3','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Conto A','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','2','100','0','0','0'),(2,'2026-01-06',1,'2026-01-08',1,1,'Acquisto','1','100','0','0','0')");
+const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
+const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
+Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css'});
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+ if(req.headers.referer?.includes('/v3')&&url.startsWith('/api/')&&!url.startsWith('/api/v3/'))legacyCallsInStage++;
+ if(url.startsWith('/api/v3/')){
+  res.setHeader('Content-Type','application/json');const endpoint=url.slice(7);
+  const respond=fn=>{try{res.end(JSON.stringify(fn()));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
+  if(failStage){res.statusCode=503;return res.end('{"errore":"Archivio v3 non disponibile"}');}
+  if(endpoint==='/status')return respond(()=>({schema:3,status:'staging',productionReady:false}));
+  if(endpoint==='/custody')return respond(()=>stageReg.inventory(stageDb));
+  if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
+  if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
+  if(['/custody/preview','/custody/commit'].includes(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)};if(endpoint.endsWith('preview'))return stageReg.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');const r=stageReg.commit(stageDb,plan,b.approval,stageNow);stageWrites++;return r;}));return;
+  }
+  res.statusCode=404;return res.end('{"errore":"Rotta non disponibile"}');
+ }
  if(url==='/api/quality'){res.setHeader('Content-Type','application/json');if(fail){res.statusCode=503;return res.end('{"errore":"Diagnostica non disponibile"}');}return res.end(JSON.stringify(quality.inspect(movementDb,{now:calNow})));}
  if(url==='/api/exchange'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(exchange.info(movementDb)));}
  if(url==='/api/exchange/preview'||url==='/api/exchange/commit'){res.setHeader('Content-Type','application/json');let raw='';req.on('data',c=>raw+=c);req.on('end',async()=>{try{const b=JSON.parse(raw),file=await exchange.decode(b.format,b.data);if(url.endsWith('/commit')&&b.confirm!==true)throw Error('Conferma obbligatoria');res.end(JSON.stringify(url.endsWith('/preview')?exchange.plan(movementDb,file,calNow):exchange.commit(movementDb,file,b.revision,calNow)));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}});return;}
@@ -303,6 +323,52 @@ async function run(){
   fail=false;await ev('document.querySelector("[data-act=reload]").click()');await until(()=>ev('!!document.querySelector("#quality-filters")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: quality dashboard filters, navigation links, limits separated, read-only and failure not shown as current');
+  // V3 shell: real staged engines, separate fixture database.
+  for(const [w,h] of [[320,640],[390,844],[768,1024],[1024,768],[1440,900]]){
+   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+   await send('Page.navigate',{url:base+'/v3'});await until(()=>ev('!!document.querySelector(".stage-value")'));
+   for(const theme of ['light','dark']){
+    await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
+    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati']]){
+     await ev('location.hash='+JSON.stringify(hash));await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));
+     assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true,w+' '+theme+' '+hash);
+     assert.equal(await ev('document.querySelectorAll(".stage-nav [aria-current=page]").length'),1);
+    }
+   }
+   console.log('PASS: v3 '+w+'x'+h+' three views, light/dark');
+  }
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await ev('location.hash="#/custodia"');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));
+  const clickNew=async k=>{await ev('document.querySelector("[data-stage-action=new][data-kind='+k+']").click()');await until(()=>ev('!!document.querySelector("#stage-editor")'));};
+  const fill=async values=>ev('(()=>{const f=document.querySelector("#stage-editor");for(const [k,v] of Object.entries('+JSON.stringify(values)+')){f.elements[k].value=v;f.elements[k].dispatchEvent(new Event("change",{bubbles:true}));}})()');
+  const previewStage=async()=>{await ev('document.querySelector("#stage-editor").requestSubmit()');await until(()=>ev('!!document.querySelector("#stage-confirm")'));};
+  const confirmStage=async()=>{await ev('(()=>{const f=document.querySelector("#stage-confirm");f.elements.confirm.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));};
+  await clickNew('intermediary');await fill({name:'Broker sintetico',source:'Contratto',reason:'Apertura'});await previewStage();
+  assert.equal(stageWrites,0);assert.equal(stageDb.prepare('SELECT count(*) n FROM financial_intermediaries').get().n,0);
+  assert.equal(await ev('document.querySelector("#stage-confirm").elements.confirm.checked'),false);
+  await confirmStage();assert.equal(stageWrites,1);
+  await clickNew('relationship');await fill({name:'Rapporto A',intermediary_id:'1',regime:'amministrato',source:'Contratto',reason:'Registrazione'});await previewStage();await confirmStage();
+  await clickNew('deposit');await fill({name:'Deposito A',intermediary_id:'1',fiscal_relationship_id:'1',source:'Contratto',reason:'Registrazione'});await previewStage();await confirmStage();
+  await clickNew('account');await fill({account_id:'1',intermediary_id:'1',fiscal_relationship_id:'1',source:'Estratto',reason:'Registrazione'});await previewStage();await confirmStage();
+  await ev('document.querySelector("[data-stage-action=mapping]").click()');
+  assert.equal(await ev('document.querySelectorAll("#stage-editor [data-movement]").length'),2);
+  assert.equal(await ev('Array.from(document.querySelectorAll("#stage-editor select")).every(s=>s.getAttribute("aria-hidden")==="true")'),true);
+  await fill({deposit_1:'1',source_1:'Eseguito 1',reason:'Riconciliazione'});await ev('document.querySelector("#stage-editor").requestSubmit()');
+  await until(()=>ev('document.getElementById("ui-error").textContent.includes("intero storico")'));
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM movement_custody').get().n,0);
+  await fill({deposit_2:'1',source_2:'Eseguito 2'});await previewStage();
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM movement_custody').get().n,0);
+  await confirmStage();assert.equal(stageDb.prepare('SELECT count(*) n FROM movement_custody').get().n,2);
+  await ev('document.querySelector("[data-stage-action=edit][data-kind=intermediary]").click()');await fill({name:'Broker rettificato',reason:'Rettifica'});await previewStage();
+  await ev('document.querySelector("[data-stage-action=cancel]").click()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));
+  assert.equal(stageDb.prepare('SELECT name FROM financial_intermediaries').get().name,'Broker sintetico');
+  await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".stage-value")'));
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Non disponibile")'),true);
+  failStage=true;await ev('document.querySelector("[data-stage-action=reload]").click()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Dati non disponibili"'));
+  failStage=false;await ev('document.querySelector("[data-stage-action=reload]").click()');await until(()=>ev('!!document.querySelector(".stage-value")'));
+  assert.equal(legacyCallsInStage,0);assert.equal(stageWrites,5);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 custody forms, custom controls, complete historical mapping, read-only preview, cancellation, failure recovery and no v2 fallback');
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   for(const f of ['private/app.html','private/app.js','public/login.html','public/ui-feedback.js'])assert.equal(/\p{Extended_Pictographic}/u.test(fs.readFileSync(path.join(root,f),'utf8')),false,f);

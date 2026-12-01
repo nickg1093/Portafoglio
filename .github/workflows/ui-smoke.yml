@@ -98,6 +98,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check server.js
       - run: node --check private/app.js
+      - run: node --check private/v3.js
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js

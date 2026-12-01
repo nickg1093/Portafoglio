@@ -1,0 +1,36 @@
+/* Staging shell: share tokens, controls and interaction patterns with v2. */
+.stage-v3{padding:0!important;margin:0!important}
+.stage-v3 .shell-header{margin:0;gap:8px}
+.stage-v3 .brand{min-width:0;font-size:var(--fs-lg);gap:6px}
+.stage-v3 .brand span{overflow-wrap:anywhere}
+.stage-v3 .shell-actions{flex-shrink:0;gap:6px}
+.stage-v3 #app{max-width:1120px;width:100%;margin:0 auto;padding:var(--ui-pad);display:block;min-width:0}
+.stage-nav{display:flex;gap:6px;max-width:1120px;margin:0 auto;padding:8px var(--ui-pad);border-bottom:1px solid var(--line);background:var(--surface)}
+.stage-nav a{display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;min-height:44px;min-width:0;flex:1;padding:6px;color:var(--muted);font-size:var(--fs-sm);font-weight:600;text-decoration:none;border-radius:var(--r-sm)}
+.stage-nav a[aria-current=page]{background:var(--accent-soft);color:var(--accent)}
+.stage-v3 .stage-banner{border:1px solid var(--line);border-left:3px solid var(--warn);padding:10px 12px;border-radius:var(--r-sm);margin-bottom:var(--gap);background:var(--surface);overflow-wrap:anywhere}
+.stage-v3 .stage-banner p{margin:4px 0 0}
+.stage-v3 .stage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.stage-v3 .stage-head h1{margin:0;font-size:var(--fs-xl)}
+.stage-v3 .stage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--gap)}
+.stage-v3 .stage-tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--ui-pad);min-width:0;overflow-wrap:anywhere}
+.stage-v3 .stage-tile h2,.stage-v3 .stage-tile h3{margin:0 0 8px}
+.stage-v3 .stage-value{font-size:var(--fs-xl);font-weight:700;font-variant-numeric:tabular-nums}
+.stage-v3 .stage-record{border-top:1px solid var(--line);padding:12px 0;min-width:0;overflow-wrap:anywhere}
+.stage-v3 .stage-record:first-child{border-top:0}
+.stage-v3 .stage-record p{margin:4px 0}
+.stage-v3 .stage-form{display:grid;gap:12px;min-width:0}
+.stage-v3 .stage-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.stage-v3 .stage-form label{display:grid;gap:5px;min-width:0;font-weight:600}
+.stage-v3 .stage-form input:not([type=checkbox]),.stage-v3 .stage-form textarea,.stage-v3 .stage-form select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}
+.stage-v3 .stage-form .stage-check{display:flex;align-items:flex-start;gap:8px}
+.stage-v3 .stage-form .stage-check input{flex-shrink:0}
+.stage-v3 .stage-dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px;margin:8px 0}
+.stage-v3 .stage-dl dt,.stage-v3 .stage-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.stage-v3 .stage-dl dd{text-align:right;font-variant-numeric:tabular-nums}
+.stage-v3 .stage-list{padding-left:20px;overflow-wrap:anywhere}
+.stage-v3 .stage-diff{display:grid;gap:8px}
+.stage-v3 .stage-muted{color:var(--muted)}
+.stage-v3 [hidden]{display:none!important}
+.stage-v3 .stage-form button{justify-self:start}
+@media(min-width:1000px){.stage-v3 .stage-nav{position:static}}
