@@ -126,10 +126,16 @@ Anagrafica v3 con Diritto di opzione unitario EUR e scadenza obbligatoria; opera
 
 Collaudo conclusivo 9.R.3d.5a–5g: https://github.com/nickg1093/Portafoglio/actions/runs/46696592169.
 
-## 9.R.3d.5h — Diritti con effetti fiscali documentati (in collaudo)
+## 9.R.3d.5h — Diritti con effetti fiscali documentati (collaudo sintetico superato)
 
 Estensione al caso ordinario documentato di redditi diversi con base fiscale coincidente con il risultato contabile di vendita/scadenza, effettiva ritenuta, minusvalenze create/usate esplicite; nessun automatismo sulla natura del reddito. Replay fiscale completo in sola lettura con zainetto antecedente riconciliato, confronto degli eventi già registrati e dei residui, blocco di sovrapposizioni fiscali intragiornaliere, approvazione vincolata al risultato fiscale, verifica atomica dopo scrittura. I casi a zero preesistenti restano compatibili. Restano esclusi basi divergenti, altri trattamenti, effetti fiscali non documentati, cicli aperti e regolamento differito. Test sintetico con utilizzo 5, plus 9, ritenuta 1,04, perdita successiva 40. Nessuna certificazione reale.
 
-## 9.R.3d.6a–6c — Liquidazione delle frazioni da raggruppamento (in collaudo)
+## 9.R.3d.6a–6c — Liquidazione delle frazioni da raggruppamento (collaudo sintetico superato)
 
 Caso ristretto: azione EUR con unità intere iniziali, stesso ISIN, raggruppamento con quantità intera ricevuta e frazione razionale ridotta esatta, inclusi depositi senza frazione e liquidazione dell'intera posizione. Costo frazione proporzionale arrotondato a 18 decimali e costo residuo verificati con documento; accredito effettivo, spese e ritenute distinte, regolamento in data evento, conto dello stesso rapporto amministrato. Operazione dedicata nel replay opt-in: conserva quantità, costi, risultati e flussi per deposito e conto; nessuna vendita fittizia, nessun prezzo inventato, nessuna scrittura o qualificazione fiscale. Restano fiscalità, rendimento, persistenza, API/PWA, regolamento differito e casi con ISIN diverso/conguaglio di fusione.
+
+Collaudo 6a–6c: https://github.com/nickg1093/Portafoglio/actions/runs/46698225970.
+
+## 9.R.3d.6d–6f — Fiscalità, rendimenti e persistenza delle frazioni (in collaudo)
+
+Evidenze fiscali per tutti i depositi, ordine esplicito coerente con le gambe, costo fiscale coincidente, trattamento ordinario documentato per redditi diversi, ritenute e perdite create/usate riconciliate con lo zainetto antecedente. Replay fiscale dell'intero archivio in sola lettura, nessun effetto retroattivo non riconciliato, confronto integrale delle proiezioni e trasferimenti prima/dopo scrittura. Accredito positivo nel perimetro titoli e interno nel patrimonio, benchmark escluso se attraversa l'evento, TWR subordinato a checkpoint. Salvataggio locale atomico con audit, controllo duplicato e saldi, protezione delle gambe, identità, storico e fiscalità. Test di rollback, zainetto, manomissione e rendimenti. Restano API/PWA, casi con basi divergenti, conguagli di fusione e regolamenti differiti. Nessuna certificazione reale.

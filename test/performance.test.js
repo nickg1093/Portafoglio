@@ -100,3 +100,9 @@ const separateDays=rightRows.map((r,j)=>j===4?{...r,sourceDate:'2025-07-02',cash
 rg=rightPerf([{id:1,asset_class:'A'},{id:2,asset_class:'B'}],rightRows);assert.equal(rg['class:A'].net.profit,null);assert.equal(rg.securities.net.profit,'18');
 assert.equal(rightPerf(instruments,rightRows.slice(1)).portfolio.net.xirr.reason,'DIRITTI_NON_RICONCILIATI');
 console.log('PASS: rights allocation and exercise scopes, actual exercise debit and sale receipt preserved');
+
+const fperiod={start:'2025-01-01',end:'2026-01-01'},frows=[row(1,fperiod.end,'Frazionamento con liquidazione frazione','90','87.4',{actual:'2.6',accountId:7})];
+const fval=(start,end)=>({start,end,basis:'market',verified:true,source:'Synthetic fraction values'});
+const fg=performanceReport({instruments:[instruments[0]],fiscal:{rows:frows},period:fperiod,valuations:{'instrument:1':{complete:true,gross:fval('1000','900'),net:fval('1000','900')},portfolio:{complete:true,net:fval('1000','987.4')}}}).groups;
+assert.equal(fg['instrument:1'].gross.profit,'-10');assert.equal(fg['instrument:1'].net.profit,'-12.6');assert.equal(fg.portfolio.net.profit,'-12.6');assert.equal(fg['instrument:1'].net.twr.reason,'VALUTAZIONE_PRE_FLUSSO_MANCANTE');
+console.log('PASS: cash-in-lieu counted once, no portfolio contribution, checkpoint required');
