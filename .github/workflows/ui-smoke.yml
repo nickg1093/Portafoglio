@@ -49,6 +49,7 @@ jobs:
       - run: node test/ledger.test.js
       - run: node test/custody-ledger.test.js
       - run: node test/custody-security-transfer.test.js
+      - run: node test/custody-transfer-lifecycle.test.js
       - run: node test/custody-corporate.test.js
       - run: node test/custody-merger-preview.test.js
       - run: node test/custody-merger-cash-preview.test.js
