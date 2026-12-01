@@ -32,3 +32,5 @@ Storni societari complessi, rendimenti individuali di flussi non monetari non va
 - Pilot: registrazione iniziale passkey e contatore WebAuthn archiviati cifrati prima della conferma; codice di bootstrap non riutilizzabile dopo riavvio, nessuna copia manuale di PASSKEYS nel pilot. Gestione di ulteriori dispositivi e revoca durevole ancora da completare. La configurazione legacy resta invariata.
 
 - Pilot: inviti monouso con autorità dell'emittente, persistenza prima della conferma, revoca durevole di altri dispositivi (non l'ultimo o il dispositivo corrente), annullamento delle sessioni e degli inviti del dispositivo revocato. UI dispositivi separata. In collaudo; il vero WebAuthn remoto resta da verificare.
+
+- Runtime mercato: cache pubblica separata e temporanea, con sola anagrafica pubblica e prima data necessaria alla copertura; acquisizione fuori dal lock finanziario, vista read-only sulle osservazioni e nessun commit del database finanziario per il solo aggiornamento dei prezzi. Test sintetico in CI; collegamento al runtime Render e cache remota effettiva da collaudare.
