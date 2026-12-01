@@ -13,6 +13,7 @@
     const b = document.getElementById('theme-toggle');
     if (b) { b.setAttribute('aria-label','Tema: '+labels[choice]+'. Cambia tema'); b.title='Tema: '+labels[choice]; b.querySelector('use').setAttribute('href','/ui-icons.svg#i-'+icons[choice]); }
   }
+  window.PortfolioTheme={set(v){if(!['auto','light','dark'].includes(v))throw Error('Tema non valido');localStorage.setItem('portafoglio.theme',v);choice=v;apply();}};
   system.addEventListener('change', apply);
   apply();
   document.addEventListener('DOMContentLoaded', () => {
