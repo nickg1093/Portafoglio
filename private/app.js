@@ -20,7 +20,7 @@ const UI = { sim: { op: 'acquisto', tk: '', isin: '', quote: null, res: null, er
 const histCache = {};
 
 // ---------------------------------------------------------------- caricamento
-async function load(force,keep,button=null){return simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
+async function load(force,keep,button=null){return fiscalRoute()?loadFiscal(force,keep,button):simulationRoute()?loadSimulation(force,keep,button):calendarRoute()?loadCalendar(force,keep,button):cashRoute()?loadCash(force,keep,button):movementRoute()?loadMovements(force,keep,button):catalogueRoute()?loadCatalogue(force,keep,button):homeRoute()?loadSummary(force,keep,button):loadLegacy(force,keep,button);}
 async function loadLegacy(force, keep, button=null) {
  const finish=PortfolioUI.busy('data',force?'Aggiornamento prezzi e posizioni…':'Caricamento prezzi e posizioni…',button);
  if(!finish)return false;
@@ -36,7 +36,7 @@ async function loadLegacy(force, keep, button=null) {
   return false;
  }finally{app.removeAttribute('aria-busy');finish();}
 }
-function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
+function clearAll() { PortfolioControls.close(); document.getElementById('app').textContent = ''; DATA = null; SUMMARY=null; CATALOGUE=null; MOVEMENTS=null; CASH=null; CALENDAR=null; SIMULATION=null; FISCAL=null; fiscalFilter={}; simulationResult=null; simulationDraft=null; calendarFilter={}; calendarPeriod={}; cashFilter=''; movementFilters={}; catalogueQuery=''; }
 function view(html) {
   const app = document.getElementById('app');
   app.innerHTML = html;
@@ -52,6 +52,7 @@ function paint(root) {
 
 // ---------------------------------------------------------------- router
 function route(keep) {
+  if(fiscalRoute()){document.getElementById('app').dataset.view='fisco';setTab('fisco');if(FISCAL)renderFiscal();else if(!PortfolioUI.isBusy('fiscal-load'))loadFiscal(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(simulationRoute()){document.getElementById('app').dataset.view='simula';setTab('simula');if(SIMULATION)renderSimulation();else if(!PortfolioUI.isBusy('simulation-load'))loadSimulation(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(calendarRoute()){document.getElementById('app').dataset.view='calendario';setTab('calendario');if(CALENDAR)renderCalendar();else if(!PortfolioUI.isBusy('calendar'))loadCalendar(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
   if(cashRoute()){document.getElementById('app').dataset.view='liquidita';setTab('liquidita');if(CASH)renderCash();else if(!PortfolioUI.isBusy('cash'))loadCash(false,keep);if(keep!==true)window.scrollTo(0,0);return;}
@@ -117,7 +118,7 @@ function renderHome(){
  '<section class="block dashboard-half"><h2>Allocazione investimenti</h2><p class="note">Peso sui soli titoli, liquidità esclusa.</p><div class="summary-allocation">'+d.allocation.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+summaryDecimal(a.weight,true)+'</strong><small>'+summaryDecimal(a.value)+'</small></div>').join('')+'</div></section>'+
  '<section class="block dashboard-half"><h2>Rendimenti</h2><div class="summary-controls"><label>Perimetro<select data-act="summaryscope">'+options.map(([k,n])=>'<option value="'+esc(k)+'"'+(k===summaryScope?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><div class="summary-mode" role="group" aria-label="Tipo rendimento">'+['net','gross'].map(m=>'<button class="chip" data-act="summarymode" data-k="'+m+'" aria-pressed="'+(m===summaryMode)+'">'+(m==='net'?'Netto':'Lordo')+'</button>').join('')+'</div></div><div class="summary-rates"><div><small>TIR annuo (XIRR)</small>'+summaryRate(perf?.xirr)+'</div><div><small>TWR del periodo</small>'+summaryRate(perf?.twr)+'</div></div><p class="note">'+(d.performance?dt(d.performance.period.start)+' – '+dt(d.performance.period.end):'Storico non sufficiente')+'</p><p class="note">Lordo prima delle imposte sul reddito e del bollo, dopo i costi di negoziazione.</p></section>'+
  '<section class="block dashboard-full"><h2>Posizioni aperte</h2><a class="btn" href="#/strumenti">Tutti gli strumenti '+summaryIcon('chevron-right')+'</a>'+ (d.positions.length?d.positions.map(p=>'<details class="summary-position summary-details"><summary><span><strong>'+esc(p.ticker)+'</strong><small>'+esc(p.name)+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(p.value)+'</strong><small>'+summaryStatus(p.status)+'</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Costo di carico',p.cost)+summaryRow('Plus/minus latente',p.unrealized)+summaryRow('Proventi lordi',p.proceedsGross)+summaryRow('Proventi netti registrati',p.proceedsNet)+'</dl><p class="note">'+(p.priceDate?'Prezzo del '+dt(p.priceDate)+(p.priceAt?', '+tm(p.priceAt):'')+' · '+summaryStatus(p.priceStatus)+' · '+esc(summarySource(p.source)):'Quotazione non disponibile')+'</p></details>').join(''):'<p class="note">Nessuna posizione aperta.</p>')+'</section>'+
- '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+summaryRow('Minusvalenze disponibili',t.availableLosses)+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale precedente '+summaryIcon('chevron-right')+'</a></section>'+
+ '<section class="block dashboard-half"><h2>Fiscalità '+esc(t.year)+'</h2><dl class="kv">'+summaryRow('Imposte registrate',t.actual)+summaryRow('Imposte calcolate (indicative)',t.estimated)+summaryRow('Tobin tax registrata',t.ftt)+summaryRow('Bollo registrato',t.stamp)+'<dt>Minusvalenze</dt><dd>Per rapporto fiscale</dd>'+'</dl><p class="note">'+(t.pending==null?'Fiscalità non riconciliata':t.pending+' operazioni da riconciliare · '+(t.reconcile??0)+' differenze')+'</p><a class="btn" href="#/fisco">Dettaglio fiscale '+summaryIcon('chevron-right')+'</a></section>'+
  '<section class="block dashboard-half"><h2>Liquidità</h2><a class="btn" href="#/liquidita">Gestisci conti '+summaryIcon('chevron-right')+'</a>'+ (d.liquidity.accounts.length?d.liquidity.accounts.map(a=>'<div class="summary-allocation-row"><span>'+esc(a.name)+'</span><strong>'+ (a.currency==='EUR'?summaryDecimal(a.value):esc(a.value??'–')+' '+esc(a.currency))+'</strong><small>'+dt(a.date)+' · '+summaryStatus(a.status)+'</small></div>').join(''):'<p class="note">Nessun conto registrato.</p>')+'<p class="note">Saldi osservati o ricostruiti dai movimenti registrati; verificare con gli estratti conto.</p></section>'+
  '<section class="block dashboard-full"><h2>Storico patrimoniale registrato</h2>'+(d.history.length?'<details class="summary-details"><summary>Ultime '+d.history.length+' rilevazioni '+summaryIcon('chevron-down')+'</summary>'+d.history.map(r=>'<div class="summary-allocation-row"><span>'+dt(r.date)+'</span><strong>'+summaryDecimal(r.total)+'</strong><small>Indicativo</small></div>').join('')+'</details>':'<p class="note">Valorizzazioni storiche non disponibili.</p>')+'</section>'+actions);
 }
@@ -828,7 +829,7 @@ async function saveCatalogue(form){
   if(!item?.locked)body.plans=[...form.querySelectorAll('.catalogue-plan')].map(row=>Object.fromEntries(['date_from','date_to','annual_rate','notes'].map(k=>[k,inputValue(row.querySelector('[name="'+k+'"]').value,k)])));
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/instruments',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;CALENDAR=null;SIMULATION=null;simulationResult=null;
+  SUMMARY=null;CATALOGUE=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;
   PortfolioUI.notify('Anagrafica salvata nel database locale.','success');
   if(location.hash===hash){location.hash=catalogueHref(result.id);await loadCatalogue(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -906,7 +907,7 @@ async function saveMovement(form){
   const body={id:item?.id??null,revision:item?.revision??null,fields,reason:movementValue(form.elements.reason.value,'reason'),confirmDuplicate:form.elements.confirmDuplicate.checked,sequence:movementValue(form.elements.sequence.value,'sequence')};
   controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
   const result=await postJ('/api/movements',body);if(result.ok!==true||result.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
-  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;simulationResult=null;simulationDraft=null;
+  SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CASH=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;simulationDraft=null;
   PortfolioUI.notify('Movimento salvato nel database locale.','success');
   if(location.hash===hash){location.hash=movementHref(result.id);await loadMovements(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -981,7 +982,7 @@ async function saveCash(form,action){
  if(action==='event')b.confirmDuplicate=form.elements.confirmDuplicate.checked;
  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
  const r=await postJ('/api/liquidity',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
- CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;SIMULATION=null;simulationResult=null;simulationDraft=null;
+ CASH=null;SUMMARY=null;CATALOGUE=null;MOVEMENTS=null;CALENDAR=null;SIMULATION=null;FISCAL=null;simulationResult=null;simulationDraft=null;
  PortfolioUI.notify('Dati di liquidità salvati nel database locale.','success');
  if(location.hash===hash){location.hash=cashHref();await loadCash(false,true);}
  }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
@@ -1128,12 +1129,85 @@ function renderSimulationResult(r){
  output.innerHTML='<section class="block"><h2>Risultato ipotetico · '+esc(r.instrument.ticker)+'</h2><p class="note">Non salvato. Prezzo: '+q(r.price)+' · '+esc(r.priceSource)+' · valuta '+dt(r.settlementDate)+'</p><dl class="kv"><dt>Quantità simulata</dt><dd>'+q(r.quantity)+'</dd>'+row('Controvalore',a.ctv)+row('Commissioni',r.commission)+row('Tobin tax',r.tobin)+row('Rateo',r.accrued)+row('Flusso lordo di imposte',a.gross)+row('Imposta ipotizzata',f.tax)+row('Flusso netto ipotetico',r.net)+(r.operation==='Vendita'?row('Risultato contabile realizzato',a.realized):'')+'</dl><h3>Posizione</h3><dl class="kv"><dt>Quantità prima / dopo</dt><dd>'+q(r.positionBefore.qty)+' / '+q(r.positionAfter.qty)+'</dd>'+row('Costo di carico prima',r.positionBefore.cost)+row('Costo di carico dopo',r.positionAfter.cost)+'<dt>PMC dopo</dt><dd>'+q(r.positionAfter.pmc)+'</dd>'+row('Liquidità conto prima',r.cash.before)+row('Liquidità conto dopo (ipotetica)',r.cash.after)+'</dl><h3>Fiscalità ipotetica</h3><p class="note">'+esc(f.reason)+'</p><dl class="kv">'+row('Minus utilizzate',f.used)+row('Minus create',f.created)+'</dl>'+(m?'<h3>Rendimento a scadenza</h3><p class="note">'+esc(m.reason)+'</p><dl class="kv">'+rate('XIRR lordo di imposte',m.grossYield)+rate('XIRR netto',m.netYield)+row('Risultato lordo a scadenza',m.profit)+'</dl>':'')+'</section><section class="block"><h2>Allocazione ipotetica</h2><p class="note">Perimetro: soli strumenti. Prezzo dello scenario sul titolo selezionato, ultima sessione '+dt(al?.marketDate)+' per gli altri.</p>'+(al?al.groups.map(g=>'<div class="summary-allocation-row"><span>'+esc(g.key)+'</span><strong>'+summaryDecimal(g.weightBefore,true)+' → '+summaryDecimal(g.weightAfter,true)+'</strong><small>'+summaryDecimal(g.after)+'</small></div>').join(''):'<p class="note">Non disponibile: dati insufficienti.</p>')+'</section>'+(r.warnings.length?'<section class="block"><h2>Avvisi</h2><ul>'+r.warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></section>':'')+'<section class="block"><h2>Passaggio al registro</h2><p class="note">Solo dopo un’operazione realmente eseguita: apri una bozza da verificare. Date e imposte simulate non sono trasferite; nessun salvataggio automatico.</p><button class="btn" data-act="simulation-draft">Apri bozza movimento</button></section>';
 }
 
+
+let FISCAL=null,fiscalFilter={},fiscalLimit=60;
+const fiscalRoute=()=>currentSection()==='fisco';
+const fiscalHref=(type='',id='')=>'#/fisco'+(type?'/'+type:'')+(id?'/'+id:'');
+const fiscalLabels={date:'Data fiscale documentata',sequence:'Ordine nel rapporto alla stessa data',treatment:'Trattamento fiscale',capital:'Reddito di capitale (EUR)',other:'Reddito diverso con segno (EUR)',adjustment:'Conguaglio con segno (EUR)',whiteListShare:'Quota white list storica (0–1)',source:'Fonte documentale',reason:'Motivazione della revisione',asOf:'Data di chiusura del saldo certificato',year:'Anno origine',remaining:'Residuo normalizzato al 26% (EUR)',status:'Stato',instrument:'Strumento',account:'Conto / rapporto',filterYear:'Anno fiscale'};
+const fiscalStates={calculated:'Calcolato',provisional:'Indicativo',pending:'Da riconciliare',reconcile:'Differenza da riconciliare',documented:'Documentato',stale:'Da riconfermare',missing:'Non documentato',blocked:'Bloccato',outside_period:'Fuori periodo verificato'};
+const fiscalState=s=>fiscalStates[s]??s;
+const fiscalInstrument=id=>FISCAL.instruments.find(i=>i.id===id);
+const fiscalAccount=id=>FISCAL.accounts.find(a=>a.id===id);
+const fiscalCanWrite=()=>FISCAL.asOf>= '2021-01-01'&&FISCAL.asOf<='2026-12-31';
+function fiscalInput(k,v=null,required=false,name=k){
+ const isDate=['date','asOf'].includes(k),numeric=['sequence','capital','other','adjustment','whiteListShare','year','remaining'].includes(k);
+ return '<label>'+esc(fiscalLabels[k])+'<input name="'+esc(name)+'" value="'+esc(v==null?'':isDate?PortfolioControls.displayDate(v):numeric?String(v).replace('.',','):v)+'" '+(required?'required ':'')+(isDate?'data-picker="date" ':numeric?'inputmode="'+(['year','sequence'].includes(k)?'numeric':'decimal')+'" ':'')+'maxlength="'+(isDate?10:numeric?80:500)+'" autocomplete="off"></label>';
+}
+function fiscalSelect(k,v,options){
+ return '<label>'+esc(fiscalLabels[k])+'<select name="'+k+'">'+options.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v??'')===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select></label>';
+}
+async function loadFiscal(force=false,keep=false,button=null){
+ const done=PortfolioUI.busy('fiscal-load','Caricamento fiscalità…',button);if(!done)return false;
+ const a=document.getElementById('app');a.setAttribute('aria-busy','true');
+ if(!FISCAL&&fiscalRoute())view('<p class="skeleton" role="status">'+summaryIcon('loading')+' Caricamento fiscalità…</p>');
+ try{FISCAL=await PortfolioUI.request('/api/fiscal');if(fiscalRoute()){a.dataset.view='fisco';setTab('fisco');renderFiscal();if(!keep)window.scrollTo(0,0);}if(force)PortfolioUI.notify(FISCAL.status==='ready'?'Fiscalità aggiornata.':'Archivio non collegato.',FISCAL.status==='ready'?'success':'info');return FISCAL.status==='ready';}
+ catch(e){if(fiscalRoute()&&!FISCAL)view('<h1 class="page">Fisco</h1><section class="block"><p>Registro fiscale non disponibile.</p><button class="btn" data-act="reload">Riprova</button></section>');PortfolioUI.notify(e.message,'error');return false;}
+ finally{a.removeAttribute('aria-busy');done();}
+}
+function renderFiscal(){
+ if(!FISCAL)return;
+ if(FISCAL.status!=='ready'){view('<h1 class="page">Fisco</h1><section class="block"><h2>Archivio gestionale non collegato</h2><p>Nessun saldo fiscale viene ricavato automaticamente dalle stime Excel.</p><button class="btn" data-act="reload">Riprova</button></section>');return;}
+ const [,type,key]=location.hash.replace(/^#\/?/,'').split('/'),d=FISCAL;
+ if(type==='evidenza'){const r=d.rows.find(x=>String(x.movementId)===key);if(r&&r.editable&&fiscalCanWrite()&&r.sourceDate<=d.asOf){renderFiscalEvidence(r);return;}}
+ if(type==='rapporto'){const c=d.certificates.find(x=>String(x.accountId)===key);if(c&&fiscalAccount(c.accountId)?.currency==='EUR'&&fiscalCanWrite()){renderFiscalScope(c);return;}}
+ if(type){view('<h1 class="page">Elemento non modificabile</h1><a class="btn" href="'+fiscalHref()+'">Torna al fisco</a>');return;}
+ const years=[...new Set([d.asOf.slice(0,4),...d.annual.map(y=>y.year),...d.rows.map(r=>r.fiscalDate.slice(0,4))])].sort().reverse();
+ const y=fiscalFilter.filterYear??d.asOf.slice(0,4),a=d.annual.find(x=>x.year===y),cost=d.costs.find(x=>x.year===y);
+ const cert=d.certificates.map(c=>{
+  const z=c.certificate,items=c.losses??[];
+  return '<details class="summary-position summary-details fiscal-scope"><summary><span><strong>'+esc(c.name)+'</strong><small>'+esc(fiscalState(c.status))+'</small></span><span class="summary-position-value"><strong>'+ (c.losses==null?'–':c.losses.length+' annualità')+'</strong></span>'+summaryIcon('chevron-down')+'</summary>'+(z?'<p class="note">Documento: '+esc(z.source)+' · saldo di chiusura al '+dt(z.asOf)+'</p>':'<p class="note">Saldo iniziale documentato assente.</p>')+(c.losses==null?'<p class="note">Residuo utilizzabile non determinabile.</p>':items.length?'<dl class="kv">'+items.map(l=>'<dt>Origine '+l.year+' · scadenza 31/12/'+l.expires+'</dt><dd>'+summaryDecimal(l.remaining)+'</dd>').join('')+'</dl>':'<p class="note">Nessun residuo calcolato.</p>')+(z&&c.status!=='calculated'?'<h3>Saldo documentale iniziale (non residuo attuale)</h3><dl class="kv">'+z.losses.map(l=>'<dt>'+l.year+'</dt><dd>'+summaryDecimal(l.remaining)+'</dd>').join('')+'</dl>':'')+(fiscalCanWrite()&&fiscalAccount(c.accountId)?.currency==='EUR'?'<a class="btn" href="'+fiscalHref('rapporto',c.accountId)+'">'+(z?'Aggiorna certificazione':'Inserisci saldo documentato')+'</a>':'')+'</details>';
+ }).join('');
+ const rows=d.rows.filter(r=>r.fiscalDate.startsWith(y+'-')&&(!fiscalFilter.status||r.status===fiscalFilter.status)&&(!fiscalFilter.instrument||String(r.instrumentId)===fiscalFilter.instrument)&&(!fiscalFilter.account||String(r.accountId)===fiscalFilter.account));
+ const entries=rows.slice(0,fiscalLimit).map(r=>'<details class="summary-position summary-details fiscal-row"><summary><span><strong>'+esc(r.operation)+' · '+esc(fiscalInstrument(r.instrumentId)?.ticker??fiscalAccount(r.accountId)?.name??'Non associato')+'</strong><small>'+dt(r.fiscalDate)+' · '+esc(fiscalState(r.status))+'</small></span><span class="summary-position-value"><strong>'+summaryDecimal(r.actual)+'</strong><small>Imposta registrata</small></span>'+summaryIcon('chevron-down')+'</summary><dl class="kv">'+summaryRow('Imposta registrata',r.actual)+summaryRow('Imposta calcolata',r.estimated)+summaryRow('Formula storica Excel',r.original)+summaryRow('Tobin registrata',r.fttActual)+summaryRow('Tobin storica Excel',r.fttLegacy)+summaryRow('Minus utilizzate',r.used)+summaryRow('Minus create',r.created)+'<dt>Data movimento</dt><dd>'+dt(r.sourceDate)+'</dd><dt>Data valuta</dt><dd>'+ (r.cashDateConfirmed?dt(r.cashDate):'Non confermata')+'</dd><dt>Evidenza fiscale</dt><dd>'+esc(fiscalState(r.evidenceStatus))+'</dd></dl>'+(r.reason?'<p class="note">'+esc(fiscalReason(r.reason))+'</p>':'')+(r.flags.length?'<ul class="note">'+r.flags.map(x=>'<li>'+esc(fiscalReason(x))+'</li>').join('')+'</ul>':'')+(r.evidence?'<p class="note">Fonte: '+esc(r.evidence.source)+'</p>':'')+'<div class="actions"><a class="btn" href="#/movimenti/'+r.movementId+'">Movimento</a>'+(r.editable&&!r.deferred&&fiscalCanWrite()?'<a class="btn" href="'+fiscalHref('evidenza',r.movementId)+'">'+(r.evidence?'Rivedi evidenza':'Documenta basi fiscali')+'</a>':'')+'</div></details>').join('');
+ const observed=d.imported.length?'<details class="summary-details"><summary>Saldi storici importati da Excel ('+d.imported.length+')</summary><p class="note">Non certificati: non utilizzati per compensare plusvalenze.</p><dl class="kv">'+d.imported.map(l=>'<dt>'+esc(l.intermediary??'Intermediario non noto')+' · '+l.origin_year+' → '+l.expiry_year+' · '+dt(l.as_of_date)+'</dt><dd>'+summaryDecimal(l.residual)+'</dd>').join('')+'</dl></details>':'';
+ view('<h1 class="page">Fisco e costi</h1><p class="intro">Regime amministrato, regole verificate nel progetto per 2021–2026. Non è una certificazione dell’intermediario.</p><div class="catalogue-toolbar"><button class="btn" data-act="reload">'+summaryIcon('refresh')+' Aggiorna</button></div><section class="block"><h2>Rapporti e minusvalenze</h2><p class="note">Un conto può essere usato come rapporto fiscale solo se corrisponde a un rapporto amministrato autonomo. Non sommare residui di intermediari o rapporti differenti. Valori calcolati subordinati alla completezza del registro.</p>'+(cert||'<p class="note">Nessun conto. Crea un conto in Liquidità.</p>')+observed+'</section><section class="block"><h2>Riepilogo annuale</h2><form id="fiscal-filters" class="catalogue-form"><div class="catalogue-form-grid">'+fiscalSelect('filterYear',y,years.map(x=>[x,x]))+fiscalSelect('status',fiscalFilter.status,[['','Tutti'],...['calculated','provisional','pending','reconcile'].map(x=>[x,fiscalState(x)])])+fiscalSelect('instrument',fiscalFilter.instrument,[['','Tutti'],...d.instruments.map(i=>[i.id,i.ticker+' — '+i.name])])+fiscalSelect('account',fiscalFilter.account,[['','Tutti'],...d.accounts.map(a=>[a.id,a.name])])+'</div><div class="actions"><button type="submit" class="btn">Applica filtri</button></div></form><p class="note">Totali dell’anno, indipendenti dai filtri delle righe; somme parziali sui soli importi noti, non imposte complessive certificate.</p><dl class="kv">'+summaryRow('Imposte registrate note',a?.actualCount?a.actual:null)+summaryRow('Imposte calcolate note',a?.estimatedCount?a.estimated:null)+summaryRow('Tobin registrata nota',cost?.ftt)+summaryRow('Tobin storica Excel',cost?.fttLegacy)+summaryRow('Bollo registrato noto',cost?.stamp)+'<dt>Copertura imposte registrate / calcolate</dt><dd>'+ (a?a.actualCount+' / '+a.estimatedCount+' su '+a.count:'–')+'</dd><dt>Da riconciliare / differenze</dt><dd>'+ (a?a.pendingCount+' / '+a.reconcileCount:'–')+'</dd></dl></section><section class="block"><h2>Registro fiscale · '+rows.length+'</h2>'+(entries||'<p class="note">Nessun evento corrispondente.</p>')+(rows.length>fiscalLimit?'<button class="btn" data-act="fiscal-more">Mostra altri eventi</button>':'')+'</section>');
+}
+function fiscalReason(s){return String(s??'').replace(/_/g,' ').toLowerCase().replace(/^./,x=>x.toUpperCase());}
+function renderFiscalEvidence(r){
+ const i=fiscalInstrument(r.instrumentId),z=r.evidence,b=z?.bases??{},kind=i.kind,bond=kind==='bond',fund=kind==='fund',sale=['Vendita','Rimborso'].includes(r.operation),buy=r.operation==='Acquisto';
+ const treatments=fund?[['fund','Fondo / ETF']]:bond&&i.type==='Titolo di Stato'?[['public','Titoli pubblici agevolati'],['ordinary','Ordinario']]:[['ordinary','Ordinario']];
+ const capital=!buy&&(kind!=='derivative'&&!sale||sale&&(fund||bond)),other=sale||kind==='derivative'&&!buy,adjustment=bond&&(buy||sale);
+ view('<p class="back"><a href="'+fiscalHref()+'">Fisco</a></p><h1 class="page">Evidenza fiscale</h1><section class="block"><p><strong>'+esc(i.ticker)+' · '+esc(r.operation)+'</strong> · '+dt(r.sourceDate)+'</p><p class="note">Inserisci soltanto basi fiscali documentate dal tuo intermediario. Non copiare il P/L contabile come base fiscale senza verificarlo. Non modifica l’imposta effettiva del movimento.</p>'+(fund&&sale?'<p class="note">OICR: guadagno di capitale oppure perdita diversa; compila un solo campo. Quota white list del periodo di realizzo.</p>':'')+(bond&&sale?'<p class="note">Indica componente diversa e capitale o conguaglio, incluso zero esplicito quando assente. Non duplicare ratei e scarti.</p>':'')+'<form id="fiscal-evidence-form" class="catalogue-form"><div class="catalogue-form-grid">'+fiscalInput('date',z?.date??(r.cashDateConfirmed?r.cashDate:null),true)+fiscalInput('sequence',z?.sequence,true)+fiscalSelect('treatment',z?.treatment??treatments[0][0],treatments)+(capital?fiscalInput('capital',b.capital):'')+(other?fiscalInput('other',b.other):'')+(adjustment?fiscalInput('adjustment',b.adjustment):'')+(fund?fiscalInput('whiteListShare',z?.whiteListShare,true):'')+fiscalInput('source',z?.source,true)+(z?fiscalInput('reason',null,true):'')+'</div><label class="movement-check"><input type="checkbox" name="confirm" required> Confermo che basi, data, ordine e trattamento sono documentati.</label><div class="actions"><button type="submit" class="btn primary">Salva evidenza</button><a class="btn" href="'+fiscalHref()+'">Annulla</a></div></form></section>');
+}
+function renderFiscalScope(c){
+ const z=c.certificate;
+ view('<p class="back"><a href="'+fiscalHref()+'">Fisco</a></p><h1 class="page">Saldo fiscale documentato</h1><section class="block"><h2>'+esc(c.name)+'</h2><p class="note">Indica il saldo di chiusura riportato nel documento dell’intermediario, normalizzato al 26%. Inserisci un importo per ogni anno di origine; lascia le righe non pertinenti vuote. Nessuna riga significa saldo zero solo con conferma esplicita. Un rapporto condiviso tra più conti non è supportato.</p><form id="fiscal-scope-form" class="catalogue-form"><div class="catalogue-form-grid">'+fiscalInput('asOf',z?.asOf,true)+fiscalInput('source',z?.source,true)+(z?fiscalInput('reason',null,true):'')+'</div><h3>Annualità residue</h3>'+Array.from({length:5},(_,j)=>'<div class="catalogue-form-grid fiscal-loss-row">'+fiscalInput('year',z?.losses[j]?.year,false,'year'+j)+fiscalInput('remaining',z?.losses[j]?.remaining,false,'remaining'+j)+'</div>').join('')+'<label class="movement-check"><input type="checkbox" name="confirm" required> Confermo saldo completo, annualità e rapporto fiscale autonomo dal documento.</label><div class="actions"><button type="submit" class="btn primary">Salva saldo documentato</button><a class="btn" href="'+fiscalHref()+'">Annulla</a></div></form></section>');
+}
+function fiscalNumber(f,k,integer=false){const el=f.elements.namedItem(k);if(!el||!el.value.trim())return null;const v=el.value.trim();if(integer){if(!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v)))throw Error('Intero non valido.');return Number(v);}if(!/^-?\d+(?:,\d+)?$/.test(v))throw Error('Usa la virgola come separatore decimale.');return v.replace(',','.');}
+async function saveFiscal(form,action){
+ const done=PortfolioUI.busy('fiscal-save','Verifica e salvataggio fiscale…',form.querySelector('[type=submit]'));if(!done)return;
+ const hash=location.hash,id=Number(hash.split('/')[3]),controls=[...form.querySelectorAll('input,select,button')].filter(el=>!el.disabled);
+ try{const f=form.elements;let b;
+  if(!f.confirm.checked)throw Error('Conferma documentale obbligatoria.');
+  if(action==='scope'){const c=FISCAL.certificates.find(x=>x.accountId===id);const losses=[];for(let j=0;j<5;j++){const year=fiscalNumber(form,'year'+j,true),remaining=fiscalNumber(form,'remaining'+j);if(year==null&&remaining==null)continue;if(year==null||remaining==null)throw Error('Compila anno e residuo insieme.');losses.push({year,remaining});}b={action,id,revision:c.certificate?.revision??null,accountFingerprint:c.accountFingerprint,asOf:calendarDate(f.asOf.value),losses};}
+  else {const r=FISCAL.rows.find(x=>x.movementId===id),i=fiscalInstrument(r.instrumentId);b={action,id,revision:r.evidence?.revision??null,movementFingerprint:r.movementFingerprint,date:calendarDate(f.date.value),sequence:fiscalNumber(form,'sequence',true),kind:i.kind,treatment:f.treatment.value};for(const k of ['capital','other','adjustment','whiteListShare'])b[k]=fiscalNumber(form,k);}
+  b.source=f.source.value.trim();b.reason=f.reason?.value.trim()??null;
+  controls.forEach(el=>el.disabled=true);form.setAttribute('aria-busy','true');
+  const r=await postJ('/api/fiscal',b);if(r.ok!==true||r.storage!=='sqlite_local')throw Error('Salvataggio non confermato.');
+  FISCAL=null;SUMMARY=null;CATALOGUE=null;SIMULATION=null;simulationResult=null;
+  PortfolioUI.notify('Dato fiscale documentato salvato. Movimenti effettivi invariati.','success');
+  if(location.hash===hash){location.hash=fiscalHref();await loadFiscal(false,true);}
+ }catch(e){PortfolioUI.notify('Salvataggio non riuscito: '+e.message,'error');}
+ finally{controls.forEach(el=>el.disabled=false);form.removeAttribute('aria-busy');done();}
+}
+
 // ---------------------------------------------------------------- eventi
 async function uiAction(key,label,button,fn){const done=PortfolioUI.busy(key,label,button);if(!done)return;try{await fn();}catch(e){PortfolioUI.notify(e.message||'Operazione non riuscita.','error');}finally{done();}}
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.act;
+  if(a==='fiscal-more'){fiscalLimit+=60;const y=window.scrollY;renderFiscal();window.scrollTo(0,y);return;}
   if(a==='simulation-draft'){if(!simulationResult)return;simulationDraft={...simulationResult.draft};location.hash='#/movimenti/nuovo';return;}
   if(a==='calendar-reset'){calendarFilter={};calendarPeriod={};calendarLimit=60;loadCalendar(false,true,b,{});return;}
   if(a==='calendar-more'){calendarLimit+=60;const y=window.scrollY;renderCalendar();window.scrollTo(0,y);return;}
@@ -1163,6 +1237,8 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('submit', (e) => {
+  if(e.target.id==='fiscal-scope-form'||e.target.id==='fiscal-evidence-form'){e.preventDefault();saveFiscal(e.target,e.target.id==='fiscal-scope-form'?'scope':'evidence');return;}
+  if(e.target.id==='fiscal-filters'){e.preventDefault();const f=e.target.elements;fiscalFilter={filterYear:f.filterYear.value,status:f.status.value,instrument:f.instrument.value,account:f.account.value};fiscalLimit=60;renderFiscal();return;}
   if(e.target.id==='simulation-form'){e.preventDefault();calculateSimulation(e.target);return;}
   if(e.target.id==='calendar-event-form'){e.preventDefault();saveCalendar(e.target);return;}
   if(e.target.id==='calendar-filters'){e.preventDefault();try{const f=e.target.elements,from=calendarDate(f.from.value),to=calendarDate(f.to.value);if(from>to)throw Error('Intervallo date non valido.');calendarFilter={instrumentId:f.instrumentId.value,type:f.type.value,status:f.status.value};calendarLimit=60;if(from===CALENDAR.from&&to===CALENDAR.to)renderCalendar();else loadCalendar(false,true,e.target.querySelector('[type=submit]'),{from,to});}catch(err){PortfolioUI.notify(err.message,'error');}return;}
