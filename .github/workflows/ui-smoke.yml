@@ -13,6 +13,11 @@ on:
       - 'test/instrument-catalogue.test.js'
       - 'lib/movement-register.js'
       - 'test/movement-register.test.js'
+      - 'lib/liquidity.js'
+      - 'lib/ledger.js'
+      - 'lib/fiscal-ledger.js'
+      - 'lib/performance.js'
+      - 'test/liquidity.test.js'
       - 'server.js'
       - '.github/workflows/ui-smoke.yml'
 permissions:
@@ -38,4 +43,8 @@ jobs:
       - run: node test/portfolio-summary.test.js
       - run: node test/instrument-catalogue.test.js
       - run: node test/movement-register.test.js
+      - run: node test/ledger.test.js
+      - run: node test/fiscal-ledger.test.js
+      - run: node test/performance.test.js
+      - run: node test/liquidity.test.js
       - run: node test/ui-responsive.test.js
