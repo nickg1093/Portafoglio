@@ -10,6 +10,7 @@ const snapshot=()=>JSON.stringify(tables.map(t=>db.prepare('SELECT * FROM "'+t+'
 const b={revision:context(db).revision,fromInstrumentId:1,toInstrumentId:2,date:'2026-11-27',numerator:3,denominator:2,source:'Synthetic document',reference:'Exchange',confirmNoCash:true,confirmCostContinuity:true,deposits:[{depositId:1,receivedQuantity:'15',documentedCost:'1000',documentRef:'A'},{depositId:2,receivedQuantity:'6',documentedCost:'800',documentRef:'B'}]};
 const before=snapshot();db.exec('PRAGMA query_only=ON');
 const p=preview(db,b,now);
+assert.equal(p.replayVerified,true);assert.deepEqual(p.positionsAfter.map(x=>[x.instrumentId,x.depositId,x.qty,x.cost]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),[[1,1,'0','0'],[1,2,'0','0'],[2,1,'18','1030'],[2,2,'6','800']]);
 assert.equal(p.status,'preview_only');assert.equal(p.writeSupported,false);assert.equal(p.taxStatus,'not_determined');assert.equal(p.productionReady,false);
 assert.deepEqual(p.legs.map(x=>[x.depositId,x.receivedQuantity,x.transferredCost,x.targetQuantityAfter,x.targetCostAfter]),[[1,'15','1000','18','1030'],[2,'6','800','6','800']]);
 assert.throws(()=>preview(db,{...b,deposits:[b.deposits[0]]},now),/tutti i depositi/);
@@ -20,5 +21,8 @@ assert.throws(()=>preview(db,{...b,confirmNoCash:false},now),/Conferme/);
 assert.throws(()=>preview(db,{...b,date:'2026-11-25'},now),/contestuali/);
 assert.throws(()=>preview(db,{...b,revision:'stale'},now),/Archivio cambiato/);
 assert.throws(()=>preview(db,{...b,toInstrumentId:1},now),/distinti/);
-assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');db.close();
+assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
+const c=context(db),entry={movement:{id:4,operation:'Concambio titoli uscita',instrument_id:1,operation_date:'2026-11-27',sequence_no:1},merger:{}};
+assert.throws(()=>custody.replayCustody(c.instruments,[...c.entries,entry],c),/PREVIEW_ONLY/);
+db.close();
 console.log('PASS: read-only documented merger preflight, exact quantities and cost across deposits, existing destination holdings, missing/duplicate evidence, stale revision, no writes or fiscal assumptions');
