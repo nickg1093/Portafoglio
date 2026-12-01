@@ -201,3 +201,9 @@ Collaudo conclusivo 9d: https://github.com/nickg1093/Portafoglio/actions/runs/46
 Lifecycle v2 opzionale, compatibile con v1: unica uscita, ricezioni documentate append-only, quantità residua e costo con arrotondamento cumulativo esatto, dati fiscali documentati di partenza e ricezione coincidenti con costo economico per rapporti distinti, nessuna cessione o flusso monetario implicito. Blocco delle altre operazioni sul titolo durante il transito, storico del residuo e audit della catena delle ricezioni. Nessuna inferenza fiscale e nessun trasferimento delle minusvalenze. API già protette; PWA e test end-to-end da integrare. Restano basi divergenti durante transito, altri regimi e regolamenti monetari differiti.
 
 Interfaccia 9e: scelta ricezioni frazionate, attivazione automatica della modalità frazionata per rapporti distinti, attestazioni fiscali per uscita e ogni ricezione, quantità/costi residui dal replay server e registro delle singole ricezioni. Test HTTP e Chrome. Motori collaudati: https://github.com/nickg1093/Portafoglio/actions/runs/46722328214.
+
+Collaudo conclusivo 9e: https://github.com/nickg1093/Portafoglio/actions/runs/46722807095.
+
+## 9.R.3d.9f.1 — Rimborso di capitale con accredito differito già avvenuto (in collaudo)
+
+Data evento e accredito effettivo distinte, nello stesso anno verificato, con conferma documentale dell'accredito. Riduzione del costo alla data evento; cassa e proiezione fiscale alla data di accredito. Saldi storici intermedi senza incasso anticipato e totale patrimoniale completo sospeso in presenza di regolamenti pendenti; controllo duplicati sulla data valuta. Audit e rollback, API/PWA e test sintetici. Nessuna scrittura di accrediti futuri o ignoti, nessuna assunzione fiscale automatica. Restano lifecycle di accredito non ancora ricevuto, conguagli/frazioni/diritti con regolamenti differiti, cross-year e riconciliazione reale.

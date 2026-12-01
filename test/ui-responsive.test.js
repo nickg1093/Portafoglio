@@ -526,14 +526,15 @@ async function run(){
   assert.equal(await ev('document.getElementById("app").textContent.includes("Scissione sintetica")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 spinoff form, documented allocation, preview without writes, confirmation and persisted overview');
   stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(6,'CAPITAL','Rimborso sintetico','IE00B4L5YC18','ETF','Unità','EUR')");
-  const cp4={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:6,quantity:'2'}};
+  const cp4={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:6,operation_date:'2026-11-27',settlement_date:'2026-11-27',quantity:'2'}};
   co.commit(stageDb,cp4,co.preview(stageDb,cp4,stageNow).approval,stageNow);
   await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('capital');
-  await eventFill({instrumentId:'6',date:'01/12/2026',reference:'Rimborso sintetico',source:'Emittente',reason:'Documento',account_1:'1',gross_1:'20',tax_1:'0',net_1:'20',residual_1:'180',document_1:'Estratto titoli',credit_1:'Accredito A',fiscal_out_1:'200',fiscal_retained_1:'180',fiscal_return_1:'20',fiscal_ref_1:'Estratto fiscale'});
-  await eventPreview(['confirmQuantityUnchanged','confirmCapitalReduction','confirmNotPreviouslyRecorded','zero_1']);
+  await eventFill({instrumentId:'6',date:'30/11/2026',settlementDate:'01/12/2026',reference:'Rimborso sintetico',source:'Emittente',reason:'Documento',account_1:'1',gross_1:'20',tax_1:'0',net_1:'20',residual_1:'180',document_1:'Estratto titoli',credit_1:'Accredito A',fiscal_out_1:'200',fiscal_retained_1:'180',fiscal_return_1:'20',fiscal_ref_1:'Estratto fiscale'});
+  await eventPreview(['confirmQuantityUnchanged','confirmCapitalReduction','confirmNotPreviouslyRecorded','confirmSettlement','zero_1']);
   assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_capital_return_v1'").get().n,0);
   assert.equal(await ev('document.querySelector("#stage-event-confirm").elements.confirm.checked'),false);
   await eventConfirm();assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_capital_return_v1'").get().n,1);
+  assert.equal(require('../lib/custody-api').eventsOverview(stageDb).capitalReturns[0].settlementDate,'2026-12-01');
   const cx=require('../lib/custody-ledger').inspect(stageDb).positions.find(x=>x.instrumentId===6);assert.deepEqual([cx.qty,cx.cost],['2','180']);
   assert.equal(await ev('document.getElementById("app").textContent.includes("Rimborso sintetico")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 return of capital form, account and documented basis, read-only preview, confirmation and persisted overview');

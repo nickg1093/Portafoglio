@@ -100,7 +100,7 @@ window.PortfolioV3Events=H=>{
   view(title('Liquidazione delle frazioni')+block('Dati documentati',form(body)));
  }
  function capitalRecord(t){
-  const header=dl([['Data',date(t.date)],['Riferimento',t.reference],['Fonte',t.source],['Motivazione',t.reason]]);
+  const header=dl([['Data evento',date(t.date)],['Data accredito',date(t.settlementDate??t.date)],['Riferimento',t.reference],['Fonte',t.source],['Motivazione',t.reason]]);
   return record(instrument(t.instrumentId),header+t.legs.map(l=>record(deposit(l.depositId),dl([['Conto',lookup(inv().accounts,l.accountId)],['Quantità invariata',number(l.quantity)],['Lordo',money(l.gross)],['Ritenuta registrata',money(l.tax)],['Netto',money(l.net)],['Costo residuo',money(l.costAfter)],['Rif. accredito',l.creditRef],['Documento',l.documentRef],['Documento fiscale',t.fiscalEvidence.find(x=>x.depositId===l.depositId)?.documentRef??'Non documentato']]))).join(''));
  }
  function capitalFields(id){
@@ -112,7 +112,7 @@ window.PortfolioV3Events=H=>{
  }
  function capitalForm(){
   mode='capital';const units=data.instruments.filter(i=>i.quotation==='Unità'&&i.currency==='EUR'&&mergerPositions(i.id).length);
-  const body=select('Strumento','instrumentId',instruments(units))+df('Data evento e accredito','date',today())+tf('Riferimento evento','reference')+docs()+ck('Confermo quantità invariata.','confirmQuantityUnchanged')+ck('Confermo la riduzione del costo documentata.','confirmCapitalReduction')+ck('Confermo che l’accredito non è già registrato.','confirmNotPreviouslyRecorded')+'<div id="stage-capital-deposits" class="stage-record">'+capitalFields(null)+'</div>';
+  const body=select('Strumento','instrumentId',instruments(units))+df('Data evento','date',today())+df('Data accredito effettivo (se diversa)','settlementDate','',false)+optional('Confermo data dell’accredito differito documentata.','confirmSettlement')+tf('Riferimento evento','reference')+docs()+ck('Confermo quantità invariata.','confirmQuantityUnchanged')+ck('Confermo la riduzione del costo documentata.','confirmCapitalReduction')+ck('Confermo che l’accredito non è già registrato.','confirmNotPreviouslyRecorded')+'<div id="stage-capital-deposits" class="stage-record">'+capitalFields(null)+'</div>';
   view(title('Rimborso parziale di capitale')+block('Dati documentati',form(body)));
  }
  const rightsLabels={exercise:'Esercizio',sale:'Vendita',expiry:'Scadenza'};
@@ -290,7 +290,7 @@ window.PortfolioV3Events=H=>{
    const instrumentId=id('instrumentId'),positions=mergerPositions(instrumentId);if(!positions.length)throw Error('Depositi aperti obbligatori.');
    const deposits=positions.map(p=>{const k=p.depositId;return {depositId:k,accountId:id('account_'+k),gross:n('gross_'+k),tax:n('tax_'+k),net:n('net_'+k),costAfter:n('residual_'+k),documentRef:v('document_'+k),creditRef:v('credit_'+k)};});
    const fiscalEvidence=positions.map(p=>{const k=p.depositId,dep=inv().deposits.find(x=>x.id===k);if(!dep||!d.has('zero_'+k))throw Error('Conferme fiscali obbligatorie per ogni deposito.');return {depositId:k,relationshipId:dep.fiscal_relationship_id,documentRef:v('fiscal_ref_'+k),sourceFiscalCost:n('fiscal_out_'+k),residualFiscalCost:n('fiscal_retained_'+k),capitalReturned:n('fiscal_return_'+k),taxWithheld:'0',taxableCapital:'0',taxableOther:'0',lossCreated:'0',lossUsed:'0',confirmSameHolders:true,confirmCapitalOnly:true};});
-   return {revision:data.revision,...base,instrumentId,date:day('date'),reference:v('reference'),confirmQuantityUnchanged:d.has('confirmQuantityUnchanged'),confirmCapitalReduction:d.has('confirmCapitalReduction'),confirmNotPreviouslyRecorded:d.has('confirmNotPreviouslyRecorded'),deposits,fiscalEvidence};
+   return {revision:data.revision,...base,instrumentId,date:day('date'),...(v('settlementDate')?{settlementDate:day('settlementDate'),confirmSettlement:d.has('confirmSettlement')}:{}) ,reference:v('reference'),confirmQuantityUnchanged:d.has('confirmQuantityUnchanged'),confirmCapitalReduction:d.has('confirmCapitalReduction'),confirmNotPreviouslyRecorded:d.has('confirmNotPreviouslyRecorded'),deposits,fiscalEvidence};
   }
   if(['merger','spinoff','identity'].includes(mode)){
    const spin=mode==='spinoff',identity=mode==='identity';
@@ -326,7 +326,7 @@ window.PortfolioV3Events=H=>{
    details=rightsRecord(p)+dl([['Ciclo',p.completeLifecycle?'Chiuso':'Non chiuso'],['Fiscalità',p.fiscal?.ready?'Documentata, non certificata':'Non determinata'],['Quadratura conti',p.cashReady?'Verificata':'Da riconciliare']])+ (p.fiscal?.reconciliation?record('Zainetto fiscale',p.fiscal.projection.filter(r=>r.components.length).map(r=>dl([['Evento',r.operation],['Data',date(r.fiscalDate)],['Ritenuta effettiva',money(r.actual)],['Minusvalenze create',money(r.created)],['Minusvalenze usate',money(r.used)]])).join('')):'')+p.cashChecks.map(c=>record(lookup(inv().accounts,c.accountId)+' · '+date(c.date),dl([['Saldo prima',money(c.before)],['Saldo dopo',money(c.after)],['Quadratura',c.verified?'Verificata':'Da riconciliare']]))).join('')+'<p>Rendimenti individuali sospesi senza valore di mercato del flusso non monetario.</p>';
   }
   else if(mode==='capital'){
-   details=dl([['Strumento',instrument(p.instrumentId)],['Data',date(p.date)],['Lordo',money(p.gross)],['Ritenuta',money(p.taxRecorded)],['Netto',money(p.net)],['Costo complessivo dopo',money(p.costAfter)]])+p.legs.map(l=>record(deposit(l.depositId),dl([['Quantità invariata',number(l.quantity)],['Costo precedente',money(l.sourceCost)],['Costo residuo',money(l.costAfter)],['Conto',lookup(inv().accounts,l.accountId)],['Netto',money(l.net)]]))).join('')+p.cashChecks.map(c=>record(lookup(inv().accounts,c.accountId),dl([['Saldo ricostruito prima',money(c.before)],['Saldo ricostruito dopo',money(c.after)],['Quadratura',c.verified?'Verificata':'Da riconciliare']]))).join('')+'<p>Il capitale restituito è un flusso positivo per i titoli, non un apporto esterno al patrimonio. Trattamento fiscale documentato, non certificato.</p>';
+   details=dl([['Strumento',instrument(p.instrumentId)],['Data evento',date(p.date)],['Data accredito',date(p.settlementDate??p.date)],['Lordo',money(p.gross)],['Ritenuta',money(p.taxRecorded)],['Netto',money(p.net)],['Costo complessivo dopo',money(p.costAfter)]])+p.legs.map(l=>record(deposit(l.depositId),dl([['Quantità invariata',number(l.quantity)],['Costo precedente',money(l.sourceCost)],['Costo residuo',money(l.costAfter)],['Conto',lookup(inv().accounts,l.accountId)],['Netto',money(l.net)]]))).join('')+p.cashChecks.map(c=>record(lookup(inv().accounts,c.accountId),dl([['Saldo ricostruito prima',money(c.before)],['Saldo ricostruito dopo',money(c.after)],['Quadratura',c.verified?'Verificata':'Da riconciliare']]))).join('')+'<p>Il capitale restituito è un flusso positivo per i titoli, non un apporto esterno al patrimonio. Trattamento fiscale documentato, non certificato.</p>';
   }
   else if(['merger','spinoff','identity'].includes(mode)){
    const spin=mode==='spinoff';
