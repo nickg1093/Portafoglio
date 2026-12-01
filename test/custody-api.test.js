@@ -15,9 +15,9 @@ let server;
  const port=server.address().port,origin='http://localhost:'+port;
  assert.throws(()=>createRouter({filename:active,origin,session:()=>null}),/SCHEMA/);
  app.use('/api/v3',createRouter({filename:stage,activeFilename:active,origin,session:req=>auth.checkSession(req.cookies.sess),clock:()=> '2026-12-01T10:00:00Z'}));
- const request=(url,{body,session=token,headers={}}={})=>new Promise((resolve,reject)=>{
+ const request=(url,{body,session=token,headers={},prefix='/api/v3'}={})=>new Promise((resolve,reject)=>{
   const data=body===undefined?null:JSON.stringify(body);
-  const req=http.request({hostname:'127.0.0.1',port,path:'/api/v3'+url,method:data==null?'GET':'POST',headers:{Host:'localhost:'+port,...(session?{Cookie:'sess='+session}:{}),...(data==null?{}:{Origin:origin,'Content-Type':'application/json','Content-Length':Buffer.byteLength(data)}),...headers}},res=>{let s='';res.setEncoding('utf8');res.on('data',x=>s+=x);res.on('end',()=>{let value;try{value=JSON.parse(s);}catch{value=s;}resolve({status:res.statusCode,value,headers:res.headers});});});
+  const req=http.request({hostname:'127.0.0.1',port,path:prefix+url,method:data==null?'GET':'POST',headers:{Host:'localhost:'+port,...(session?{Cookie:'sess='+session}:{}),...(data==null?{}:{Origin:origin,'Content-Type':'application/json','Content-Length':Buffer.byteLength(data)}),...headers}},res=>{let s='';res.setEncoding('utf8');res.on('data',x=>s+=x);res.on('end',()=>{let value;try{value=JSON.parse(s);}catch{value=s;}resolve({status:res.statusCode,value,headers:res.headers});});});
   req.on('error',reject);req.end(data);
  });
  const get=async(url)=>{const r=await request(url);assert.equal(r.status,200,JSON.stringify(r.value));assert.match(r.headers['cache-control'],/no-store/);return r.value;};
@@ -102,8 +102,14 @@ let server;
  assert.equal((await request('/unknown')).status,404);
  auth.destroySession(token);assert.equal((await request('/status')).status,401);
  assert.deepEqual(fs.readFileSync(active),activeBefore);
- // Replacing a configured file cannot silently redirect the API to another database.
+ // Exercise the existing production limit independently of the replacement guard.
+ let throttled=false;for(let i=0;i<121;i++){const result=await request('/status',{session:token2});if(result.status===429){throttled=true;break;}assert.equal(result.status,200);}
+ assert.equal(throttled,true,'The production request limit must remain active');
+ // A fresh instance isolates the file identity test from the exhausted limiter.
+ // It binds the original inode BEFORE replacement.
+ app.use('/api/v3-replacement',createRouter({filename:stage,activeFilename:active,origin,session:req=>auth.checkSession(req.cookies.sess),clock:()=> '2026-12-01T10:00:00Z'}));
+ assert.equal((await request('/status',{session:token2,prefix:'/api/v3-replacement'})).status,200);
  fs.renameSync(stage,stage+'.old');init(stage,3);
- assert.equal((await request('/status',{session:token2})).status,503);
+ assert.equal((await request('/status',{session:token2,prefix:'/api/v3-replacement'})).status,503);
  console.log('PASS: v3 HTTP routes, passkey session identity, origin and host guards, actor-bound approval, read-only preview, active database isolation and replacement detection');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(server)await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});});
