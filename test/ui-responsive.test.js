@@ -51,11 +51,11 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
   const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
-  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview'),stageSpin=require('../lib/custody-spinoff-preview');
+  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview'),stageSpin=require('../lib/custody-spinoff-preview'),stageCapital=require('../lib/custody-capital-preview');
   if(req.method==='GET'&&endpoint==='/events')return respond(()=>{stageDb.exec('BEGIN');try{const r=require('../lib/custody-api').eventsOverview(stageDb);stageDb.exec('COMMIT');return r;}catch(e){stageDb.exec('ROLLBACK');throw e;}});
   if(req.method==='GET'&&endpoint==='/versions')return respond(()=>{const q=Object.fromEntries(new URL(req.url,'http://127.0.0.1').searchParams);return stageVersions.list(stageDb,Number(q.instrumentId),{asOf:q.asOf??'2026-12-01',...(q.recordedThrough!=null?{recordedThrough:Number(q.recordedThrough)}:{})});});
-  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|spinoffs|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
-   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/spinoffs')?stageSpin:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
+  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|spinoffs|capital-returns|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/spinoffs')?stageSpin:endpoint.startsWith('/capital-returns')?stageCapital:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
   }
   const stageSettings=require('../lib/management-settings'),stageExchange=require('../lib/custody-exchange');
   if(req.method==='GET'&&endpoint==='/settings')return respond(()=>stageSettings.list(stageDb,{now:stageNow}));
@@ -526,6 +526,18 @@ async function run(){
   const sx=require('../lib/custody-ledger').inspect(stageDb).positions.filter(x=>[4,5].includes(x.instrumentId));assert.deepEqual(sx.map(x=>[x.qty,x.cost]),[['4','300'],['2','100']]);
   assert.equal(await ev('document.getElementById("app").textContent.includes("Scissione sintetica")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 spinoff form, documented allocation, preview without writes, confirmation and persisted overview');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(6,'CAPITAL','Rimborso sintetico','IE00B4L5YC18','ETF','Unità','EUR')");
+  const cp4={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:6,quantity:'2'}};
+  co.commit(stageDb,cp4,co.preview(stageDb,cp4,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('capital');
+  await eventFill({instrumentId:'6',date:'01/12/2026',reference:'Rimborso sintetico',source:'Emittente',reason:'Documento',account_1:'1',gross_1:'20',tax_1:'0',net_1:'20',residual_1:'180',document_1:'Estratto titoli',credit_1:'Accredito A',fiscal_out_1:'200',fiscal_retained_1:'180',fiscal_return_1:'20',fiscal_ref_1:'Estratto fiscale'});
+  await eventPreview(['confirmQuantityUnchanged','confirmCapitalReduction','confirmNotPreviouslyRecorded','zero_1']);
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_capital_return_v1'").get().n,0);
+  assert.equal(await ev('document.querySelector("#stage-event-confirm").elements.confirm.checked'),false);
+  await eventConfirm();assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_capital_return_v1'").get().n,1);
+  const cx=require('../lib/custody-ledger').inspect(stageDb).positions.find(x=>x.instrumentId===6);assert.deepEqual([cx.qty,cx.cost],['2','180']);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Rimborso sintetico")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
+  console.log('PASS: v3 return of capital form, account and documented basis, read-only preview, confirmation and persisted overview');
 
 
 

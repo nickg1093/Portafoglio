@@ -26,6 +26,7 @@ window.PortfolioV3Events=H=>{
    data.events.map(t=>record(instrument(t.instrumentId)+' · '+t.numerator+':'+t.denominator,dl([['Data',date(t.date)],['Riferimento',t.reference],['Fonte',t.source]])+t.legs.map(l=>dl([['Deposito',deposit(l.depositId)],['Prima',number(l.before)],['Dopo',number(l.after)],['Costo conservato',money(l.cost)]])).join(''))).join(''))+
   block('Fusioni con concambio',action('Nuovo concambio','merger')+'<p>Solo concambio integrale documentato senza conguaglio, con continuità del costo fiscale. Non determina autonomamente la neutralità fiscale.</p>'+ (data.mergers??[]).map(t=>record(instrument(t.fromInstrumentId)+' → '+instrument(t.toInstrumentId),dl([['Data',date(t.date)],['Rapporto',t.numerator+':'+t.denominator],['Riferimento',t.reference],['Fonte',t.source],['Motivazione',t.reason]])+t.legs.map(l=>record(deposit(l.depositId),dl([['Quantità uscita',number(l.sourceQuantity)],['Quantità ricevuta',number(l.receivedQuantity)],['Costo trasferito',money(l.transferredCost)],['Documento',l.documentRef],['Documento fiscale',t.fiscalEvidence.find(x=>x.depositId===l.depositId)?.documentRef??'Non documentato']]))).join(''))).join(''))+
   block('Scissioni e spin-off',action('Nuova scissione','spinoff')+'<p>Solo scissione senza conguaglio, quantità originaria invariata e costo ripartito documentato.</p>'+ (data.spinoffs??[]).map(t=>exchangeRecord(t,true)).join(''))+
+  block('Rimborsi parziali di capitale',action('Nuovo rimborso','capital')+'<p>Solo accrediti regolati in euro, senza annullamento di quote. Salvataggio limitato al caso fiscale documentato con imponibili e ritenute pari a zero.</p>'+ (data.capitalReturns??[]).map(t=>capitalRecord(t)).join(''))+
   block('Condizioni contrattuali nel tempo',data.instruments.map(i=>{const s=data.versions.find(v=>v.id===i.id);return record(i.ticker+' · '+i.name,dl([['Registro',versionStatus(s?.status)],['Versioni',s?.count??0]])+action('Apri registro','versions','data-id="'+i.id+'"'));}).join('')||empty('Nessuno strumento.'));
  }
  function transferForm(){
@@ -42,6 +43,22 @@ window.PortfolioV3Events=H=>{
    return record(deposit(l.depositId),dl(values));
   }).join('');
   return record(instrument(t.fromInstrumentId)+' → '+instrument(t.toInstrumentId),header+body);
+ }
+ function capitalRecord(t){
+  const header=dl([['Data',date(t.date)],['Riferimento',t.reference],['Fonte',t.source],['Motivazione',t.reason]]);
+  return record(instrument(t.instrumentId),header+t.legs.map(l=>record(deposit(l.depositId),dl([['Conto',lookup(inv().accounts,l.accountId)],['Quantità invariata',number(l.quantity)],['Lordo',money(l.gross)],['Ritenuta registrata',money(l.tax)],['Netto',money(l.net)],['Costo residuo',money(l.costAfter)],['Rif. accredito',l.creditRef],['Documento',l.documentRef],['Documento fiscale',t.fiscalEvidence.find(x=>x.depositId===l.depositId)?.documentRef??'Non documentato']]))).join(''));
+ }
+ function capitalFields(id){
+  return mergerPositions(id).map(p=>{
+   const k=p.depositId,dep=inv().deposits.find(x=>x.id===k),links=inv().accountLinks.filter(x=>x.intermediary_id===dep?.intermediary_id&&x.fiscal_relationship_id===dep?.fiscal_relationship_id),accounts=inv().accounts.filter(a=>a.currency==='EUR'&&links.some(x=>x.account_id===a.id)).map(a=>[a.id,a.name]);
+   const body=dl([['Quantità attuale',number(p.qty)],['Costo contabile',money(p.cost)]])+select('Conto di accredito','account_'+k,accounts)+nf('Lordo EUR','gross_'+k)+nf('Ritenuta effettiva EUR','tax_'+k,'0')+nf('Netto accreditato EUR','net_'+k)+nf('Costo residuo documentato EUR','residual_'+k)+tf('Documento del rimborso','document_'+k)+tf('Riferimento univoco accredito','credit_'+k)+nf('Costo fiscale precedente EUR','fiscal_out_'+k)+nf('Costo fiscale residuo EUR','fiscal_retained_'+k)+nf('Capitale restituito EUR','fiscal_return_'+k)+tf('Documento fiscale','fiscal_ref_'+k)+ck('Il documento attesta restituzione di solo capitale, medesimi intestatari, imponibili, ritenute e minusvalenze create/usate pari a zero.','zero_'+k);
+   return record(deposit(k),body);
+  }).join('')||empty('Selezionare uno strumento con posizioni aperte e depositi documentati.');
+ }
+ function capitalForm(){
+  mode='capital';const units=data.instruments.filter(i=>i.quotation==='Unità'&&i.currency==='EUR'&&mergerPositions(i.id).length);
+  const body=select('Strumento','instrumentId',instruments(units))+df('Data evento e accredito','date',today())+tf('Riferimento evento','reference')+docs()+ck('Confermo quantità invariata.','confirmQuantityUnchanged')+ck('Confermo la riduzione del costo documentata.','confirmCapitalReduction')+ck('Confermo che l’accredito non è già registrato.','confirmNotPreviouslyRecorded')+'<div id="stage-capital-deposits" class="stage-record">'+capitalFields(null)+'</div>';
+  view(title('Rimborso parziale di capitale')+block('Dati documentati',form(body)));
  }
  function mergerPositions(id){return data.positions.filter(p=>p.instrumentId===id&&p.depositId!=null&&/^\d+(?:\.\d+)?$/.test(p.qty)&&/[1-9]/.test(p.qty)).sort((a,b)=>a.depositId-b.depositId);}
  function mergerFields(id){
@@ -103,6 +120,7 @@ window.PortfolioV3Events=H=>{
   if(k==='transfer')transferForm();
   else if(k==='split')splitForm();
   else if(['merger','spinoff'].includes(k))mergerForm(k);
+  else if(k==='capital')capitalForm();
   else if(k==='versions')loadVersion(id);
   else if(k==='overview'){version=null;mode=null;view(overview());}
   else if(['baseline','change','correction'].includes(k)&&version)versionForm(k);
@@ -118,6 +136,7 @@ window.PortfolioV3Events=H=>{
   return !!a&&!!z&&a.fiscal_relationship_id!==z.fiscal_relationship_id;
  }
  function change(el){
+  if(mode==='capital'&&el.name==='instrumentId'){const target=app.querySelector('#stage-capital-deposits');PortfolioControls.close();target.innerHTML=capitalFields(Number(el.value));PortfolioControls.mount(target);}
   if(['merger','spinoff'].includes(mode)&&el.name==='fromInstrumentId'){const target=app.querySelector('#stage-merger-deposits');PortfolioControls.close();target.innerHTML=mergerFields(Number(el.value));PortfolioControls.mount(target);}
   if(mode==='transfer'&&['from','to'].includes(el.name)){const f=el.form,node=f.querySelector('#stage-cross-fiscal'),c=cross(f);node.hidden=!c;for(const k of ['receivedCost','fiscalBasisRef','confirmFiscalContinuity'])f.elements[k].required=c;}
  }
@@ -134,6 +153,12 @@ window.PortfolioV3Events=H=>{
    return {revision:data.revision,...base,instrumentId:id('instrumentId'),from:id('from'),to:id('to'),date:day('date'),receivedOn:day('receivedOn'),quantity:n('quantity'),cost:n('cost'),sourceRef:v('sourceRef'),receiptRef:v('receiptRef'),sameHolders:true,confirmNoDisposal:true,...(cross(f)?{receivedCost:n('receivedCost'),fiscalBasisRef:v('fiscalBasisRef'),confirmFiscalContinuity:d.has('confirmFiscalContinuity')}:{})};
   }
   if(mode==='split')return {revision:data.revision,...base,instrumentId:id('instrumentId'),date:day('date'),numerator:id('numerator'),denominator:id('denominator'),reference:v('reference'),confirmNoCash:d.has('confirmNoCash'),confirmSameIdentity:d.has('confirmSameIdentity')};
+  if(mode==='capital'){
+   const instrumentId=id('instrumentId'),positions=mergerPositions(instrumentId);if(!positions.length)throw Error('Depositi aperti obbligatori.');
+   const deposits=positions.map(p=>{const k=p.depositId;return {depositId:k,accountId:id('account_'+k),gross:n('gross_'+k),tax:n('tax_'+k),net:n('net_'+k),costAfter:n('residual_'+k),documentRef:v('document_'+k),creditRef:v('credit_'+k)};});
+   const fiscalEvidence=positions.map(p=>{const k=p.depositId,dep=inv().deposits.find(x=>x.id===k);if(!dep||!d.has('zero_'+k))throw Error('Conferme fiscali obbligatorie per ogni deposito.');return {depositId:k,relationshipId:dep.fiscal_relationship_id,documentRef:v('fiscal_ref_'+k),sourceFiscalCost:n('fiscal_out_'+k),residualFiscalCost:n('fiscal_retained_'+k),capitalReturned:n('fiscal_return_'+k),taxWithheld:'0',taxableCapital:'0',taxableOther:'0',lossCreated:'0',lossUsed:'0',confirmSameHolders:true,confirmCapitalOnly:true};});
+   return {revision:data.revision,...base,instrumentId,date:day('date'),reference:v('reference'),confirmQuantityUnchanged:d.has('confirmQuantityUnchanged'),confirmCapitalReduction:d.has('confirmCapitalReduction'),confirmNotPreviouslyRecorded:d.has('confirmNotPreviouslyRecorded'),deposits,fiscalEvidence};
+  }
   if(['merger','spinoff'].includes(mode)){
    const spin=mode==='spinoff';
    const from=id('fromInstrumentId'),to=id('toInstrumentId'),positions=mergerPositions(from);if(from===to||!positions.length)throw Error('Strumenti distinti e depositi aperti obbligatori.');
@@ -151,6 +176,9 @@ window.PortfolioV3Events=H=>{
   let details='';
   if(mode==='transfer')details=dl([['Origine',deposit(p.payload.from)],['Destinazione',deposit(p.payload.to)],['Uscita',date(p.payload.date)],['Ricezione',date(p.payload.receivedOn??p.payload.date)],['Quantità',number(p.payload.quantity)],['Costo trasferito',money(p.payload.cost)],['Flusso monetario','0,00 €']])+p.after.filter(x=>x.instrumentId===p.payload.instrumentId).map(x=>record(deposit(x.depositId),dl([['Quantità dopo',number(x.qty)],['Costo dopo',money(x.cost)]]))).join('');
   else if(mode==='split')details=dl([['Rapporto',p.payload.numerator+':'+p.payload.denominator],['Data',date(p.payload.date)]])+p.payload.legs.map(l=>record(deposit(l.depositId),dl([['Quantità prima',number(l.before)],['Quantità dopo',number(l.after)],['Costo invariato',money(l.cost)]]))).join('');
+  else if(mode==='capital'){
+   details=dl([['Strumento',instrument(p.instrumentId)],['Data',date(p.date)],['Lordo',money(p.gross)],['Ritenuta',money(p.taxRecorded)],['Netto',money(p.net)],['Costo complessivo dopo',money(p.costAfter)]])+p.legs.map(l=>record(deposit(l.depositId),dl([['Quantità invariata',number(l.quantity)],['Costo precedente',money(l.sourceCost)],['Costo residuo',money(l.costAfter)],['Conto',lookup(inv().accounts,l.accountId)],['Netto',money(l.net)]]))).join('')+p.cashChecks.map(c=>record(lookup(inv().accounts,c.accountId),dl([['Saldo ricostruito prima',money(c.before)],['Saldo ricostruito dopo',money(c.after)],['Quadratura',c.verified?'Verificata':'Da riconciliare']]))).join('')+'<p>Il capitale restituito è un flusso positivo per i titoli, non un apporto esterno al patrimonio. Trattamento fiscale documentato, non certificato.</p>';
+  }
   else if(['merger','spinoff'].includes(mode)){
    const spin=mode==='spinoff';
    details=dl([['Origine',instrument(p.fromInstrumentId)],['Destinazione',instrument(p.toInstrumentId)],['Data',date(p.date)],['Rapporto',p.numerator+':'+p.denominator],['Flusso monetario','0,00 €'],['Fiscalità','Caso documentato, non certificato']]);
@@ -171,12 +199,12 @@ window.PortfolioV3Events=H=>{
    try{const day=toIso(f.elements.asOf.value,'Data di riferimento');if(!day)throw Error('Data obbligatoria.');const cutoff=f.elements.recordedThrough.value.trim();if(cutoff&&!/^\d+$/.test(cutoff))throw Error('ID audit non valido.');await loadVersion(version.instrumentId,{asOf:day,...(cutoff?{recordedThrough:cutoff}:{})});}catch(e){PortfolioUI.notify(e.message,'error');}return;
   }
   if(!['stage-event-form','stage-event-confirm'].includes(f.id))return;
-  const confirm=f.id==='stage-event-confirm',url=mode==='transfer'?'/security-transfers':mode==='split'?'/corporate':mode==='merger'?'/mergers':mode==='spinoff'?'/spinoffs':mode==='activate'?'/version-activation':'/versions';let plan;
+  const confirm=f.id==='stage-event-confirm',url=mode==='transfer'?'/security-transfers':mode==='split'?'/corporate':mode==='merger'?'/mergers':mode==='spinoff'?'/spinoffs':mode==='capital'?'/capital-returns':mode==='activate'?'/version-activation':'/versions';let plan;
   try{if(confirm){if(!approval||!new FormData(f).has('confirm'))throw Error('Conferma obbligatoria.');plan=approval.plan;}else plan=payload(f);}catch(e){PortfolioUI.notify(e.message,'error');return;}
   H.setLocked(true);app.setAttribute('aria-busy','true');
   try{
    if(confirm){const r=await post(url+'/commit',{plan,approval:approval.digest,confirm:true});if(!r.ok||r.status!=='staged')throw Error('Esito non verificabile.');approval=null;PortfolioUI.notify('Evento salvato nella copia v3.');H.setLocked(false);await H.load();}
-   else {const r=await post(url+'/preview',{plan});if((['merger','spinoff'].includes(mode)?(r.status!=='preview_only'||r.writeSupported!==true||r.fiscal?.ready!==true):r.status!=='ready')||!r.approval)throw Error('Anteprima non disponibile.');approval={plan,digest:r.approval};previewView(r);}
+   else {const r=await post(url+'/preview',{plan});if((['merger','spinoff','capital'].includes(mode)?(r.status!=='preview_only'||r.writeSupported!==true||r.fiscal?.ready!==true):r.status!=='ready')||!r.approval)throw Error('Anteprima non disponibile.');approval={plan,digest:r.approval};previewView(r);}
   }catch(e){if(confirm){approval=null;H.uncertain();view(title('Conferma non verificata')+'<p role="alert">'+E(e.message)+'</p><p>Ricaricare e verificare il registro prima di ripetere una scrittura.</p>');}PortfolioUI.notify(e.message,'error');}
   finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
  }
