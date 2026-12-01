@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite'),{createStore}=require('../lib/market-store'),custody=require('../lib/custody-ledger'),v=require('../lib/instrument-versions'),{summary}=require('../lib/custody-summary'),{reportCustody}=require('../lib/portfolio-history'),{list:calendar}=require('../lib/custody-calendar'),{simulateCustody}=require('../lib/portfolio-simulation');
+const db=new DatabaseSync(':memory:'),now='2026-12-01T10:00:00Z';
+for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+db.exec("INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'A','EUR','10000','2025-12-31'); INSERT INTO financial_intermediaries VALUES(1,'A',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'A','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'A','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc')");
+const ins=db.prepare('INSERT INTO instruments(id,ticker,name,isin_held,isin_quote,instrument_type,quotation,currency,structure,coupon_rate,coupons_per_year,accrual_start,maturity_date,market_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+ins.run(1,'FIX','Fisso','IT0005532723','IT0005532723','Obbligazione','% nominale','EUR','Fisso','0.02',2,'2025-12-31','2027-12-31','https://www.borsaitaliana.it/borsa/obbligazioni/mot/titoli-di-stato/scheda/IT0005532723.html');
+ins.run(2,'STEP','Step','IE00B4L5Y983','IE00B4L5Y983','Obbligazione','% nominale','EUR','Step-up',null,2,'2025-12-31','2027-12-31','https://www.borsaitaliana.it/borsa/obbligazioni/mot/euro-obbligazioni/scheda/IE00B4L5Y983.html');
+db.exec("INSERT INTO coupon_plans VALUES(2,'2025-12-31','2026-06-30','0.02',NULL),(2,'2026-06-30','2027-12-31','0.03',NULL); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-05',1,1,'Acquisto','1000','100','0','0','0'),(2,'2026-01-05',2,'2026-01-05',2,1,'Acquisto','1000','100','0','0','0')");
+for(const e of custody.load(db).entries)db.prepare("INSERT INTO movement_custody VALUES(?,1,?,'Doc',?)").run(e.movement.id,e.revision,now);
+const store=createStore(db),p={kind:'price',source:'AUTHORIZED_HISTORY',unit:'nominal100',fetched_at:now,quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'}};
+for(const isin of ['IT0005532723','IE00B4L5Y983'])store.write(['2026-06-29','2026-06-30','2026-11-30'].map(period=>({...p,series_key:isin+':MOTX:EUR:nominal100',period,value:'100'})));
+const state=()=>JSON.stringify(['instruments','coupon_plans','movements','movement_custody','accounts','market_observations'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY 1').all()));
+const original=state(),read=id=>v.list(db,id,{asOf:'2026-11-30'}),meta={source:'Documento sintetico',reason:'Condizioni documentate',actor:'Operatore sintetico'};
+function add(id,b){const req={...meta,instrumentId:id,revision:read(id).revision,...b},p=v.preview(db,req,now);return v.commit(db,req,p.approval,now);}
+function activation(id,a){return {...meta,instrumentId:id,revision:read(id).revision,versionDigest:a.digest,confirmEquivalent:true};}
+function apply(id,a){const b=activation(id,a),p=v.previewActivation(db,b);return v.activate(db,b,p.approval,now);}
+const summaryAt=day=>summary(db,{now,asOf:day});
+const before=summaryAt('2026-06-29').positions.map(x=>[x.id,x.value]);
+for(const id of [1,2])apply(id,add(id,{action:'baseline',effectiveFrom:'2025-12-31'}));
+const fixed=add(1,{action:'change',effectiveFrom:'2026-06-30',fields:{coupon_rate:'0.04'}});
+assert.equal(v.economicPending(db,1,'2026-06-29'),false);assert.equal(v.economicPending(db,1,'2026-06-30'),true);
+assert.equal(summaryAt('2026-11-30').positions.find(x=>x.id===1).value,null);
+apply(1,fixed);
+const step=add(2,{action:'change',effectiveFrom:'2026-06-30',plans:[{date_from:'2025-12-31',date_to:'2026-06-30',annual_rate:'0.02'},{date_from:'2026-06-30',date_to:'2027-12-31',annual_rate:'0.05'}]});apply(2,step);
+assert.deepEqual(summaryAt('2026-06-29').positions.map(x=>[x.id,x.value]),before);
+assert.ok(summaryAt('2026-06-30').positions.every(x=>x.value==='1000'));
+const r=summaryAt('2026-11-30');assert.ok(Number(r.positions.find(x=>x.id===1).rateo)>1.6);assert.ok(Number(r.positions.find(x=>x.id===2).rateo)>2);
+const h=reportCustody(db,{now,from:'2026-06-29',to:'2026-11-30',frequency:'monthly',scope:'securities'});
+assert.equal(h.points.at(-1).value,r.securities.value);
+const c=calendar(db,{now:'2026-06-29T10:00:00Z',from:'2026-06-29',to:'2027-12-31'});
+const coupon=(id,date)=>c.forecasts.find(e=>e.instrumentId===id&&e.contractDate===date&&e.type==='Cedola').gross;
+assert.equal(coupon(1,'2026-06-30'),'10');assert.equal(coupon(1,'2026-12-31'),'20');assert.equal(coupon(2,'2026-06-30'),'10');assert.equal(coupon(2,'2026-12-31'),'25');
+const scenario=simulateCustody(db,{instrumentId:1,depositId:1,accountId:1,operation:'Acquisto',settlementDate:'2026-12-01',quantity:'1000',price:'100',accrued:'0',commission:'0',tobin:'0',fiscal:null},{now});
+assert.ok(scenario.maturity.flows.some(x=>x.date==='2026-12-31'&&x.amount==='20'));
+const bad=add(1,{action:'change',effectiveFrom:'2026-12-01',fields:{coupon_rate:'0.06'}});assert.throws(()=>v.previewActivation(db,activation(1,bad)),/decorrenza cedolare/);
+const badStep=add(2,{action:'change',effectiveFrom:'2026-12-31',plans:[{date_from:'2025-12-31',date_to:'2026-06-30',annual_rate:'0.03'},{date_from:'2026-06-30',date_to:'2027-12-31',annual_rate:'0.05'}]});assert.throws(()=>v.previewActivation(db,activation(2,badStep)),/decorrenza cedolare/);
+assert.equal(state(),original);assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
+console.log('PASS: temporal fixed and step-up coupons, period boundaries, historical accruals, consistent calendar and simulation, invalid changes blocked, unchanged ledger');

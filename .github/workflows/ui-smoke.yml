@@ -34,6 +34,7 @@ on:
       - 'tools/instrument-versions.js'
       - 'test/instrument-versions.test.js'
       - 'test/instrument-temporal.test.js'
+      - 'test/instrument-coupons.test.js'
       - 'test/instrument-catalogue.test.js'
       - 'lib/movement-register.js'
       - 'test/movement-register.test.js'
@@ -114,6 +115,7 @@ jobs:
       - run: node test/instrument-catalogue.test.js
       - run: node test/instrument-versions.test.js
       - run: node test/instrument-temporal.test.js
+      - run: node test/instrument-coupons.test.js
       - run: node test/movement-register.test.js
       - run: node test/ledger.test.js
       - run: node test/custody-ledger.test.js
