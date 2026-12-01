@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict');
+process.env.SESSION_IDLE_MIN='15';process.env.SESSION_MAX_HOURS='12';
+const {createSession,checkSession,pruneSessions,destroySession}=require('../lib/auth');
+const id=createSession({device:'Test'}),initial=checkSession(id,{touch:false}).last;
+pruneSessions(initial+14*60000);assert.equal(checkSession(id,{touch:false,now:initial+14*60000}).last,initial);
+pruneSessions(initial+15*60000);assert.equal(checkSession(id),null);
+const id2=createSession({device:'Test'}),start=checkSession(id2,{touch:false}).created;
+assert.ok(checkSession(id2,{now:start+14*60000}));assert.ok(checkSession(id2,{now:start+28*60000}));
+for(let i=3;i<52;i++)assert.ok(checkSession(id2,{now:start+i*14*60000}));
+assert.equal(checkSession(id2,{now:start+12*3600000}),null);
+const id3=createSession({});destroySession(id3);assert.equal(checkSession(id3),null);
+console.log('PASS: idle expiry, non-touch pruning, real activity, absolute expiry and logout');

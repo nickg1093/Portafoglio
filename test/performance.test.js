@@ -43,3 +43,8 @@ const closed={rows:[row(1,period.start,'Acquisto','-100','-100'),row(2,period.en
 r=performanceReport({instruments:[instruments[0]],fiscal:closed,period,valuations:{'instrument:1':{complete:true,gross:val('0',{checkpoints:[{key:'2025-01-01:1',before:'0'},{key:'2026-01-01:2',before:'110'}]}),net:val('0',{checkpoints:[{key:'2025-01-01:1',before:'0'},{key:'2026-01-01:2',before:'107.4'}]})}}});
 assert.equal(r.groups['instrument:1'].gross.twr.value,'0.1');assert.equal(r.groups['instrument:1'].net.xirr.value,'0.074');assert.equal(r.groups['instrument:1'].net.twr.value,'0.074');
 console.log('PASS: Microsoft irregular cash flows and closed position, no double-counted proceeds');
+
+const separate={rows:[row(1,period.start,'Acquisto','-100','-100'),row(2,period.end,'Dividendo','10',null,{actual:null,estimated:'2.6',netEstimated:'7.4'})]};
+r=performanceReport({instruments:[instruments[0]],fiscal:separate,period,valuations:{'instrument:1':{complete:true,gross:val('110'),net:val('110'),estimated:val('110')}}});
+assert.equal(r.groups['instrument:1'].gross.profit,'20');assert.equal(r.groups['instrument:1'].net.profit,null);assert.equal(r.groups['instrument:1'].estimated.profit,'17.4');
+assert.ok(r.groups['instrument:1'].estimated.warnings.includes('IMPOSTE_STIMATE'));assert.equal(r.groups.portfolio.estimated.profit,null);

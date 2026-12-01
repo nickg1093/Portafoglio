@@ -41,6 +41,10 @@ on:
       - 'lib/ledger.js'
       - 'lib/fiscal-ledger.js'
       - 'lib/performance.js'
+      - 'lib/auth.js'
+      - 'test/auth-session.test.js'
+      - 'test/performance.test.js'
+      - 'test/fiscal-ledger.test.js'
       - 'test/liquidity.test.js'
       - 'server.js'
       - '.github/workflows/ui-smoke.yml'
@@ -73,6 +77,7 @@ jobs:
       - run: node test/fiscal-ledger.test.js
       - run: node test/fiscal-register.test.js
       - run: node test/performance.test.js
+      - run: node test/auth-session.test.js
       - run: node test/liquidity.test.js
       - run: node test/financial-calendar.test.js
       - run: node test/portfolio-simulation.test.js

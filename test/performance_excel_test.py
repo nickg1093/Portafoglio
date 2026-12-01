@@ -43,14 +43,14 @@ def run(path, profiles=None):
         for k,g,n in [('securities','BB','BC'),('class:A','BD','BE'),('class:O','BF','BG'),('class:C','BH','BI'),('class:M','BJ','BK')]:
             expected[k]={'gross':dec(rates.get(g)),'net':dec(rates.get(n))}
         period={'start':min(m['operation_date'] for m in moves),'end':end}
-        code="const x=JSON.parse(require('node:fs').readFileSync(0,'utf8'));const {reconstruct}=require('./lib/fiscal-ledger');const {performanceReport}=require('./lib/performance');const f=reconstruct({...x,asOf:x.period.end,profileFor:i=>x.profiles[i?.isin_held]??null});const r=performanceReport({...x,fiscal:f});console.log(JSON.stringify({report:r,rows:f.rows.length,rssMiB:Math.round(process.memoryUsage.rss()/1048576)}));"
+        code="const x=JSON.parse(require('node:fs').readFileSync(0,'utf8'));const {reconstruct}=require('./lib/fiscal-ledger');const {performanceReport}=require('./lib/performance');const f=reconstruct({...x,asOf:x.period.end,profileFor:i=>x.profiles[i?.isin_held]??null});for(const v of Object.values(x.valuations))v.estimated=v.net;const r=performanceReport({...x,fiscal:f});console.log(JSON.stringify({report:r,rows:f.rows.length,rssMiB:Math.round(process.memoryUsage.rss()/1048576)}));"
         out=subprocess.run(['node','-e',code],cwd=ROOT,text=True,capture_output=True,check=True,input=json.dumps(dict(instruments=instruments,movements=moves,profiles=profiles or {},period=period,valuations=vals)))
         result=json.loads(out.stdout);groups=result['report']['groups'];stats=Counter()
         for k,ref in expected.items():
             for mode in ('gross','net'):
                 if ref[mode] is None:continue
                 if k not in groups:stats[mode+'_missing']+=1;continue
-                actual=groups[k][mode]['xirr']['value']
+                actual=groups[k]['estimated' if mode=='net' else mode]['xirr']['value']
                 if actual is None:stats[mode+'_missing']+=1;continue
                 stats[mode+'_compared']+=1
                 delta=abs(Decimal(actual)-Decimal(ref[mode]))

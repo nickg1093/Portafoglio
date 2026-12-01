@@ -8,7 +8,7 @@ const m=(sequence_no,operation,extra={})=>({sequence_no,operation,operation_date
 const scopes=[{id:'A',regime:'amministrato',asOf:'2025-12-31',losses:[{year:2022,remaining:'25'}]}];
 let r=reconstruct({instruments:[eq],movements:[m(1,'Acquisto'),m(2,'Vendita',{price:'15'}),m(3,'Dividendo',{amount_eur:'100',actual_tax_eur:'0'})],scopes,asOf:'2026-11-30',profileFor:()=>profile,inputFor:m=>({scope:'A',fiscalSequence:m.sequence_no,costConfirmed:true,basesSource:'test',domesticDividend:true})});
 assert.deepEqual(r.rows.map(x=>x.estimated),['0','6.5','26']);
-assert.equal(r.rows[1].used,'25');assert.equal(r.rows[1].netEffective,'143.5');assert.equal(r.rows[2].effective,'0');assert.equal(r.rows[2].netEffective,'100');assert.deepEqual(r.pools[0].losses,[]);
+assert.equal(r.rows[1].used,'25');assert.equal(r.rows[1].netEffective,null);assert.equal(r.rows[1].netEstimated,'143.5');assert.equal(r.rows[2].effective,'0');assert.equal(r.rows[2].netEffective,'100');assert.deepEqual(r.pools[0].losses,[]);
 r=reconstruct({instruments:[eq],movements:[m(1,'Acquisto'),m(2,'Vendita',{price:'15'}),m(3,'Dividendo',{amount_eur:'100'})],scopes,asOf:'2026-11-30',profileFor:()=>profile,inputFor:m=>({scope:'A',costConfirmed:true,basesSource:'test',domesticDividend:true})});
 assert.equal(r.rows[1].estimated,null);assert.equal(r.pools[0].blocked,true);assert.equal(r.rows[2].estimated,'26');
 const bond={...eq,instrument_type:'Titolo di Stato',structure:'Fisso',accrual_start:'2026-01-02',issue_price:'100'};
