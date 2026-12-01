@@ -21,6 +21,16 @@ assert.throws(()=>preview(db,{...b,confirmNoCash:false},now),/Conferme/);
 assert.throws(()=>preview(db,{...b,date:'2026-11-25'},now),/contestuali/);
 assert.throws(()=>preview(db,{...b,revision:'stale'},now),/Archivio cambiato/);
 assert.throws(()=>preview(db,{...b,toInstrumentId:1},now),/distinti/);
+const fiscalEvidence=b.deposits.map(x=>({depositId:x.depositId,relationshipId:1,documentRef:'Fiscal '+x.depositId,sourceFiscalCost:x.documentedCost,receivedFiscalCost:x.documentedCost,taxWithheld:'0',realizedTaxable:'0',lossCreated:'0',lossUsed:'0',confirmContinuity:true,confirmSameHolders:true}));
+const fp=preview(db,{...b,fiscalEvidence},now);
+assert.equal(fp.taxStatus,'documented_restricted_case');assert.equal(fp.fiscal.ready,true);assert.equal(fp.fiscal.certified,false);assert.equal(fp.writeSupported,false);
+assert.equal(fp.fiscal.projection.length,4);assert.ok(fp.fiscal.projection.every(x=>x.effective==='0'&&x.netEffective==='0'&&x.components.length===0));
+assert.equal(p.fiscal.ready,false);
+for(const [field,value,pattern] of [['relationshipId',2,/Continuità fiscale/],['sourceFiscalCost','999',/Base fiscale/],['receivedFiscalCost','999',/Base fiscale/],['taxWithheld','1',/non neutro/],['lossCreated','1',/non neutro/],['lossUsed','1',/non neutro/],['realizedTaxable','1',/non neutro/],['confirmSameHolders',false,/Continuità fiscale/],['documentRef','',/Documento fiscale/]]){
+ assert.throws(()=>preview(db,{...b,fiscalEvidence:[{...fiscalEvidence[0],[field]:value},fiscalEvidence[1]]},now),pattern);
+}
+assert.throws(()=>preview(db,{...b,fiscalEvidence:[fiscalEvidence[0]]},now),/tutti i depositi/);
+assert.throws(()=>preview(db,{...b,fiscalEvidence:[fiscalEvidence[0],fiscalEvidence[0]]},now),/duplicata/);
 assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
 const c=context(db),entry={movement:{id:4,operation:'Concambio titoli uscita',instrument_id:1,operation_date:'2026-11-27',sequence_no:1},merger:{}};
 assert.throws(()=>custody.replayCustody(c.instruments,[...c.entries,entry],c),/PREVIEW_ONLY/);
