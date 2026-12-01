@@ -28,6 +28,15 @@ for(const [field,value,pattern] of [['receivedQuantity','4',/Quantità/],['sourc
 const edge=preview(db,{...b,deposits:[{...b.deposits[0],allocatedCost:'0',sourceCostAfter:'1000'},{...b.deposits[1],allocatedCost:'800',sourceCostAfter:'0'}]},now);
 assert.equal(edge.costAllocated,'800');assert.equal(edge.costBefore,edge.costAfter);
 assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
-db.exec('BEGIN');db.prepare("UPDATE movements SET settlement_date='2026-11-28' WHERE id=1").run();const row=db.prepare('SELECT * FROM movements WHERE id=1').get();db.prepare('UPDATE movement_custody SET movement_revision=? WHERE movement_id=1').run(custody.revision(row));assert.throws(()=>preview(db,{...b,revision:context(db).revision},now),/Regolamenti/);db.exec('ROLLBACK');
+const original=db.prepare('SELECT * FROM movements WHERE id=1').get(),mapping=db.prepare('SELECT * FROM movement_custody WHERE movement_id=1').get();
+try{
+ db.prepare("UPDATE movements SET settlement_date='2026-11-28' WHERE id=1").run();
+ const row=db.prepare('SELECT * FROM movements WHERE id=1').get();db.prepare('UPDATE movement_custody SET movement_revision=? WHERE movement_id=1').run(custody.revision(row));
+ assert.throws(()=>preview(db,{...b,revision:context(db).revision},now),/Regolamenti/);
+ assert.equal(db.isTransaction,false);
+}finally{
+ db.prepare('UPDATE movements SET settlement_date=? WHERE id=1').run(original.settlement_date);
+ db.prepare('UPDATE movement_custody SET movement_revision=? WHERE movement_id=1').run(mapping.movement_revision);
+}
 assert.equal(snapshot(),before);db.close();
 console.log('PASS: read-only spinoff allocation, preserved parent quantity, existing target holdings, exact total cost, documentary coverage, bounds, stale revision, pending settlement and no writes');
