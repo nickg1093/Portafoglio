@@ -10,7 +10,7 @@ const snapshot=()=>JSON.stringify(tables.map(t=>db.prepare('SELECT * FROM "'+t+'
 const b={revision:context(db).revision,fromInstrumentId:1,toInstrumentId:2,date:'2026-11-27',numerator:1,denominator:2,source:'Synthetic document',reference:'Spin-off',confirmNoCash:true,confirmCostContinuity:true,confirmSourceQuantityUnchanged:true,deposits:[{depositId:1,receivedQuantity:'5',sourceCostAfter:'700',allocatedCost:'300',documentRef:'A'},{depositId:2,receivedQuantity:'2',sourceCostAfter:'600',allocatedCost:'200',documentRef:'B'}]};
 const before=snapshot();db.exec('PRAGMA query_only=ON');
 const p=preview(db,b,now);
-assert.equal(p.status,'preview_only');assert.equal(p.writeSupported,false);assert.equal(p.replayVerified,false);assert.equal(p.taxStatus,'not_determined');assert.equal(p.performanceStatus,'not_determined');assert.equal(p.expectedCashDelta,'0');
+assert.equal(p.status,'preview_only');assert.equal(p.writeSupported,false);assert.equal(p.replayVerified,true);assert.deepEqual(p.positionsAfter.map(x=>[x.instrumentId,x.depositId,x.qty,x.cost]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),[[1,1,'10','700'],[1,2,'4','600'],[2,1,'8','330'],[2,2,'2','200']]);assert.equal(p.taxStatus,'not_determined');assert.equal(p.performanceStatus,'not_determined');assert.equal(p.expectedCashDelta,'0');
 assert.deepEqual(p.legs.map(l=>[l.depositId,l.sourceQuantityAfter,l.sourceCostAfter,l.receivedQuantity,l.allocatedCost,l.targetQuantityAfter,l.targetCostAfter]),[[1,'10','700','5','300','8','330'],[2,'4','600','2','200','2','200']]);
 assert.equal(p.costBefore,'1830');assert.equal(p.costAfter,'1830');assert.equal(p.costAllocated,'500');
 assert.throws(()=>preview(db,{...b,revision:'stale'},now),/Archivio cambiato/);

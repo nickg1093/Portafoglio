@@ -75,3 +75,7 @@ Collaudo conclusivo 9.R.3d.2a–2g: https://github.com/nickg1093/Portafoglio/act
 ## 9.R.3d.3a — Anteprima scissione/spin-off (in collaudo)
 
 Solo scissione con quantità originaria invariata, un titolo derivato unitario con ISIN distinto e stessa valuta, nessun conguaglio, medesimo deposito e regime amministrato. Tutti i depositi aperti devono documentare quantità ricevuta e ripartizione assoluta del costo; la somma del costo trattenuto e attribuito deve coincidere esattamente con il costo originario, incluse eventuali posizioni già detenute nel ricevente. Nessuna inferenza fiscale o di prezzo, nessuna scrittura o replay della scissione. Restano replay contabile, integrazione fiscale e rendimenti, registrazione e UI. I test sintetici usano SQLite query_only e verificano l'invarianza integrale del database.
+
+## 9.R.3d.3b–3c — Replay contabile e multi-deposito dello spin-off (in collaudo)
+
+Gambe Scissione costo uscita e Scissione titoli entrata, opt-in esclusivamente in memoria: la prima mantiene le quantità del titolo originario e trasferisce soltanto il costo documentato; la seconda riceve quantità e costo. Rapporto esatto, costo pregresso, coppie adiacenti, copertura di tutti i depositi, nessun cash e nessun realizzo. Verifica del replay completo nell'anteprima, incluse posizioni riceventi preesistenti e vendite successive nei test del motore. Non sono ancora supportate scrittura, fiscalità e rendimenti. Il test 3a è stato corretto per evitare transazioni annidate (b746f77).

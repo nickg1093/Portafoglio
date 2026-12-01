@@ -1,0 +1,28 @@
+'use strict';
+const assert=require('node:assert/strict'),{replay}=require('../lib/ledger');
+const instruments=[{id:1,quotation:'Unità',currency:'EUR'},{id:2,quotation:'Unità',currency:'EUR'},{id:3,quotation:'Unità',currency:'USD'}];
+const buy=(id,q,p,seq)=>({instrument_id:id,account_id:7,operation:'Acquisto',operation_date:'2026-11-25',sequence_no:seq,quantity:q,price:p,commission_eur:'0',tobin_eur:'0',actual_tax_eur:'0'});
+const initial=[buy(1,'10','100',1),buy(2,'3','10',2)];
+const opts={allowCorporateSpinoffs:true},meta={id:1,numerator:1,denominator:2,cost:'300',sourceCost:'1000'};
+const out={operation:'Scissione costo uscita',instrument_id:1,account_id:7,operation_date:'2026-11-27',settlement_date:'2026-11-27',sequence_no:1,quantity:'10',corporateExchange:meta};
+const incoming={...out,operation:'Scissione titoli entrata',instrument_id:2,sequence_no:2,quantity:'5'};
+const run=(xs,cb=()=>{})=>replay(instruments,[...initial,...xs],cb,opts);
+const base=replay(instruments,initial),calcs=[],result=run([out,incoming],x=>calcs.push(x));
+assert.deepEqual(result.accountFlows,base.accountFlows);assert.equal(result.unassigned,base.unassigned);
+assert.deepEqual(result.positions.slice(0,2).map(p=>[p.qty,p.cost,p.realized]),[['10','700','0'],['8','330','0']]);
+assert.deepEqual(calcs.slice(-2).map(x=>[x.delta,x.costDelta,x.gross,x.net,x.realized]),[['0','-300','0','0','0'],['5','300','0','0','0']]);
+assert.throws(()=>replay(instruments,[...initial,out,incoming]),/Movimento non valido/);
+assert.throws(()=>run([out]),/PAIR/);assert.throws(()=>run([incoming]),/PAIR/);
+assert.throws(()=>run([{...out,quantity:'9'},incoming]),/BASIS/);
+assert.throws(()=>run([{...out,corporateExchange:{...meta,cost:'1001'}},incoming]),/BASIS/);
+assert.throws(()=>run([{...out,corporateExchange:{...meta,sourceCost:'999'}},incoming]),/BASIS/);
+assert.throws(()=>run([{...out,corporateExchange:{...meta,denominator:7}},incoming]),/RATIO/);
+assert.throws(()=>run([out,{...incoming,quantity:'4'}]),/PAIR/);
+assert.throws(()=>run([out,{...incoming,sequence_no:3}]),/PAIR/);
+assert.throws(()=>run([out,{...incoming,instrument_id:3}]),/PAIR/);
+assert.throws(()=>run([out,{...incoming,actual_tax_eur:'0'}]),/FIELDS/);
+assert.throws(()=>run([out,{...incoming,corporateExchange:{...meta,numerator:4}}]),/PAIR/);
+const sale=(id,q,p,seq)=>({...buy(id,q,p,seq),operation:'Vendita',operation_date:'2026-11-30',settlement_date:'2026-11-30'});
+const sold=run([out,incoming,sale(1,'10','80',1),sale(2,'8','50',2)]);assert.deepEqual(sold.positions.slice(0,2).map(p=>[p.qty,p.cost,p.realized]),[['0','0','100'],['0','0','70']]);
+for(const cost of ['0','1000']){const m={...meta,cost};const r=run([{...out,corporateExchange:m},{...incoming,corporateExchange:m}]);assert.equal(r.positions[0].qty,'10');assert.equal(r.positions[1].qty,'8');assert.equal(r.positions[0].cost,cost==='0'?'1000':'0');assert.equal(r.positions[1].cost,cost==='0'?'30':'1030');}
+console.log('PASS: spin-off cost-only parent leg, exact child receipt, subsequent sales on both instruments, pair and default guards');
