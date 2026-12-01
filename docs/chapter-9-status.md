@@ -1,5 +1,7 @@
 # Capitolo 9 — Stato al 01/12/2026
 
+Aggiornamento operativo del 1 dicembre: il workbook è stato elaborato localmente su copie indipendenti. La parità tecnica iniziale e il ripristino del backup cifrato v3 sono stati verificati. La riconciliazione documentale e l'autorizzazione al passaggio definitivo restano aperte. Gli esiti del pilot sintetico sono nella [roadmap operativa](roadmap-operativa.md#verifiche-operative-del-1-dicembre-2026).
+
 ## Perimetro e stato
 
 Il gestionale SQLite v3 è un ambiente locale di prova separato dal gestionale attivo. Non è un archivio certificato, né un sistema già autorizzato alla sostituzione di Excel. Il capitolo 9 ha completato le funzioni ordinarie del gestionale e i relativi collaudi sintetici; la chiusura integrale resta condizionata ai limiti espliciti sotto elencati.

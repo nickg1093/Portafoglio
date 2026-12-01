@@ -5,11 +5,20 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'OK   ' : 'FAIL ') + m); };
 const req = (p, o = {}) => fetch(B + p, { redirect: 'manual', ...o });
 const postJ = (p, body, h = {}) => req(p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: B, ...h }, body: JSON.stringify(body || {}) });
+async function waitForServer(server) {
+  const until = Date.now() + 15000;
+  while (Date.now() < until && server.exitCode === null) {
+    const response = await req('/healthz', { signal: AbortSignal.timeout(1000) }).catch(() => null);
+    if (response?.ok && (await response.text()) === 'ok') return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw Error('SECURITY_TEST_SERVER_UNAVAILABLE');
+}
 (async () => {
-  const srv = spawn('node', ['-r', './test/mock.js', 'server.js'], { env: { ...process.env, PORT: 3998, DEV_INSECURE: '1', SETUP_CODE: 'codice-di-prova-lungo-123',
+  const srv = spawn(process.execPath, ['-r', './test/mock.js', 'server.js'], { env: { ...process.env, PORT: 3998, DEV_INSECURE: '1', SETUP_CODE: 'codice-di-prova-lungo-123',
     LOCAL_XLSX: '/tmp/enc.xlsx', XLSX_PASSWORD: 'Prova!123' }, stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 1500));
   try {
+    await waitForServer(srv);
     let r = await req('/'); let t = await r.text();
     ok(r.status === 200 && t.includes('Entra con questo dispositivo') && !t.includes('app.js') && !/\d{2}\.\d{3}/.test(t), 'senza accesso: solo pagina di login, nessun dato né codice app');
     ok(/script-src 'self'/.test(r.headers.get('content-security-policy')) && r.headers.get('cache-control').includes('no-store'), 'intestazioni CSP e no-store');

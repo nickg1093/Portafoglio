@@ -93,6 +93,7 @@ jobs:
       - run: node test/fiscal-register.test.js
       - run: node test/performance.test.js
       - run: node test/auth-session.test.js
+      - run: node test/security.js
       - run: node test/liquidity.test.js
       - run: node test/financial-calendar.test.js
       - run: node test/custody-calendar.test.js
