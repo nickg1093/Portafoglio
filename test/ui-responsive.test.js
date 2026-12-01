@@ -637,7 +637,7 @@ async function run(){
   await eventPreview(['sameHolders','confirmNoDisposal','confirmNoTaxEffect','confirmFiscalBasisComplete']);await eventConfirm();
   assert.equal(require('../lib/custody-fiscal').list(stageDb,{now:stageNow}).fiscalPositions.find(p=>p.instrumentId===15).cost,'480');
   assert.equal(await ev('document.getElementById("app").textContent.includes("Costo fiscale ricevuto")'),true);
-  await openOps('#/fiscalita','Fiscalità');assert.equal(await ev('document.getElementById("app").textContent.includes("Basi fiscali separate documentate")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  await openOps('#/fisco','Fiscalità');assert.equal(await ev('document.getElementById("app").textContent.includes("Basi fiscali separate documentate")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 independent fiscal basis transfer and separate fiscal positions');
 
 
