@@ -116,10 +116,16 @@ Sei operazioni dedicate, non compravendite ordinarie, abilitate esclusivamente n
 
 Regolamento in data evento esplicito per esercizio e vendita. Evidenza distinta per assegnazione e ogni azione, costi fiscali concordanti e imponibili/ritenute/minusvalenze pari a zero documentato, risultato economico di cessione/scadenza nullo nel caso ristretto. I casi con utili, perdite, imposte o basi divergenti restano simulabili contabilmente ma non fiscalmente autorizzati alla scrittura. Rendimenti: coppie assegnazione/esercizio verificate, mantenuti addebito di sottoscrizione e incasso netto/lordo della vendita; nessun apporto esterno al patrimonio; strumenti e classi attraversate sospesi senza valorizzazione del flusso non monetario. TWR richiede checkpoint. Nessuna scrittura ancora.
 
-## 9.R.3d.5f — Persistenza atomica dei diritti (in collaudo)
+## 9.R.3d.5f — Persistenza atomica dei diritti (collaudo sintetico superato)
 
 Solo ciclo integralmente chiuso con evidenze fiscali a zero e basi coincidenti, nessuna duplicazione di addebiti/accrediti, saldo monetario ricostruito e verificato per data e conto. Manifest deterministico delle gambe, audit separato custody_rights_v1, verifica delle revisioni, identità, storico e delle evidenze alla rilettura; nessuna modifica isolata. Commit in transazione e confronto replay e fiscalità. I cicli aperti e i casi fiscali non nulli restano senza scrittura. Storico: coppie non monetarie bloccano perimetri parziali, conservando incassi e sottoscrizioni. I diritti non sono acquistabili tramite il registro ordinario. Ancora da collegare API e UI. Collaudo 5b–5c: https://github.com/nickg1093/Portafoglio/actions/runs/46694194359.
 
-## 9.R.3d.5g — API e interfaccia PWA diritti (in collaudo)
+## 9.R.3d.5g — API e interfaccia PWA diritti (collaudo sintetico superato)
 
 Anagrafica v3 con Diritto di opzione unitario EUR e scadenza obbligatoria; operazioni ordinarie sul diritto bloccate. Registro Eventi e condizioni, modulo con depositi e azioni aggiungibili/rimuovibili, controlli italiani, evidenze facoltative per sola anteprima, conferma separata disponibile soltanto per ciclo chiuso documentato e quadratura positiva. API /rights/preview e /commit con sessione passkey e actor lato server, nessun accesso al database attivo. Test HTTP in router separato (limite 120 invariato), browser con anteprima incompleta senza conferma e ciclo chiuso, convivenza con altri eventi. Limite prudenziale 132 controlli monetari data/conto; riconciliazione separata oltre il limite. Nessuna certificazione reale o promozione produttiva. Collaudi 5d–5e https://github.com/nickg1093/Portafoglio/actions/runs/46694865538 e 5f https://github.com/nickg1093/Portafoglio/actions/runs/46695737624.
+
+Collaudo conclusivo 9.R.3d.5a–5g: https://github.com/nickg1093/Portafoglio/actions/runs/46696592169.
+
+## 9.R.3d.5h — Diritti con effetti fiscali documentati (in collaudo)
+
+Estensione al caso ordinario documentato di redditi diversi con base fiscale coincidente con il risultato contabile di vendita/scadenza, effettiva ritenuta, minusvalenze create/usate esplicite; nessun automatismo sulla natura del reddito. Replay fiscale completo in sola lettura con zainetto antecedente riconciliato, confronto degli eventi già registrati e dei residui, blocco di sovrapposizioni fiscali intragiornaliere, approvazione vincolata al risultato fiscale, verifica atomica dopo scrittura. I casi a zero preesistenti restano compatibili. Restano esclusi basi divergenti, altri trattamenti, effetti fiscali non documentati, cicli aperti e regolamento differito. Test sintetico con utilizzo 5, plus 9, ritenuta 1,04, perdita successiva 40. Nessuna certificazione reale.
