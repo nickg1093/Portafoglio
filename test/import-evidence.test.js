@@ -28,6 +28,13 @@ const verify=require('../tools/reconcile-enrichment').check;
 assert.equal(verify(baseline,db).technicalParity,true);
 db.exec("UPDATE movements SET price='999' WHERE id=1");assert.throws(()=>verify(baseline,db),/MOVEMENTS_CHANGED/);db.exec("UPDATE movements SET price='100' WHERE id=1");
 db.exec("UPDATE import_rows SET input_json='{\"changed\":true}' WHERE row_no=6");assert.throws(()=>verify(baseline,db),/UNRELATED_TABLE_CHANGED/);db.exec("UPDATE import_rows SET input_json='{}' WHERE row_no=6");
-assert.equal(verify(baseline,db).technicalParity,true);baseline.close();
+assert.equal(verify(baseline,db).technicalParity,true);
+const preflight=require('../tools/preflight-production').inspect;
+const blocked=preflight(db,'2026-02-04');assert.equal(blocked.technicalPass,false);assert.equal(blocked.checks.find(c=>c.id==='cash-balance-reconciliation').status,'blocked');
+// 2000 opening - 1002 purchase + 215 after-tax sale = 1213.
+db.exec("INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(1,'2026-02-04','1213','Synthetic closing statement')");
+const ready=preflight(db,'2026-02-04');assert.equal(ready.technicalPass,true);assert.equal(ready.productionReady,false);assert.equal(ready.certified,false);
+db.exec("UPDATE account_balances SET balance='1214'");assert.equal(preflight(db,'2026-02-04').technicalPass,false);
+baseline.close();
 assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);db.close();
 console.log('PASS: imported movement evidence batch, exact historical formula references preserved, explicit dates/accounts/tax, full-history gate and atomic rollback');

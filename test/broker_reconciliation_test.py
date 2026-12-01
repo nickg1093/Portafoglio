@@ -16,6 +16,7 @@ Data operazione;Data valuta;Tipo operazione;Ticker;Isin;Protocollo;Descrizione;Q
 02-01-2024;04-01-2024;Commissioni;TEST;XX0000000001;;Synthetic;0;-1;0;EUR;A
 03-02-2024;05-02-2024;Vendita;TEST;XX0000000001;;Synthetic;1;12;0;EUR;B
 03-02-2024;05-02-2024;Rit. etf;TEST;XX0000000001;;Synthetic;0;-0,50;0;EUR;B
+05-02-2024;05-02-2024;Conferimento con bonifico;;;S1;;0;100;0;EUR;
 """,encoding='utf-8')
     q.write_text("""Conto : synthetic;;;;;;;;;;;;;;
 Data estrazione : 2024/12/31 12:00:00;;;;;;;;;;;;;;
@@ -34,6 +35,7 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert any(x['field']=='actual_tax_eur' and x['value']=='0.50' for x in r['movements'][1]['fields'])
     assert any(x['field']=='actual_tax_eur' and x['status']=='missing' for x in r['movements'][0]['fields'])
     assert r['positions'][0]['status']=='quantity_match'
+    assert len(r['cashEvidence'])==1 and r['cashEvidence'][0]['operation']=='Versamento' and r['cashEvidence'][0]['status']=='candidate_only'
     assert not r['productionReady'] and not r['certified']
     a['movements'].append(m(4,'Acquisto','2024-01-02','5'));a['calculations'].append(c(4,'50','1'))
     r=reconcile(a,s,h)

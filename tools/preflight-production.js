@@ -1,0 +1,62 @@
+'use strict';
+// A technical preflight, not a financial approval. Always read-only.
+// External evidence, a release approval and a real production restore are
+// independent prerequisites and cannot be inferred from SQLite consistency.
+const {DatabaseSync}=require('node:sqlite'),fs=require('node:fs'),path=require('node:path');
+const {context,at}=require('../lib/custody-accounting'),{date}=require('../lib/market-store'),{MAX}=require('../lib/archive-snapshot');
+const crypto=require('node:crypto');
+const normalize=v=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v)?v.replace(/^(-?)0+(?=\d)/,'$1').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^-0$/,'0'):null;
+function inspect(db,cutoff){
+ date(cutoff);
+ const checks=[];const add=(id,pass,details={})=>checks.push({id,status:pass?'pass':'blocked',...details});
+ if(db.prepare('PRAGMA user_version').get().user_version!==3||db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').get())throw Error('ARCHIVE_INTEGRITY');
+ const size=db.prepare('PRAGMA page_count').get().page_count*db.prepare('PRAGMA page_size').get().page_size;
+ add('archive-size',size<=MAX,{bytes:size,limit:MAX});
+ const c=context(db),r=at(db,c,cutoff);
+ const rows=c.entries.map(e=>e.movement),imported=rows.filter(m=>m.import_batch_id!=null);
+ add('historical-import',imported.length>0,{imported:imported.length,total:rows.length});
+ const future=rows.filter(m=>m.operation_date>cutoff).map(m=>m.id);
+ add('cutoff',!future.length,{movementIds:future});
+ const issueCounts={};for(const i of r.issues)issueCounts[i.code]=(issueCounts[i.code]??0)+1;
+ add('custody',r.complete&&!r.transit.length,{issues:issueCounts,transit:r.transit.length});
+ const unknownDates=rows.filter(m=>m.operation_date<=cutoff&&m.account_id!=null&&!m.settlement_date).map(m=>m.id);
+ add('settlement',!r.pendingSettlement.length&&!r.unknownSettlement.length&&!unknownDates.length,{pending:r.pendingSettlement,unknown:[...new Set([...r.unknownSettlement,...unknownDates])]});
+ const unknownTax=r.calculations.filter(x=>x.net==null).map(x=>x.movementId);
+ add('actual-cash-flows',!unknownTax.length,{unknownTax});
+ const accounts=r.liquidity.accounts.map(a=>{
+  const opening=a.openingBalance!=null&&a.openingDate!=null;
+  const observed=a.observation?.as_of_date===cutoff&&typeof a.observation.source==='string'&&a.observation.source.trim().length>0;
+  const value=normalize(a.value),balance=normalize(a.observation?.balance);
+  return {id:a.id,status:opening&&observed&&value!==null&&balance!==null&&value===balance&&!a.issues.length?'pass':'blocked',
+   opening,observed,calculated:a.value!=null,issues:a.issues.length};
+ });
+ add('cash-balance-reconciliation',accounts.length>0&&accounts.every(a=>a.status==='pass')&&r.liquidity.value!=null,{accounts});
+ add('fresh-device-enrollment',db.prepare('SELECT count(*) n FROM devices').get().n===0);
+ const technicalPass=checks.every(x=>x.status==='pass');
+ return {status:technicalPass?'external_review_required':'blocked',schema:3,cutoff,technicalPass,checks,certified:false,productionReady:false,
+ externalEvidenceRequired:['workbook and historical import parity','external position and cost statements','custody/account and tax regime documentation','actual taxes and carry-forward loss statements','returns and market coverage','independent backup/key recovery and rollback','production infrastructure/security and final user approval']};
+}
+function run(file,cutoff){
+ if(process.env.RENDER||process.env.GITHUB_ACTIONS)throw Error('LOCAL_ONLY');
+ const p=fs.realpathSync(file),st=fs.statSync(p),root=path.resolve(__dirname,'..');
+ if(!st.isFile()||p===root||p.startsWith(root+path.sep))throw Error('PRIVATE_COPY_REQUIRED');
+ for(const suffix of ['-wal','-shm','-journal'])if(fs.existsSync(p+suffix))throw Error('CLOSED_CHECKPOINTED_COPY_REQUIRED');
+ if(st.size>MAX)throw Error('ARCHIVE_FILE_LIMIT');
+ const digest=()=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+ const before=digest(),db=new DatabaseSync(p,{readOnly:true});
+ try{
+  db.exec('PRAGMA foreign_keys=ON;PRAGMA trusted_schema=OFF;PRAGMA query_only=ON;BEGIN');
+  const r=inspect(db,cutoff);
+  if(digest()!==before||['-wal','-shm','-journal'].some(s=>fs.existsSync(p+s)))throw Error('ARCHIVE_CHANGED');
+  return {...r,candidateSha256:before};
+ }finally{db.close();}
+}
+if(require.main===module){
+ try{
+  if(process.argv.length!==4)throw Error('ARGUMENTS');
+  const r=run(process.argv[2],process.argv[3]);
+  // IDs and aggregate states only, no monetary amounts or account names.
+  console.log(JSON.stringify(r,null,2));if(!r.technicalPass)process.exitCode=1;
+ }catch(e){console.error(/^[A-Z_]{1,80}$/.test(e?.message??'')?e.message:'PRODUCTION_PREFLIGHT_FAILED');process.exitCode=1;}
+}
+module.exports={inspect,run};

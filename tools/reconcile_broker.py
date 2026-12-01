@@ -229,9 +229,21 @@ def reconcile(archive, statement, positions):
         pos.append(dict(isin=isin,status='quantity_match' if qty==0 else 'quantity_conflict',quantityDifference=str(qty),costDifference=str(cost),costStatus='match' if abs(cost)<=CENT else 'review_required'))
     for p in by_isin.get(None,[]):
         pos.append(dict(instrumentId=p['id'],status='missing_isin'))
+    # Cash-only entries are not security movements. They are reviewable
+    # candidates for a separate account ledger, never blindly inserted.
+    cash_evidence=[]
+    for r in statement['rows']:
+        cash_op={'Conferimento con bonifico':'Versamento','Bollo portafoglio titoli*':'Imposta di bollo'}.get(r['kind'])
+        if r['isin'] or not cash_op:
+            continue
+        if cash_op=='Versamento' and r['cash']<=0 or cash_op=='Imposta di bollo' and r['cash']>=0:
+            raise ValueError('CASH_SIGN')
+        existing=[m['id'] for m in movements if m['isin_held'] is None and m['operation']==cash_op and m['operation_date']==r['day'] and m.get('amount_eur') is not None and number(m['amount_eur'])==abs(r['cash'])]
+        cash_evidence.append(dict(statementRow=r['line'],operation=cash_op,operationDate=r['day'],settlementDate=r['value_date'],amount=str(abs(r['cash'])),existingMovementIds=existing,status='review_existing' if existing else 'candidate_only'))
     return dict(status='review_required',productionReady=False,certified=False,
+        cashEvidence=cash_evidence,
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256']),
-        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
+        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
         movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
         independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','historical statements outside coverage','review of all ambiguous matches and cost differences'])
 
