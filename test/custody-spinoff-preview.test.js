@@ -68,6 +68,7 @@ assert.equal(read('deposit:1').performance.net.profit,'26');assert.equal(read('d
 {
  const capital=require('../lib/custody-capital-preview'),ac=require('../lib/custody-accounting'),tax=require('../lib/custody-fiscal');
  const baseline=snapshot(),child=custody.inspect(db).aggregate.find(x=>x.id===2);
+ const fiscalBaseline=tax.list(db,{now}).rows.filter(r=>r.operation.startsWith('Scissione')); // after market catalogue setup
  const legs=[{depositId:1,accountId:1,gross:'70',tax:'0',net:'70',costAfter:'630',documentRef:'Capitale A',claimRef:'Credito A'},{depositId:2,accountId:1,gross:'60',tax:'0',net:'60',costAfter:'540',documentRef:'Capitale B',claimRef:'Credito B'}];
  const cp={revision:context(db).revision,instrumentId:1,date:'2026-11-29',confirmPending:true,source:'Emittente',reference:'Capitale dopo scissione',confirmQuantityUnchanged:true,confirmCapitalReduction:true,actor:'Operatore sintetico',reason:'Riconciliazione scissione',confirmNotPreviouslyRecorded:true,deposits:legs,fiscalEvidence:legs.map((l,j)=>({depositId:l.depositId,relationshipId:1,documentRef:l.documentRef,sourceFiscalCost:j?'600':'700',residualFiscalCost:l.costAfter,capitalReturned:l.gross,taxWithheld:'0',taxableCapital:'0',taxableOther:'0',lossCreated:'0',lossUsed:'0',confirmSameHolders:true,confirmCapitalOnly:true}))};
  db.exec('PRAGMA query_only=ON');const p2=capital.preview(db,cp,now);assert.equal(p2.writeSupported,true);assert.equal(p2.creditStatus,'pending');assert.equal(snapshot(),baseline);db.exec('PRAGMA query_only=OFF');
@@ -80,7 +81,7 @@ assert.equal(read('deposit:1').performance.net.profit,'26');assert.equal(read('d
  assert.throws(()=>capital.commit(db,receipt,rp.approval,now),/forced cross-event rollback/);db.exec('DROP TRIGGER fail_cross_receipt');assert.equal(snapshot(),beforeReceipt);
  const received=capital.commit(db,receipt,rp.approval,now);assert.equal(received.event.status,'received');
  const current=context(db);assert.equal(ac.at(db,current,'2026-11-30').liquidity.value,'8170');assert.equal(ac.at(db,current,'2026-11-30').pendingSettlement.length,2);assert.equal(ac.at(db,current,'2026-12-01').liquidity.value,'8300');
- assert.deepEqual(tax.list(db,{now}).rows.filter(r=>r.operation.startsWith('Scissione')),fiscalRows);
+ assert.deepEqual(tax.list(db,{now}).rows.filter(r=>r.operation.startsWith('Scissione')),fiscalBaseline);
  assert.deepEqual(custody.inspect(db).aggregate.find(x=>x.id===2),child);
  assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);
  console.log('PASS: spin-off followed by capital claim and receipt, inherited basis, unchanged child holdings and tax history, atomic rollback');
