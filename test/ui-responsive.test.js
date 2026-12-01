@@ -36,7 +36,7 @@ for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])stage
 stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'V3TEST','Strumento sintetico v3','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Conto A','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','2','100','0','0','0'),(2,'2026-01-06',1,'2026-01-08',1,1,'Acquisto','1','100','0','0','0')");
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
-Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js'});
+Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js'});
 let fail=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1').pathname;
@@ -51,6 +51,14 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
   const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
+  const stageFiscal=require('../lib/custody-fiscal'),stageCalendar=require('../lib/custody-calendar'),stageHistory=require('../lib/portfolio-history');
+  if(req.method==='GET'&&['/fiscal','/calendar','/portfolio-history'].includes(endpoint)){
+   const q=Object.fromEntries(new URL(req.url,'http://127.0.0.1').searchParams);
+   return respond(()=>endpoint==='/fiscal'?stageFiscal.list(stageDb,{now:stageNow,...q}):endpoint==='/calendar'?stageCalendar.list(stageDb,{now:stageNow,...q}):stageHistory.reportCustody(stageDb,{now:stageNow,...q}));
+  }
+  if(req.method==='POST'&&['/fiscal','/fiscal/transfer','/calendar'].includes(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b={...JSON.parse(raw),actor:'passkey:'+'a'.repeat(64)};return endpoint==='/fiscal'?stageFiscal.save(stageDb,b,stageNow):endpoint==='/fiscal/transfer'?stageFiscal.transfer(stageDb,b,stageNow):stageCalendar.save(stageDb,b,stageNow);}));return;
+  }
   if(req.method==='GET'){
    if(endpoint==='/instruments')return respond(()=>cat.listCustody(stageDb,{now:stageNow}));
    if(endpoint==='/movements')return respond(()=>account.list(stageDb,{now:stageNow}));
@@ -345,13 +353,13 @@ async function run(){
    await send('Page.navigate',{url:base+'/v3'});await until(()=>ev('!!document.querySelector(".stage-value")'));
    for(const theme of ['light','dark']){
     await ev('document.documentElement.dataset.theme='+JSON.stringify(theme));
-    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati'],['#/strumenti','Strumenti'],['#/movimenti','Movimenti'],['#/liquidita','Liquidità'],['#/simula','Simulazioni']]){
+    for(const [hash,heading] of [['#/','Sintesi patrimoniale'],['#/custodia','Custodia e rapporti fiscali'],['#/qualita','Qualità dati'],['#/strumenti','Strumenti'],['#/movimenti','Movimenti'],['#/liquidita','Liquidità'],['#/simula','Simulazioni'],['#/fisco','Fiscalità'],['#/calendario','Calendario finanziario'],['#/storico','Storico e rendimenti']]){
      await ev('location.hash='+JSON.stringify(hash));await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));
      assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true,w+' '+theme+' '+hash);
      assert.equal(await ev('document.querySelectorAll(".stage-nav [aria-current=page]").length'),1);
     }
    }
-   console.log('PASS: v3 '+w+'x'+h+' seven views, light/dark');
+   console.log('PASS: v3 '+w+'x'+h+' ten views, light/dark');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await ev('location.hash="#/custodia"');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Custodia e rapporti fiscali"'));
@@ -415,6 +423,21 @@ async function run(){
   assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),stageSimBefore);
   assert.equal(legacyCallsInStage,0);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 operational forms, Italian input, instrument correction, movement and cash preview/commit, internal transfer, read-only scenario');
+  const analysisFill=async (values,selector='#stage-analysis-form')=>ev('(()=>{const f=document.querySelector('+JSON.stringify(selector)+');for(const [k,v] of Object.entries('+JSON.stringify(values)+')){f.elements[k].value=v;f.elements[k].dispatchEvent(new Event("change",{bubbles:true}));}})()');
+  const analysisSave=async heading=>{await ev('(()=>{const f=document.querySelector("#stage-analysis-form");f.elements.confirm.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==='+JSON.stringify(heading)));};
+  await openOps('#/fisco','Fiscalità');await ev('document.querySelector("[data-stage-action=analysis-edit][data-kind=scope]").click()');
+  await analysisFill({asOf:'31/12/2025',year_0:'2025',loss_0:'100,5',source:'Certificazione sintetica',reason:'Saldo iniziale'});await analysisSave('Fiscalità');
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_fiscal_scope'").get().n,1);
+  await openOps('#/calendario','Calendario finanziario');await ev('document.querySelector("[data-stage-action=analysis-edit][data-kind=announcement]").click()');
+  await analysisFill({instrumentId:'1',date:'15/01/2027',type:'Dividendo',notes:'Annuncio sintetico',reason:'Inserimento'});await analysisSave('Calendario finanziario');
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM calendar_events WHERE payment_date='2027-01-15'").get().n,1);
+  await openOps('#/storico','Storico e rendimenti');await analysisFill({scope:'deposit:1',from:'25/11/2026',to:'30/11/2026',frequency:'daily'},'#stage-analysis-filter');
+  await ev('document.querySelector("#stage-analysis-filter").requestSubmit()');await until(()=>ev('!document.getElementById("app").hasAttribute("aria-busy")&&document.querySelector("#stage-analysis-filter").elements.scope.value==="deposit:1"'));
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Netto effettivo")&&document.getElementById("app").textContent.includes("Netto stimato")&&document.getElementById("app").textContent.includes("TWR del periodo")'),true);
+  assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  assert.equal(legacyCallsInStage,0);
+  console.log('PASS: v3 fiscal snapshot, calendar announcement, history filters, distinct performance modes, no v2 fallback');
+
 
   await send('Page.navigate',{url:base+'/accesso'});await until(()=>ev('!!document.getElementById("enter")'));
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);

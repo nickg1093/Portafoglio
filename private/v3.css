@@ -43,3 +43,10 @@
 .stage-v3 .stage-form details{min-width:0}
 .stage-v3 .stage-form input,.stage-v3 .stage-form textarea{padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--fg)}
 .stage-v3 .stage-form input[type=checkbox]{width:auto;accent-color:var(--accent)}
+
+.stage-v3 .stage-chart{display:block;width:100%;height:auto;color:var(--accent);overflow:visible}
+.stage-v3 .stage-chart text{fill:var(--muted);font-size:11px}
+.stage-v3 .stage-chart .stage-axis{stroke:var(--line-strong);stroke-width:1}
+.stage-v3 .stage-chart .stage-line{stroke:var(--accent);stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.stage-v3 .stage-chart .stage-dot{fill:var(--accent)}
+.stage-v3 .stage-pagination{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
