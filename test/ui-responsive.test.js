@@ -585,6 +585,18 @@ async function run(){
   const bx=require('../lib/custody-ledger').inspect(stageDb).positions.filter(x=>[10,11].includes(x.instrumentId));assert.deepEqual(bx.map(x=>[x.qty,x.cost]),[['0','0'],['6','350']]);
   assert.equal(await ev('document.getElementById("app").textContent.includes("Conguaglio sintetico")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 mixed merger form, preview without evidence, authenticated confirmation and persisted overview');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(12,'IDENTOLD','ISIN originario','IT0000000064','Azione','Unità','EUR'),(13,'IDENTNEW','ISIN successore','IT0000000072','Azione','Unità','EUR')");
+  const ip8={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:12,quantity:'4'}};
+  co.commit(stageDb,ip8,co.preview(stageDb,ip8,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('identity');
+  await eventFill({fromInstrumentId:'12',toInstrumentId:'13',date:'01/12/2026',identityDocument:'Cambio ISIN',reference:'Successione sintetica',source:'Emittente',reason:'Documento',received_1:'4',cost_1:'400',document_1:'Estratto titoli',fiscal_out_1:'400',fiscal_in_1:'400',fiscal_ref_1:'Estratto fiscale'});
+  await eventPreview(['confirmSameEconomicInstrument','confirmNoCash','confirmCostContinuity','zero_1','continuity_1']);
+  assert.equal(require('../lib/custody-api').eventsOverview(stageDb).identitySuccessions.length,0);
+  assert.equal(await ev('document.querySelector("#stage-event-confirm").elements.confirm.checked'),false);
+  await eventConfirm();assert.equal(require('../lib/custody-api').eventsOverview(stageDb).identitySuccessions.length,1);
+  const ix8=require('../lib/custody-ledger').inspect(stageDb).positions.filter(x=>[12,13].includes(x.instrumentId));assert.deepEqual(ix8.map(x=>[x.qty,x.cost]),[['0','0'],['4','400']]);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Successione sintetica")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
+  console.log('PASS: v3 ISIN successor form, documentary confirmation and distinct historical registry');
 
 
 
