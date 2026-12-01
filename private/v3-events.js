@@ -111,7 +111,7 @@ window.PortfolioV3Events=H=>{
   }).join('')||empty('Selezionare uno strumento con posizioni aperte e depositi documentati.');
  }
  function capitalForm(){
-  mode='capital';const units=data.instruments.filter(i=>i.quotation==='Unità'&&i.currency==='EUR'&&mergerPositions(i.id).length);
+  mode='capital';const units=data.instruments.filter(i=>i.quotation==='Unità'&&i.currency==='EUR'&&mergerPositions(i.id).length),optional=(l,k)=>'<label class="stage-check"><input name="'+E(k)+'" type="checkbox">'+E(l)+'</label>';
   const body=select('Strumento','instrumentId',instruments(units))+df('Data evento','date',today())+df('Data accredito effettivo (se diversa)','settlementDate','',false)+optional('Confermo data dell’accredito differito documentata.','confirmSettlement')+tf('Riferimento evento','reference')+docs()+ck('Confermo quantità invariata.','confirmQuantityUnchanged')+ck('Confermo la riduzione del costo documentata.','confirmCapitalReduction')+ck('Confermo che l’accredito non è già registrato.','confirmNotPreviouslyRecorded')+'<div id="stage-capital-deposits" class="stage-record">'+capitalFields(null)+'</div>';
   view(title('Rimborso parziale di capitale')+block('Dati documentati',form(body)));
  }
