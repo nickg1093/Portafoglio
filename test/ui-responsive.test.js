@@ -191,8 +191,7 @@ async function run(){
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   await ev('location.hash="#/strumenti/1/modifica"');await until(()=>ev('document.querySelector("#catalogue-form")?.elements.namedItem("ticker")==null&&!!document.querySelector("#catalogue-form")'));
   assert.equal(await ev('document.querySelector("#catalogue-form").elements.namedItem("name").value'),"Titolo sintetico");
-  await ev('document.querySelector("#catalogue-form").elements.namedItem("name").value="Nome corretto";document.querySelector("#catalogue-form").requestSubmit()');
-  assert.equal(await ev('document.querySelector("#catalogue-form [type=submit]").disabled'),true);
+   assert.equal(await ev('(()=>{const form=document.querySelector("#catalogue-form");form.elements.namedItem("name").value="Nome corretto";const submit=form.querySelector("[type=submit]");form.requestSubmit();return submit.disabled})()'),true);
   await until(()=>ev('location.hash==="#/strumenti/1"&&document.getElementById("app").textContent.includes("Nome corretto")'));
   assert.equal(await ev('document.getElementById("ui-notice").textContent.includes("salvata nel database locale")'),true);
   rejectSave=true;await ev('location.hash="#/strumenti/1/modifica"');await until(()=>ev('!!document.querySelector("#catalogue-form")'));
@@ -604,6 +603,19 @@ async function run(){
   await eventPreview(['confirmDocumented']);await eventConfirm();assert.equal(require('../lib/custody-accounting').context(stageDb).identityEvents.length,2);
   assert.equal(await ev('document.getElementById("app").textContent.includes("H-SYNTHETIC")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   console.log('PASS: v3 dated ticker and pseudonymous holder forms');
+  stageDb.exec("INSERT INTO fiscal_relationships VALUES(90,1,'Empty old','amministrato','Doc'),(91,1,'Empty new','dichiarativo','Doc'); INSERT INTO securities_deposits VALUES(90,1,90,'Old empty','Doc'),(91,1,91,'New empty','Doc'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(90,'Old empty','EUR','0','2026-11-24'),(91,'New empty','EUR','0','2026-12-01'); INSERT INTO cash_account_relationships VALUES(90,1,90,'Doc'),(91,1,91,'Doc')");
+  const idf=require('../lib/custody-fiscal'),idc=idf.list(stageDb,{now:stageNow}).certificates.find(x=>x.relationshipId===90);
+  idf.save(stageDb,{action:'scope',id:90,relationshipFingerprint:idc.relationshipFingerprint,snapshotFingerprint:idc.snapshotFingerprint,revision:null,asOf:'2026-11-29',losses:[],source:'Documento',reason:'Zainetto zero',actor:'Operatore',confirm:true},stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');
+  for(const [subject,effectiveFrom,holderRef] of [['90','24/11/2026','H-OLD'],['91','01/12/2026','H-NEW']]){
+   await eventClick('holder-record');await eventFill({subject,effectiveFrom,holderRef,source:'Intermediario',reason:'Prima evidenza'});await eventPreview(['confirmDocumented']);await eventConfirm();
+  }
+  await eventClick('relationship-record');await eventFill({subject:'1',to:'91',effectiveFrom:'01/12/2026',source:'Intermediario',reason:'Controllo attività aperte'});
+  await ev('(()=>{const f=document.querySelector("#stage-event-form");f.elements.confirmZeroClosure.checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Anteprima evento"'));assert.equal(await ev('!!document.querySelector("#stage-event-confirm")'),false);
+  await eventClick('overview');await eventClick('relationship-record');await eventFill({subject:'90',to:'91',effectiveFrom:'01/12/2026',source:'Intermediario',reason:'Chiusura a zero'});
+  await eventPreview(['confirmZeroClosure']);assert.equal(require('../lib/custody-accounting').context(stageDb).identityEvents.length,4);await eventConfirm();
+  assert.equal(require('../lib/custody-accounting').context(stageDb).identityEvents.at(-1).kind,'transition');assert.equal(await ev('document.getElementById("app").textContent.includes("Chiusura a zero")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+  console.log('PASS: v3 zero-balance relationship transition and blocked active relationship');
 
 
 

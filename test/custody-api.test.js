@@ -166,6 +166,15 @@ let server;
  assert.equal((await getI('/instruments')).items.find(x=>x.id===inew.id).displayTicker,'IDENTNEW.A');
  const holdI={revision:(await getI('/events')).revision,kind:'holders',subject:1,effectiveFrom:'2020-01-01',holderRef:'H-SYNTHETIC',confirmDocumented:true,source:'Intermediario',reason:'Prima evidenza'};
  const hi=await postI('/identity-records/preview',{plan:holdI});await postI('/identity-records/commit',{plan:holdI,approval:hi.approval,confirm:true});assert.equal((await getI('/events')).identityRecords.length,2);
+ const extraI=new DatabaseSync(stage);try{extraI.exec("INSERT INTO fiscal_relationships VALUES(90,1,'Empty old','amministrato','Doc'),(91,1,'Empty new','dichiarativo','Doc'); INSERT INTO securities_deposits VALUES(90,1,90,'Old empty','Doc'),(91,1,91,'New empty','Doc'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(90,'Old empty','EUR','0','2026-11-24'),(91,'New empty','EUR','0','2026-12-01'); INSERT INTO cash_account_relationships VALUES(90,1,90,'Doc'),(91,1,91,'Doc')");}finally{extraI.close();}
+ for(const [subject,effectiveFrom,holderRef] of [[90,'2026-11-24','H-OLD'],[91,'2026-12-01','H-NEW']]){const h={...holdI,revision:(await getI('/events')).revision,subject,effectiveFrom,holderRef};const hp=await postI('/identity-records/preview',{plan:h});await postI('/identity-records/commit',{plan:h,approval:hp.approval,confirm:true});}
+ const txI={revision:(await getI('/events')).revision,kind:'transition',subject:90,to:91,effectiveFrom:'2026-12-01',confirmZeroClosure:true,source:'Intermediario',reason:'Chiusura a zero'};
+ const tb=await postI('/identity-records/preview',{plan:txI});assert.equal(tb.writeSupported,false);assert.equal(tb.approval,null);
+ const fc=(await getI('/fiscal')).certificates.find(x=>x.relationshipId===90);
+ await postI('/fiscal',{action:'scope',id:90,relationshipFingerprint:fc.relationshipFingerprint,snapshotFingerprint:fc.snapshotFingerprint,revision:null,asOf:'2026-11-29',losses:[],source:'Documento sintetico',reason:'Zainetto zero',confirm:true});
+ const tx={...txI,revision:(await getI('/events')).revision},tp=await postI('/identity-records/preview',{plan:tx});assert.equal(tp.writeSupported,true,JSON.stringify(tp.blockers));assert.equal(tp.checks.destinationFiscalSupported,false);
+ await postI('/identity-records/commit',{plan:tx,approval:tp.approval,confirm:true});assert.equal((await getI('/events')).identityRecords.at(-1).kind,'transition');
+ assert.equal((await iq('/movements/preview',{body:{plan:{...buyI,revision:(await getI('/movements')).revision,depositId:90,fields:{...buyI.fields,account_id:90,operation_date:'2026-12-01',settlement_date:'2026-12-01'}}}})).status,409);
  const csv=await request('/exchange/export/template');assert.equal(csv.status,200);assert.match(csv.headers['content-disposition'],/portafoglio-v3-template.csv/);assert.match(csv.value,/deposito_id/);
  assert.equal((await request('/exchange/export/bad')).status,404);
  assert.equal((await request('/unknown')).status,404);

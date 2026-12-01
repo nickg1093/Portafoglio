@@ -33,5 +33,6 @@ assert.throws(()=>accounting.preview(db,buy,now),/Replay/);
 assert.throws(()=>accounting.preview(db,{...buy,depositId:4,fields:{...buy.fields,account_id:3,operation_date:'2026-11-29',settlement_date:'2026-11-29'}},now),/Replay/);
 db.exec('BEGIN');db.prepare("UPDATE accounts SET opening_balance='1' WHERE id=2").run();assert.throws(()=>context(db),/non riconciliata/);db.exec('ROLLBACK');
 db.exec('BEGIN');db.prepare("UPDATE audit_log SET after_json='{}' WHERE entity=? AND action='ticker'").run(ENTITY);assert.throws(()=>context(db),/Integrità/);db.exec('ROLLBACK');
+db.exec('BEGIN');db.prepare("UPDATE accounts SET opening_date='2026-11-29' WHERE id=3").run();assert.throws(()=>context(db),/precedente|non riconciliata/);db.exec('ROLLBACK');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: dated ticker aliases, pseudonymous holder baseline, zero-balance relationship transition, scope boundaries and rollback');
