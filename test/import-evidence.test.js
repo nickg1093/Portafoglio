@@ -1,0 +1,25 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),engine=require('../lib/import-evidence'),custody=require('../lib/custody-ledger');
+const db=new DatabaseSync(':memory:'),now='2026-12-01T10:00:00Z';
+for(const name of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',name),'utf8'));
+db.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'SYN','Synthetic','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Cash','EUR','2000','2025-12-31'); INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'Tax','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'Custody','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc'); INSERT INTO import_batches VALUES(1,'"+'a'.repeat(64)+"','"+now+"')");
+const cache=JSON.stringify({Q:'2',R:'0',AK:'1',AM:'1',AB:'0'});
+for(const [id,day,op,qty,price] of [[1,'2026-01-05','Acquisto','10','100'],[2,'2026-02-02','Vendita','2','110']]){
+ db.prepare("INSERT INTO import_rows VALUES(1,'Movimenti',?,'{}',?)").run(id+5,cache);
+ db.prepare("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,import_batch_id,source_row) VALUES(?,?,1,1,?,?,?,1,?)").run(id,day,op,qty,price,id+5);
+}
+const snapshot=()=>JSON.stringify(['movements','movement_custody','import_rows','import_batches','audit_log'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY 1').all()));
+const before=snapshot(),t=engine.template(db),plan={revision:t.revision,actor:'Synthetic',reason:'Broker statements',rows:t.rows.map((r,i)=>({...r,accountId:1,depositId:1,settlementDate:i?'2026-02-04':'2026-01-07',actualTax:i?'3':'0',source:'Statement '+i}))};
+db.exec('PRAGMA query_only=ON');const p=engine.preview(db,plan,now);assert.equal(p.status,'review_required');assert.equal(p.unknownTax,0);assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
+assert.throws(()=>engine.preview(db,{...plan,rows:plan.rows.slice(0,1)},now),/FULL_HISTORY/);
+assert.throws(()=>engine.preview(db,{...plan,rows:[{...plan.rows[0],settlementDate:'2026-01-01'},plan.rows[1]]},now),/SETTLEMENT_DATE/);
+assert.throws(()=>engine.commit(db,plan,'0'.repeat(64),now),/APPROVAL/);assert.equal(snapshot(),before);
+db.exec("CREATE TRIGGER fail_evidence BEFORE INSERT ON audit_log WHEN NEW.entity='import_evidence' BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
+assert.throws(()=>engine.commit(db,plan,p.approval,now),/forced rollback/);db.exec('DROP TRIGGER fail_evidence');assert.equal(snapshot(),before);
+assert.equal(engine.commit(db,plan,p.approval,now).enriched,2);
+assert.equal(db.prepare('SELECT count(*) n FROM movements WHERE import_batch_id=1 AND source_row IS NOT NULL AND commission_eur IS NULL').get().n,2);
+assert.equal(db.prepare("SELECT count(*) n FROM import_rows WHERE cached_json=?").get(cache).n,2);
+const r=custody.inspect(db);assert.equal(r.complete,true);assert.equal(r.aggregate[0].qty,'8');assert.equal(r.aggregate[0].cost,'801.6');assert.equal(r.calculations[1].net,'215');assert.equal(r.calculations[1].referenceNet,'218');
+assert.throws(()=>engine.preview(db,plan,now),/STALE/);
+assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);db.close();
+console.log('PASS: imported movement evidence batch, exact historical formula references preserved, explicit dates/accounts/tax, full-history gate and atomic rollback');
