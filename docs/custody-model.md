@@ -99,3 +99,29 @@ Per rettificare aggiungere id e movementRevision restituiti dalla lista; fonte, 
 Il commit riesegue l'anteprima in BEGIN IMMEDIATE; modifica/inserisce la riga e il mapping insieme, verifica la revisione effettiva, controlla FK e confronto del replay, conserva prima/dopo e attore dichiarato in audit. Le correzioni di movimenti importati staccano i risultati Excel attivi, conservando i riferimenti precedenti nell'audit e le celle originali. Dalla 9.R.2c.1 la revisione di una riga importata include anche cached_json; eventuali mapping di prova prodotti con il digest precedente devono essere riconfermati attraverso il registro documentale, non aggiornati automaticamente. I moduli v2 di registro movimenti e liquidità rifiutano esplicitamente le operazioni dirette su schema v3 (la funzione di ricostruzione saldi accetta flussi v3 espliciti).
 
 Limiti: scritture dei movimenti monetari v3, sintesi a mercato, simulazioni, fiscalità multi-rapporto, calendario, storico, import/export e UI/API restano da integrare. L'identità operatore è dichiarata offline, non autenticata. Nessun aggiornamento dello schema attivo, nessuna migrazione di un archivio personale, nessun deploy. I file locali e le risposte degli strumenti contengono dati riservati: custodirli senza caricarli in repository o log.
+
+
+## 9.R.2c.2 — Liquidità, sintesi e simulazioni multi-deposito
+
+Nuovi strumenti esclusivamente locali per la copia v3, non endpoint produttivi:
+```sh
+node tools/custody-finance.js cash copia-v3.db
+node tools/custody-finance.js cash-preview copia-v3.db piano.json
+node tools/custody-finance.js cash-commit copia-v3.db piano.json APPROVAL
+node tools/custody-finance.js summary copia-v3.db
+node tools/custody-finance.js summary copia-v3.db 2026-11-30
+node tools/custody-finance.js simulation-list copia-v3.db
+node tools/custody-finance.js simulate copia-v3.db scenario.json
+```
+
+Per liquidità usare la revisione restituita da cash, attore dichiarato, fonte e motivazione:
+```json
+{"revision":"REVISIONE_CASSA","actor":"Operatore locale","source":"Estratto conto","reason":"Giroconto documentato","request":{"action":"event","operation":"Trasferimento interno","date":"2026-11-30","accountId":1,"destinationId":2,"amount":"50"}}
+```
+Eventi supportati: Versamento, Prelievo, Trasferimento interno (due gambe), Interessi conto, Commissione/Spesa, Imposta di bollo. Restano le regole del registro v2 (movimenti monetari alla stessa data operazione/valuta, EUR, importi positivi, imposta esplicita o ignota per interessi, conferma duplicati). Per rettifica usare id/revision dell'evento restituito da cash; per creazione conto usare request.action=account con name, openingBalance/openingDate facoltativi insieme, intermediaryId e fiscalRelationshipId opzionale a livello del piano. Le rettifiche del conto richiedono id/revision e conservano i legami storici. Associazioni monetarie esistenti devono essere documentate. Anteprima **rollback-only**, richiede copia scrivibile: esegue le stesse scritture in BEGIN IMMEDIATE e le annulla, non è una connessione query_only. La conferma ricalcola su stessa revisione, comprese osservazioni e audit rilevante, e scrive con audit. Nessuna variazione delle posizioni titoli consentita. Non usare sulla copia attiva o un archivio condiviso.
+
+Sintesi: posizioni distinte per deposito, quantità/costi e valori aggregati per strumento, allocazione per classe e politica versionata; stesso motore quotazioni del riepilogo v2 con chiusura esatta e base raw obbligatorie. Dati mancanti non sostituiti con quotazioni di altre sedute. Valori parziali espliciti. Totale nullo con saldi mancanti, flussi non attribuiti, date valuta di compravendita ignote o pendenti. Nessuna certificazione di completezza; tasse e rendimenti non prodotti da questa vista finché non integrati. Sessioni del calendario supportato (2023–2027); la data predefinita resta la seduta precedente secondo il calendario conservativo esistente.
+
+Simulazioni: aggiungere depositId alla richiesta del simulatore esistente e selezionare un conto monetario EUR documentato dello stesso intermediario. Il costo e le disponibilità di vendita appartengono solo al deposito selezionato. Riuso del calcolo contabile/decimale, budget, ipotesi fiscali, rateo, cambio, rendimento lordo a scadenza; mai aggiornamento di pool reali. Allocazione titoli aggregata su tutti i depositi; per lo strumento negoziato l'ipotesi di prezzo si applica a tutte le quantità aggregate, non soltanto al deposito selezionato; gli altri titoli richiedono valori disponibili e quantità uguali alla sessione. Proiezione monetaria non disponibile se presenti altri regolamenti pertinenti, valuta mancante, flussi non attribuiti o saldo/imposta ignoti. Non è previsione completa dei flussi futuri. Le commissioni configurate rimangono suggerimenti. Scenario read-only, non converte automaticamente in movimento. La fiscalità è ancora ipotetica e non multi-rapporto.
+
+Restano: integrazione fiscale 9.R.2d, calendario/storico/rendimenti/import/export e diagnostica v3 9.R.2e, API/UI autentiche e migrazione reale 9.R.2f. Trasferimenti titoli, validità storiche delle relazioni, archivi grandi, cash in valuta e regolamenti monetari asincroni rimangono da affrontare. Nessuna attivazione dello schema v3 nel servizio.
