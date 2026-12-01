@@ -89,3 +89,13 @@ assert.equal(capPerf.portfolio.net.profit,'-2');assert.equal(capPerf.portfolio.n
 const capMissing=performanceReport({instruments:[instruments[0]],fiscal:{rows:capRows},period:capPeriod,valuations:{'instrument:1':{complete:true,net:capVal('900')}}}).groups;
 assert.equal(capMissing['instrument:1'].net.twr.reason,'VALUTAZIONE_PRE_FLUSSO_MANCANTE');
 console.log('PASS: capital return counted once, gross/net and portfolio internal flow, TWR checkpoint required');
+
+const rp='2025-01-01',re='2026-01-01',rd='2025-06-02',rx='2025-07-01';
+const rr=(seq,date,op,id,gross,net,pairId)=>row(seq,date,op,gross,net,{instrumentId:id,rights:{pairId,depositId:1,documented:true}});
+const rightRows=[rr(1,rd,'Assegnazione diritti costo uscita',1,'0','0',1),rr(2,rd,'Assegnazione diritti entrata',2,'0','0',1),rr(1,rx,'Esercizio diritti uscita',2,'0','0',2),rr(2,rx,'Esercizio azioni entrata',1,'-100','-100',2),rr(3,rx,'Vendita diritti',2,'20','18',3)];
+const rightVal=(start,end)=>({start,end,basis:'market',verified:true,source:'Synthetic rights values'});
+const rightPerf=(is,rows)=>performanceReport({instruments:is,fiscal:{rows},period:{start:rp,end:re},valuations:{'instrument:1':{complete:true,net:rightVal('1000','1100')},'instrument:2':{complete:true,net:rightVal('0','0')},portfolio:{complete:true,net:rightVal('1000','1018')}}}).groups;
+let rg=rightPerf(instruments,rightRows);assert.equal(rg.securities.net.profit,'18');assert.equal(rg.portfolio.net.profit,'18');assert.equal(rg['instrument:1'].net.profit,null);assert.equal(rg['instrument:2'].net.profit,null);assert.equal(rg['class:A'].net.profit,'18');assert.equal(rg.securities.net.twr.reason,'VALUTAZIONE_PRE_FLUSSO_MANCANTE');
+rg=rightPerf([{id:1,asset_class:'A'},{id:2,asset_class:'B'}],rightRows);assert.equal(rg['class:A'].net.profit,null);assert.equal(rg.securities.net.profit,'18');
+assert.equal(rightPerf(instruments,rightRows.slice(1)).portfolio.net.xirr.reason,'DIRITTI_NON_RICONCILIATI');
+console.log('PASS: rights allocation and exercise scopes, actual exercise debit and sale receipt preserved');
