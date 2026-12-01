@@ -27,6 +27,11 @@ for(const [field,value,pattern] of [['receivedQuantity','4',/Quantità/],['sourc
 }
 const edge=preview(db,{...b,deposits:[{...b.deposits[0],allocatedCost:'0',sourceCostAfter:'1000'},{...b.deposits[1],allocatedCost:'800',sourceCostAfter:'0'}]},now);
 assert.equal(edge.costAllocated,'800');assert.equal(edge.costBefore,edge.costAfter);
+const evidence=b.deposits.map(x=>({depositId:x.depositId,relationshipId:1,documentRef:'Fiscale '+x.depositId,sourceFiscalCost:x.depositId===1?'1000':'800',sourceFiscalCostAfter:x.sourceCostAfter,receivedFiscalCost:x.allocatedCost,taxWithheld:'0',realizedTaxable:'0',lossCreated:'0',lossUsed:'0',confirmContinuity:true,confirmSameHolders:true}));
+const fp=preview(db,{...b,fiscalEvidence:evidence},now);assert.equal(fp.taxStatus,'documented_restricted_case');assert.equal(fp.fiscal.ready,true);assert.equal(fp.fiscal.projection.length,4);assert.ok(fp.fiscal.projection.every(r=>r.effective==='0'&&r.netEffective==='0'&&r.components.length===0));
+assert.equal(fp.performanceReview.internalLegs,4);assert.equal(fp.performanceStatus,'scope_reviewed');assert.ok(fp.performanceReview.blockedScopes.some(x=>x.scope==='instrument:1'));assert.ok(!fp.performanceReview.blockedScopes.some(x=>x.scope==='securities'));assert.equal(fp.writeSupported,false);
+for(const [field,value,pattern] of [['relationshipId',2,/Continuità fiscale/],['sourceFiscalCost','999',/Base fiscale/],['sourceFiscalCostAfter','699',/Base fiscale/],['receivedFiscalCost','301',/Base fiscale/],['taxWithheld','1',/non neutro/],['lossCreated','1',/non neutro/],['lossUsed','1',/non neutro/],['realizedTaxable','1',/non neutro/],['confirmSameHolders',false,/Continuità fiscale/],['documentRef','',/Documento fiscale/]])assert.throws(()=>preview(db,{...b,fiscalEvidence:[{...evidence[0],[field]:value},evidence[1]]},now),pattern);
+assert.throws(()=>preview(db,{...b,fiscalEvidence:[evidence[0]]},now),/tutti i depositi/);assert.throws(()=>preview(db,{...b,fiscalEvidence:[evidence[0],evidence[0]]},now),/duplicata/);
 assert.equal(snapshot(),before);db.exec('PRAGMA query_only=OFF');
 const original=db.prepare('SELECT * FROM movements WHERE id=1').get(),mapping=db.prepare('SELECT * FROM movement_custody WHERE movement_id=1').get();
 try{

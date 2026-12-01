@@ -67,3 +67,14 @@ for(const invalid of [[mergerRows[0]], [mergerRows[0],{...mergerRows[1],gross:'1
  mg=merge(instruments,invalid);assert.equal(mg.securities.net.xirr.reason,'CONCAMBIO_NON_RICONCILIATO');assert.equal(mg.portfolio.net.profit,null);
 }
 console.log('PASS: documented nonmonetary exchange leaves aggregate XIRR/TWR intact; instrument and crossing-class returns blocked; orphan/invalid exchange fail closed');
+
+// Spin-off: the parent remains invested; only the aggregate can omit the noncash flow.
+const spinRows=mergerRows.map((r,j)=>({...r,operation:j===0?'Scissione costo uscita':'Scissione titoli entrata'}));
+const spinVals={'instrument:1':{complete:true,net:mv('100','80')},'instrument:2':{complete:true,net:mv('0','30')},portfolio:{complete:true,net:mv('100','110')}};
+const spin=(is,rows)=>performanceReport({instruments:is,fiscal:{rows},period:mergerPeriod,valuations:spinVals}).groups;
+let sg=spin(instruments,spinRows);
+assert.equal(sg.securities.net.xirr.value,'0.1');assert.equal(sg.securities.net.twr.value,'0.1');assert.equal(sg.portfolio.net.profit,'10');
+for(const id of [1,2])assert.equal(sg['instrument:'+id].net.xirr.reason,'VALORE_FLUSSO_CONCAMBIO_MANCANTE');
+sg=spin([{id:1,asset_class:'A'},{id:2,asset_class:'B'}],spinRows);assert.equal(sg['class:A'].net.profit,null);assert.equal(sg.securities.net.profit,'10');
+for(const rows of [[spinRows[0]], [spinRows[0],mergerRows[1]], [mergerRows[0],spinRows[1]],[spinRows[0],{...spinRows[1],gross:'1'}]])assert.equal(spin(instruments,rows).securities.net.xirr.reason,'CONCAMBIO_NON_RICONCILIATO');
+console.log('PASS: spin-off aggregate performance, individual and cross-class scope guards, mixed event types rejected');

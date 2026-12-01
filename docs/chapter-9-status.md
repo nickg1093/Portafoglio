@@ -72,10 +72,14 @@ Le rotte /api/v3/mergers/preview e /commit riusano le protezioni di origine, pas
 
 Collaudo conclusivo 9.R.3d.2a–2g: https://github.com/nickg1093/Portafoglio/actions/runs/46684726675 (API e Chrome inclusi). Resta il perimetro ristretto documentato.
 
-## 9.R.3d.3a — Anteprima scissione/spin-off (in collaudo)
+## 9.R.3d.3a — Anteprima scissione/spin-off (collaudo sintetico superato)
 
 Solo scissione con quantità originaria invariata, un titolo derivato unitario con ISIN distinto e stessa valuta, nessun conguaglio, medesimo deposito e regime amministrato. Tutti i depositi aperti devono documentare quantità ricevuta e ripartizione assoluta del costo; la somma del costo trattenuto e attribuito deve coincidere esattamente con il costo originario, incluse eventuali posizioni già detenute nel ricevente. Nessuna inferenza fiscale o di prezzo, nessuna scrittura o replay della scissione. Restano replay contabile, integrazione fiscale e rendimenti, registrazione e UI. I test sintetici usano SQLite query_only e verificano l'invarianza integrale del database.
 
 ## 9.R.3d.3b–3c — Replay contabile e multi-deposito dello spin-off (in collaudo)
 
 Gambe Scissione costo uscita e Scissione titoli entrata, opt-in esclusivamente in memoria: la prima mantiene le quantità del titolo originario e trasferisce soltanto il costo documentato; la seconda riceve quantità e costo. Rapporto esatto, costo pregresso, coppie adiacenti, copertura di tutti i depositi, nessun cash e nessun realizzo. Verifica del replay completo nell'anteprima, incluse posizioni riceventi preesistenti e vendite successive nei test del motore. Non sono ancora supportate scrittura, fiscalità e rendimenti. Il test 3a è stato corretto per evitare transazioni annidate (b746f77).
+
+## 9.R.3d.3d–3e — Evidenze fiscali e rendimenti dello spin-off (in collaudo)
+
+Il caso documentato richiede per ogni deposito costo fiscale precedente, residuo sul titolo originario e costo attribuito al derivato esattamente coincidenti con le basi contabili, identità degli intestatari, rapporto amministrato e imponibili, ritenute, minusvalenze create/usate pari a zero documentato. Non è una classificazione fiscale automatica. Il motore dei rendimenti verifica le coppie per tipo, non accetta commistioni di concambi e scissioni; a livello aggregato il flusso non monetario è interno, mentre per strumenti e classi attraversate resta indispensabile il valore di mercato. Nessuna scrittura o risultato certificato. Collaudo 3a: https://github.com/nickg1093/Portafoglio/actions/runs/46686862169.
