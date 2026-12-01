@@ -1,0 +1,140 @@
+'use strict';
+// A single local-only register for documented operations and contract evidence.
+window.PortfolioV3Events=H=>{
+ const {E,date,money,number,lookup,dl,block,record,btn,title,empty,field,select,view,get,post,app}=H;
+ let data=null,mode=null,version=null,activation=null,approval=null,plans=[];
+ const inv=()=>H.inventory(),instrument=id=>data.instruments.find(i=>i.id===id)?.ticker??'Non documentato';
+ const deposit=id=>lookup(inv().deposits,id),today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const dv=v=>v==null?'':String(v).replace('.',',');
+ const tf=(l,k,v='',req=true)=>field(l,k,v??'',req,'maxlength="500"');
+ const df=(l,k,v='',req=true)=>field(l,k,v??'',req,'data-picker="date"');
+ const nf=(l,k,v='',req=true)=>field(l,k,dv(v),req,'inputmode="decimal" maxlength="35"');
+ const ck=(l,k)=>'<label class="stage-check"><input name="'+E(k)+'" type="checkbox" required>'+E(l)+'</label>';
+ const docs=()=>tf('Fonte documentale','source')+tf('Motivazione','reason');
+ const form=(body,submit='Verifica anteprima')=>'<form id="stage-event-form" class="stage-form"><div class="stage-fields">'+body+'</div><div class="actions"><button type="submit" class="btn primary">'+E(submit)+'</button>'+btn('Annulla','cancel')+'</div></form>';
+ const action=(l,k,attrs='')=>btn(l,'event-action','data-kind="'+k+'" '+attrs);
+ const instruments=(rows=data.instruments)=>rows.map(i=>[i.id,i.ticker+' · '+i.name]);
+ const deposits=()=>inv().deposits.filter(d=>inv().relationships.some(r=>r.id===d.fiscal_relationship_id&&r.regime==='amministrato')).map(d=>[d.id,d.name+' · '+lookup(inv().intermediaries,d.intermediary_id)]);
+ const versionStatus=v=>({applied:'Attivato',pending:'Da attivare',blocked:'Incoerente'})[v]??'Non documentato';
+ function reset(){data=null;mode=null;version=null;activation=null;approval=null;plans=[];}
+ function render(s,r){reset();data=r;return overview();}
+ function overview(){
+  return title('Eventi e condizioni')+
+  block('Trasferimenti titoli',action('Nuovo trasferimento completato','transfer')+'<p>Registrare soltanto uscita e ricezione documentate. I rapporti fiscali rimangono separati.</p>'+
+   data.transfers.map(t=>record(instrument(t.instrumentId)+' · '+deposit(t.from)+' → '+deposit(t.to),dl([['Uscita',date(t.date)],['Ricezione',date(t.receivedOn??t.date)],['Quantità',number(t.quantity)],['Costo trasferito',money(t.cost)],['Rif. uscita',t.sourceRef],['Rif. ricezione',t.receiptRef],['Fonte',t.source],...(t.fiscalBasisRef?[['Continuità fiscale',t.fiscalBasisRef]]:[])]))).join(''))+
+  block('Operazioni societarie',action('Split / raggruppamento','split')+'<p>Solo rapporto di conversione esatto, identità invariata e assenza di conguaglio monetario. Fusioni, scissioni e frazioni liquidate non supportate.</p>'+
+   data.events.map(t=>record(instrument(t.instrumentId)+' · '+t.numerator+':'+t.denominator,dl([['Data',date(t.date)],['Riferimento',t.reference],['Fonte',t.source]])+t.legs.map(l=>dl([['Deposito',deposit(l.depositId)],['Prima',number(l.before)],['Dopo',number(l.after)],['Costo conservato',money(l.cost)]])).join(''))).join(''))+
+  block('Condizioni contrattuali nel tempo',data.instruments.map(i=>{const s=data.versions.find(v=>v.id===i.id);return record(i.ticker+' · '+i.name,dl([['Registro',versionStatus(s?.status)],['Versioni',s?.count??0]])+action('Apri registro','versions','data-id="'+i.id+'"'));}).join('')||empty('Nessuno strumento.'));
+ }
+ function transferForm(){
+  mode='transfer';view(title('Trasferimento titoli')+block('Dati documentati',form(select('Strumento','instrumentId',instruments())+select('Deposito origine','from',deposits())+select('Deposito destinatario','to',deposits())+df('Data uscita','date',today())+df('Data ricezione','receivedOn',today())+nf('Quantità trasferita','quantity')+nf('Costo medio complessivo trasferito EUR','cost')+tf('Riferimento uscita','sourceRef')+tf('Riferimento ricezione','receiptRef')+'<div id="stage-cross-fiscal" hidden class="stage-record stage-fields">'+nf('Costo complessivo ricevuto EUR','receivedCost','',false)+tf('Riferimento continuità fiscale','fiscalBasisRef','',false)+'<label class="stage-check"><input name="confirmFiscalContinuity" type="checkbox">Confermo continuità fiscale e costo ricevuto.</label></div>'+docs()+ck('Confermo i medesimi intestatari.','sameHolders')+ck('Confermo l’assenza di cessione e la continuità del costo documentato.','confirmNoDisposal'))));
+ }
+ function splitForm(){
+  mode='split';view(title('Evento societario')+block('Rapporto nuove / vecchie unità',form(select('Strumento','instrumentId',instruments(data.instruments.filter(i=>i.quotation==='Unità')))+df('Data evento','date',today())+tf('Nuove unità','numerator')+tf('Vecchie unità','denominator')+tf('Riferimento evento','reference')+docs()+ck('Confermo l’identità invariata dello strumento e la neutralità documentata.','confirmSameIdentity')+ck('Confermo l’assenza di conguagli monetari e frazioni liquidate.','confirmNoCash'))));
+ }
+ const labels={isin_quote:'ISIN quotazione',market_url:'Pagina mercato',ter:'TER (frazione)',coupon_rate:'Tasso annuo (frazione)',asset_class:'Classe',structure:'Struttura',coupons_per_year:'Cedole annue',maturity_date:'Scadenza',accrual_start:'Godimento',issue_price:'Prezzo emissione',nominal_unit:'Taglio nominale',loyalty_rate:'Premio fedeltà (frazione)',early_redemption_date:'Rimborso anticipato',base_index:'Indice base',buy_commission:'Commissione acquisto',sell_commission:'Commissione vendita',whitelist_share:'Quota white list',target_weight:'Peso obiettivo'};
+ const decimals=new Set(['ter','coupon_rate','issue_price','nominal_unit','loyalty_rate','base_index','buy_commission','sell_commission','whitelist_share','target_weight']);
+ const dates=new Set(['maturity_date','accrual_start','early_redemption_date']);
+ function terms(s){
+  if(!s)return empty('Nessuna versione.');
+  return dl(Object.entries(labels).map(([k,l])=>[l,dates.has(k)?date(s.fields[k]):decimals.has(k)?number(s.fields[k]):s.fields[k]??'Non documentato']))+
+   (s.plans.length?'<h3>Piano cedolare</h3>'+s.plans.map(p=>dl([['Dal',date(p.date_from)],['Al (escluso)',date(p.date_to)],['Tasso annuo',number(p.annual_rate)],['Note',p.notes??'—']])).join(''):'');
+ }
+ function versionView(){
+  mode=null;approval=null;
+  const r=version,activated=new Set(r.activations.map(a=>a.versionDigest)),latest=r.versions.at(-1),effective=new Map(r.versions.map(v=>[v.effectiveFrom,v]));
+  view(title('Condizioni · '+r.ticker)+block('Situazione alla data',dl([['Data',date(r.asOf)],['Operativa',r.operationalVersion?date(r.operationalVersion.effectiveFrom):'Nessuna versione attivata'],['Valorizzazioni',r.valuationBlocked?'Sospese':'Condizioni operative disponibili'],['Integrità anagrafica',r.masterConsistent?'Coerente':'Da riconciliare']])+form(df('Data di riferimento','asOf',r.asOf)+tf('Limite ID audit (facoltativo)','recordedThrough',r.recordedThrough??'',false),'Consulta data').replace('stage-event-form','stage-version-query'))+
+   block('Registrazione',r.masterConsistent?(latest?action('Nuova decorrenza','change')+(latest.action!=='baseline'?action('Rettifica ultima versione','correction'):''):action('Documenta base iniziale','baseline')):empty('Riconciliazione obbligatoria.'))+
+   block('Versioni documentate',r.versions.map(v=>record(date(v.effectiveFrom)+' · '+({baseline:'Base iniziale',change:'Variazione',correction:'Rettifica'}[v.action]),dl([['Registrata',date(v.recordedAt)],['ID audit',v.auditId],['Fonte',v.source],['Motivazione',v.reason],['Attivazione',activated.has(v.digest)?'Registrata':'Non attivata']])+
+    '<details><summary>Condizioni e piano</summary>'+terms(v.snapshot)+'</details>'+
+    (!activated.has(v.digest)&&effective.get(v.effectiveFrom)?.digest===v.digest&&r.masterConsistent?action('Richiedi attivazione','activate','data-audit="'+v.auditId+'"'):'')).join('')||empty('Nessuna versione documentata.'))+
+   block('Anagrafica originale','<details><summary>Condizioni di riferimento</summary>'+terms(r.master)+'</details>')+block('Indietro',action('Torna agli eventi','overview')));
+ }
+ async function loadVersion(id,query={}){
+  if(H.isLocked())return;H.setLocked(true);app.setAttribute('aria-busy','true');
+  try{const q=new URLSearchParams({instrumentId:String(id),...query});version=await get('/versions?'+q);versionView();}
+  catch(e){PortfolioUI.notify(e.message,'error');}
+  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
+ }
+ function planFields(){
+  return plans.map((p,j)=>record('Periodo '+(j+1),df('Dal','plan_from_'+j,p.date_from)+df('Al (escluso)','plan_to_'+j,p.date_to)+nf('Tasso annuo','plan_rate_'+j,p.annual_rate)+tf('Note','plan_notes_'+j,p.notes,false)+action('Rimuovi','remove-plan','data-id="'+j+'"'))).join('');
+ }
+ function versionForm(kind){
+  mode=kind;const last=version.versions.at(-1),s=last?.snapshot??version.master;
+  plans=s.plans.map(p=>({...p}));
+  const body=kind==='baseline'?'<p>La base iniziale acquisisce le condizioni già presenti nell’anagrafica. Documentare una decorrenza che copra lo storico.</p>':
+   '<p>Valori frazionari: 0,03 significa 3%. Una variazione registrata non è automaticamente attiva. Le condizioni non supportate restano candidate.</p>'+
+   Object.entries(labels).map(([k,l])=>decimals.has(k)?nf(l,k,s.fields[k],false):dates.has(k)?df(l,k,s.fields[k],false):tf(l,k,s.fields[k],false)).join('')+
+   '<div class="stage-record"><h3>Piano cedolare completo (solo Step-up)</h3><div id="stage-version-plans">'+planFields()+'</div>'+action('Aggiungi periodo','add-plan')+'</div>';
+  view(title(kind==='baseline'?'Base contrattuale iniziale':kind==='correction'?'Rettifica documentale':'Nuove condizioni')+block('Condizioni',form(df('Decorrenza','effectiveFrom',kind==='correction'?last.effectiveFrom:today())+body+docs())));
+ }
+ function activationForm(v){
+  mode='activate';activation=v;
+  view(title('Attivazione versione')+block('Condizioni candidate',dl([['Decorrenza',date(v.effectiveFrom)],['Riferimento',v.source]])+terms(v.snapshot)+form(docs()+'<label class="stage-check"><input name="confirmEquivalent" type="checkbox">Se cambia la quotazione, confermo l’equivalenza documentata della serie.</label><p>Il server rifiuta modifiche non supportate e decorrenze incoerenti. Il TER non viene sottratto una seconda volta.</p>')));
+ }
+ function click(b){
+  if(b.dataset.stageAction!=='event-action')return;
+  const k=b.dataset.kind,id=Number(b.dataset.id);
+  if(k==='transfer')transferForm();
+  else if(k==='split')splitForm();
+  else if(k==='versions')loadVersion(id);
+  else if(k==='overview'){version=null;mode=null;view(overview());}
+  else if(['baseline','change','correction'].includes(k)&&version)versionForm(k);
+  else if(k==='activate'&&version){const v=version.versions.find(v=>v.auditId===Number(b.dataset.audit));if(v)activationForm(v);}
+  else if(['add-plan','remove-plan'].includes(k)&&['change','correction'].includes(mode)){
+   const f=app.querySelector('#stage-event-form');
+   plans=readPlans(f,false);if(k==='add-plan'&&plans.length<60)plans.push({date_from:'',date_to:'',annual_rate:'',notes:''});else if(k==='remove-plan')plans.splice(id,1);
+   const target=app.querySelector('#stage-version-plans');PortfolioControls.close();target.innerHTML=planFields();PortfolioControls.mount(target);
+  }
+ }
+ function cross(f){
+  const a=inv().deposits.find(x=>x.id===Number(f.elements.from.value)),z=inv().deposits.find(x=>x.id===Number(f.elements.to.value));
+  return !!a&&!!z&&a.fiscal_relationship_id!==z.fiscal_relationship_id;
+ }
+ function change(el){
+  if(mode==='transfer'&&['from','to'].includes(el.name)){const f=el.form,node=f.querySelector('#stage-cross-fiscal'),c=cross(f);node.hidden=!c;for(const k of ['receivedCost','fiscalBasisRef','confirmFiscalContinuity'])f.elements[k].required=c;}
+ }
+ const toIso=(v,k)=>{if(!v)return null;const iso=PortfolioControls.isoDate(v);if(!iso)throw Error(k+': data non valida.');return iso;};
+ const decimal=(v,k)=>{if(!v)return null;if(!/^\d{1,15}(?:,\d{1,18})?$/.test(v))throw Error(k+': usare il formato italiano senza separatori delle migliaia.');return v.replace(',','.');};
+ function readPlans(f,validate=true){
+  return plans.map((_,j)=>{const a=f.elements['plan_from_'+j].value,b=f.elements['plan_to_'+j].value,n=f.elements['plan_rate_'+j].value,notes=f.elements['plan_notes_'+j].value;return {date_from:validate?toIso(a,'Dal'):(PortfolioControls.isoDate(a)||a),date_to:validate?toIso(b,'Al'):(PortfolioControls.isoDate(b)||b),annual_rate:validate?decimal(n,'Tasso'):n.replace(',','.'),notes:notes||null};});
+ }
+ function payload(f){
+  const d=new FormData(f),v=k=>String(d.get(k)??'').trim(),n=k=>decimal(v(k),k),day=k=>toIso(v(k),k),id=k=>{if(!/^\d+$/.test(v(k))||!Number.isSafeInteger(Number(v(k)))||Number(v(k))<1)throw Error(k+': intero positivo obbligatorio.');return Number(v(k));};
+  const base={source:v('source'),reason:v('reason')};
+  if(mode==='transfer'){
+   if(!d.has('sameHolders')||!d.has('confirmNoDisposal'))throw Error('Conferme documentali obbligatorie.');
+   return {revision:data.revision,...base,instrumentId:id('instrumentId'),from:id('from'),to:id('to'),date:day('date'),receivedOn:day('receivedOn'),quantity:n('quantity'),cost:n('cost'),sourceRef:v('sourceRef'),receiptRef:v('receiptRef'),sameHolders:true,confirmNoDisposal:true,...(cross(f)?{receivedCost:n('receivedCost'),fiscalBasisRef:v('fiscalBasisRef'),confirmFiscalContinuity:d.has('confirmFiscalContinuity')}:{})};
+  }
+  if(mode==='split')return {revision:data.revision,...base,instrumentId:id('instrumentId'),date:day('date'),numerator:id('numerator'),denominator:id('denominator'),reference:v('reference'),confirmNoCash:d.has('confirmNoCash'),confirmSameIdentity:d.has('confirmSameIdentity')};
+  const common={revision:version.revision,instrumentId:version.instrumentId,...base};
+  if(mode==='activate')return {...common,versionDigest:activation.digest,confirmEquivalent:d.has('confirmEquivalent')};
+  if(mode==='baseline')return {...common,action:mode,effectiveFrom:day('effectiveFrom')};
+  const fields={};for(const k of Object.keys(labels))fields[k]=decimals.has(k)?n(k):dates.has(k)?day(k):v(k)||null;
+  return {...common,action:mode,effectiveFrom:day('effectiveFrom'),fields,plans:readPlans(f)};
+ }
+ function previewView(p){
+  let details='';
+  if(mode==='transfer')details=dl([['Origine',deposit(p.payload.from)],['Destinazione',deposit(p.payload.to)],['Uscita',date(p.payload.date)],['Ricezione',date(p.payload.receivedOn??p.payload.date)],['Quantità',number(p.payload.quantity)],['Costo trasferito',money(p.payload.cost)],['Flusso monetario','0,00 €']])+p.after.filter(x=>x.instrumentId===p.payload.instrumentId).map(x=>record(deposit(x.depositId),dl([['Quantità dopo',number(x.qty)],['Costo dopo',money(x.cost)]]))).join('');
+  else if(mode==='split')details=dl([['Rapporto',p.payload.numerator+':'+p.payload.denominator],['Data',date(p.payload.date)]])+p.payload.legs.map(l=>record(deposit(l.depositId),dl([['Quantità prima',number(l.before)],['Quantità dopo',number(l.after)],['Costo invariato',money(l.cost)]]))).join('');
+  else if(mode==='activate')details=dl([['Versione',date(activation.effectiveFrom)],['Serie precedente',p.payload.oldKey??'Non disponibile'],['Serie nuova',p.payload.newKey??'Non disponibile']])+terms(activation.snapshot);
+  else details=terms(p.after)+'<p>La registrazione documentale non attiva la versione.</p>';
+  view(title('Anteprima evento')+block('Controlli del server',details+'<p>Non ancora salvato.</p>')+block('Conferma','<form id="stage-event-confirm" class="stage-form">'+ck('Confermo i dati, la fonte documentale e l’operazione.','confirm')+'<div class="actions"><button class="btn primary" type="submit">Salva nella copia v3</button>'+btn('Annulla','cancel')+'</div></form>'));
+ }
+ async function submit(f){
+  if(H.isLocked())return;
+  if(f.id==='stage-version-query'){
+   try{const day=toIso(f.elements.asOf.value,'Data di riferimento');if(!day)throw Error('Data obbligatoria.');const cutoff=f.elements.recordedThrough.value.trim();if(cutoff&&!/^\d+$/.test(cutoff))throw Error('ID audit non valido.');await loadVersion(version.instrumentId,{asOf:day,...(cutoff?{recordedThrough:cutoff}:{})});}catch(e){PortfolioUI.notify(e.message,'error');}return;
+  }
+  if(!['stage-event-form','stage-event-confirm'].includes(f.id))return;
+  const confirm=f.id==='stage-event-confirm',url=mode==='transfer'?'/security-transfers':mode==='split'?'/corporate':mode==='activate'?'/version-activation':'/versions';let plan;
+  try{if(confirm){if(!approval||!new FormData(f).has('confirm'))throw Error('Conferma obbligatoria.');plan=approval.plan;}else plan=payload(f);}catch(e){PortfolioUI.notify(e.message,'error');return;}
+  H.setLocked(true);app.setAttribute('aria-busy','true');
+  try{
+   if(confirm){const r=await post(url+'/commit',{plan,approval:approval.digest,confirm:true});if(!r.ok||r.status!=='staged')throw Error('Esito non verificabile.');approval=null;PortfolioUI.notify('Evento salvato nella copia v3.');H.setLocked(false);await H.load();}
+   else {const r=await post(url+'/preview',{plan});if(r.status!=='ready'||!r.approval)throw Error('Anteprima non disponibile.');approval={plan,digest:r.approval};previewView(r);}
+  }catch(e){if(confirm){approval=null;H.uncertain();view(title('Conferma non verificata')+'<p role="alert">'+E(e.message)+'</p><p>Ricaricare e verificare il registro prima di ripetere una scrittura.</p>');}PortfolioUI.notify(e.message,'error');}
+  finally{H.setLocked(false);app.removeAttribute('aria-busy');if((location.hash.replace(/^#\/?/,'')||'home')!==H.current())H.load();}
+ }
+ return {sections:['eventi'],endpoint:()=>'/events',reset,render,click,change,submit};
+};

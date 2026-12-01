@@ -117,9 +117,9 @@ function renderPreview(){
  block('Conferma','<form id="stage-confirm" class="stage-form"><label class="stage-check"><input type="checkbox" required name="confirm">Confermo di aver verificato le fonti e le modifiche.</label><div class="actions"><button class="btn primary" type="submit">Salva nella copia v3</button>'+btn('Annulla','cancel')+'</div></form>'));
 }
 const moduleHelpers={E,date,money,number,status,lookup,dl,block,record,btn,title,empty,field,select,opts,view,get,post,app,inventory:()=>inventory,load:()=>load(),setLocked:v=>setLocked(v),isLocked:()=>locked,uncertain:()=>{uncertain=true;},current:()=>section};
-const operational=window.PortfolioV3Operations(moduleHelpers),analysis=window.PortfolioV3Analysis(moduleHelpers),configuration=window.PortfolioV3Settings(moduleHelpers);
-const moduleFor=s=>configuration.sections.includes(s)?configuration:analysis.sections.includes(s)?analysis:operational;
-const operations={sections:[...operational.sections,...analysis.sections,...configuration.sections],reset(){operational.reset();analysis.reset();configuration.reset();},endpoint:s=>moduleFor(s).endpoint(s),render:(s,r)=>moduleFor(s).render(s,r),click:b=>moduleFor(section).click(b),change:e=>moduleFor(section).change(e),submit:f=>moduleFor(section).submit(f)};
+const operational=window.PortfolioV3Operations(moduleHelpers),analysis=window.PortfolioV3Analysis(moduleHelpers),configuration=window.PortfolioV3Settings(moduleHelpers),events=window.PortfolioV3Events(moduleHelpers);
+const moduleFor=s=>events.sections.includes(s)?events:configuration.sections.includes(s)?configuration:analysis.sections.includes(s)?analysis:operational;
+const operations={sections:[...operational.sections,...analysis.sections,...configuration.sections,...events.sections],reset(){operational.reset();analysis.reset();configuration.reset();events.reset();},endpoint:s=>moduleFor(s).endpoint(s),render:(s,r)=>moduleFor(s).render(s,r),click:b=>moduleFor(section).click(b),change:e=>moduleFor(section).change(e),submit:f=>moduleFor(section).submit(f)};
 const routeSection=()=>{const k=location.hash.replace(/^#\/?/,'');return ['custodia','qualita',...operations.sections].includes(k)?k:'home';};
 async function load(){
  if(locked)return;

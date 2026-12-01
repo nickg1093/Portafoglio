@@ -530,7 +530,7 @@ if(stagingV3){
  if(!DEV || process.env.RENDER || ORIGIN !== 'http://localhost:'+PORT || RP_ID!=='localhost')throw Error('V3_STAGE_LOCAL_ONLY');
  const {createRouter}=require('./lib/custody-api');
  app.use('/api/v3',createRouter({filename:stagingV3,activeFilename:process.env.PORTAFOGLIO_DB,origin:ORIGIN,session:req=>session(req)}));
- for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js']])app.get(url,requireAuth,(req,res)=>{
+ for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{
   if(req.headers.host!==new URL(ORIGIN).host||req.get('sec-fetch-site')==='cross-site')return res.status(403).end();
   if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
   res.sendFile(path.join(PRIVATE,file));

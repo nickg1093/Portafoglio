@@ -57,6 +57,7 @@ on:
       - 'lib/custody-ledger.js'
       - 'lib/custody-security-transfer.js'
       - 'lib/custody-corporate.js'
+      - 'tools/custody-corporate.js'
       - 'test/custody-corporate.test.js'
       - 'tools/custody-security-transfer.js'
       - 'test/custody-security-transfer.test.js'
@@ -114,6 +115,7 @@ jobs:
       - run: node --check private/v3-operations.js
       - run: node --check private/v3-analysis.js
       - run: node --check private/v3-settings.js
+      - run: node --check private/v3-events.js
       - run: node --check public/ui-feedback.js
       - run: node --check public/login.js
       - run: node test/portfolio-summary.test.js
