@@ -19,3 +19,5 @@ Storni societari complessi, rendimenti individuali di flussi non monetari non va
 - CI 46740712647: successo sul commit 82ea8ce (74 passaggi).
 - Preparazione locale in un comando: nuovo intervento da collaudare.
 - La v3 è ancora una copia di prova locale. Nessun nuovo deploy, attivazione, cancellazione di Excel o modifica dei dati reali.
+
+- Infrastruttura: implementata la base locale per snapshot v3 AES-256-GCM con identità archivio autenticata, limite 32 MiB, verifica SQLite/replay e restore esclusivo. Test sintetico in CI. Non è ancora persistenza remota né conferma durevole delle scritture; nessuna attivazione Render.
