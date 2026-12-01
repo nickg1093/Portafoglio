@@ -51,11 +51,11 @@ const server=http.createServer((req,res)=>{
   if(endpoint==='/summary')return respond(()=>stageSummary.summary(stageDb,{now:stageNow}));
   if(endpoint==='/quality')return respond(()=>stageQuality.inspectCustody(stageDb,{now:stageNow}));
   const account=require('../lib/custody-accounting'),cashV3=require('../lib/custody-cash'),cat=require('../lib/instrument-catalogue'),simV3=require('../lib/portfolio-simulation');
-  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview'),stageSpin=require('../lib/custody-spinoff-preview'),stageCapital=require('../lib/custody-capital-preview'),stageRights=require('../lib/custody-rights-preview');
+  const stageVersions=require('../lib/instrument-versions'),stageSecurity=require('../lib/custody-security-transfer'),stageCorporate=require('../lib/custody-corporate'),stageMerger=require('../lib/custody-merger-preview'),stageSpin=require('../lib/custody-spinoff-preview'),stageCapital=require('../lib/custody-capital-preview'),stageRights=require('../lib/custody-rights-preview'),stageFraction=require('../lib/custody-fraction-preview');
   if(req.method==='GET'&&endpoint==='/events')return respond(()=>{stageDb.exec('BEGIN');try{const r=require('../lib/custody-api').eventsOverview(stageDb);stageDb.exec('COMMIT');return r;}catch(e){stageDb.exec('ROLLBACK');throw e;}});
   if(req.method==='GET'&&endpoint==='/versions')return respond(()=>{const q=Object.fromEntries(new URL(req.url,'http://127.0.0.1').searchParams);return stageVersions.list(stageDb,Number(q.instrumentId),{asOf:q.asOf??'2026-12-01',...(q.recordedThrough!=null?{recordedThrough:Number(q.recordedThrough)}:{})});});
-  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|spinoffs|capital-returns|rights|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
-   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/spinoffs')?stageSpin:endpoint.startsWith('/capital-returns')?stageCapital:endpoint.startsWith('/rights')?stageRights:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
+  if(req.method==='POST'&&/^\/(security-transfers|corporate|mergers|spinoffs|capital-returns|rights|fractions|versions|version-activation)\/(preview|commit)$/.test(endpoint)){
+   let raw='';req.on('data',c=>raw+=c);req.on('end',()=>respond(()=>{const b=JSON.parse(raw),plan={...b.plan,actor:'passkey:'+'a'.repeat(64)},engine=endpoint.startsWith('/security-transfers')?stageSecurity:endpoint.startsWith('/corporate')?stageCorporate:endpoint.startsWith('/mergers')?stageMerger:endpoint.startsWith('/spinoffs')?stageSpin:endpoint.startsWith('/capital-returns')?stageCapital:endpoint.startsWith('/rights')?stageRights:endpoint.startsWith('/fractions')?stageFraction:endpoint.startsWith('/version-activation')?{preview:stageVersions.previewActivation,commit:stageVersions.activate}:stageVersions;if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);}));return;
   }
   const stageSettings=require('../lib/management-settings'),stageExchange=require('../lib/custody-exchange');
   if(req.method==='GET'&&endpoint==='/settings')return respond(()=>stageSettings.list(stageDb,{now:stageNow}));
@@ -555,6 +555,21 @@ async function run(){
   const rx=require('../lib/custody-ledger').inspect(stageDb).positions.filter(x=>[7,8].includes(x.instrumentId));assert.deepEqual(rx.map(x=>[x.qty,x.cost]),[['6','500'],['0','0']]);
   assert.equal(await ev('document.getElementById("app").textContent.includes("Diritti sintetici")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
   console.log('PASS: v3 rights lifecycle form, read-only incomplete preview, add/remove actions, documented full exercise and confirmation');
+  stageDb.exec("INSERT INTO instruments(id,ticker,name,isin_held,instrument_type,quotation,currency) VALUES(9,'FRACTION','Azione raggruppata','IT0000000031','Azione','Unità','EUR')");
+  const fp6={...mp2,revision:co.list(stageDb,{now:stageNow}).revision,fields:{...mp2.fields,instrument_id:9,quantity:'4'}};
+  co.commit(stageDb,fp6,co.preview(stageDb,fp6,stageNow).approval,stageNow);
+  await openOps('#/movimenti','Movimenti');await openOps('#/eventi','Eventi e condizioni');await eventClick('fraction');
+  const fillF={instrumentId:'9',date:'01/12/2026',numerator:'1',denominator:'3',reference:'Frazione sintetica',source:'Emittente',reason:'Documento',fr_1_qty:'1',fr_1_num:'1',fr_1_den:'3',fr_1_removed:'100',fr_1_residual:'300',fr_1_doc:'Estratto titoli',fr_1_account:'1',fr_1_settlement:'01/12/2026',fr_1_proceeds:'100',fr_1_fees:'0',fr_1_tax:'0',fr_1_net:'100',fr_1_credit:'FRACTION A',fr_1_sequence:'1',fr_1_fiscal_before:'400',fr_1_fiscal_removed:'100',fr_1_fiscal_residual:'300',fr_1_other:'0',fr_1_created:'0',fr_1_used:'0',fr_1_fiscal_doc:'Estratto fiscale'};
+  await eventFill(fillF);
+  await ev('(()=>{const f=document.querySelector("#stage-event-form");for(const k of ["confirmSameIdentity","confirmWholeUnits"])f.elements[k].checked=true;f.requestSubmit()})()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Anteprima evento"'));assert.equal(await ev('!!document.querySelector("#stage-event-confirm")'),false);
+  await eventClick('overview');await eventClick('fraction');await eventFill(fillF);
+  await eventPreview(['confirmSameIdentity','confirmWholeUnits','confirmNotPreviouslyRecorded','confirmDocumentedTreatment']);
+  assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_fraction_v1'").get().n,0);
+  assert.equal(await ev('document.querySelector("#stage-event-confirm").elements.confirm.checked'),false);
+  await eventConfirm();assert.equal(stageDb.prepare("SELECT count(*) n FROM audit_log WHERE entity='custody_fraction_v1'").get().n,1);
+  const fx=require('../lib/custody-ledger').inspect(stageDb).positions.find(x=>x.instrumentId===9);assert.deepEqual([fx.qty,fx.cost],['1','300']);
+  assert.equal(await ev('document.getElementById("app").textContent.includes("Frazione sintetica")'),true);assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);assert.equal(legacyCallsInStage,0);
+  console.log('PASS: v3 rational fraction form, preview without evidence, cash and basis attestation, authenticated confirmation');
 
 
 
