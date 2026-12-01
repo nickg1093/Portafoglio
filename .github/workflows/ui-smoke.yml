@@ -56,6 +56,8 @@ on:
       - 'lib/ledger.js'
       - 'lib/custody-ledger.js'
       - 'lib/custody-security-transfer.js'
+      - 'lib/custody-corporate.js'
+      - 'test/custody-corporate.test.js'
       - 'tools/custody-security-transfer.js'
       - 'test/custody-security-transfer.test.js'
       - 'lib/custody-register.js'
@@ -123,6 +125,7 @@ jobs:
       - run: node test/ledger.test.js
       - run: node test/custody-ledger.test.js
       - run: node test/custody-security-transfer.test.js
+      - run: node test/custody-corporate.test.js
       - run: node test/custody-reconcile.test.js
       - run: node test/custody-register.test.js
       - run: node test/custody-accounting.test.js
