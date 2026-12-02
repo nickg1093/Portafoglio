@@ -113,6 +113,29 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert rr['counts']['accruedTaxEvidence']==1
     assert rr['accruedTaxEvidence'][0]['signedTaxAmount']=='-1.25'
     assert rr['accruedTaxEvidence'][0]['relatedReferenceRows']==[100,103]
+    # Accrued-tax credits and debits retain independent signs and dates.
+    assert rr['accruedTaxEvidence'][0]['sameSettlementReferenceRows']==[]
+    assert rr['accruedTaxEvidence'][0]['candidateMovementIds']==[]
+    assert rr['accruedTaxSummary']['netCash']=='1.25'
+    assert rr['accruedTaxSummary']['allocationConfirmed'] is False
+    debit=inc(105,'2024-06-01','Rit.ratei pass.obb.','-0.50','R','P6')
+    combined={**income_statement,'rows':[*income_statement['rows'],debit]}
+    signed=reconcile(income_archive,combined,h)
+    assert signed['accruedTaxSummary']['creditTotal']=='1.25'
+    assert signed['accruedTaxSummary']['debitTotal']=='0.50'
+    assert signed['accruedTaxSummary']['netCash']=='0.75'
+    assert signed['accruedTaxEvidence'][1]['signedTaxAmount']=='0.50'
+    assert signed['accruedTaxEvidence'][1]['sameSettlementReferenceRows']==[100]
+    assert signed['accruedTaxEvidence'][1]['candidateMovementIds']==[10]
+    assert any(f['field']=='actual_tax_eur' and f['value']=='2.5' for f in signed['movements'][0]['fields'])
+    repeat=reconcile(income_archive,{**combined,'rows':[*combined['rows'],{**debit,'line':106}]},h)
+    assert repeat['accruedTaxSummary']['netCash'] is None
+    assert repeat['accruedTaxSummary']['blockerRows']==[105,106]
+    assert 'duplicate_statement_row' in repeat['accruedTaxEvidence'][1]['flags']
+    pending_tax=reconcile(income_archive,{**combined,'rows':[*income_statement['rows'],{**debit,'value_date':'2025-01-02','protocol':''}]},h)
+    assert pending_tax['accruedTaxSummary']['netCash'] is None
+    assert pending_tax['accruedTaxEvidence'][1]['flags']==['missing_protocol','pending_settlement']
+    assert pending_tax['accruedTaxEvidence'][1]['cashDate']=='2025-01-02'
     # The last imported operation precedes a later trade in the statement.
     # A quantity-only bridge can match without altering the input or
     # declaring the cutoff, relationship scope or cost basis reconciled.
