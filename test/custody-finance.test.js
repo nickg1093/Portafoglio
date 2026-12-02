@@ -81,6 +81,20 @@ const confirmed={...pairPlan,confirmDistinctProtocols:true},pp=cash.batchPreview
 cash.batchCommit(db,confirmed,pair,pp.approval,later);assert.equal(db.prepare("SELECT count(*) n FROM audit_log WHERE entity='cash_batch_row'").get().n,4);
 const existingDoc={...doc,sha256:'d'.repeat(64),rows:[{...pair.rows[0],line:50,protocol:'P50'}]};
 assert.throws(()=>cash.batchPreview(db,{...confirmed,revision:li().revision,statementSha256:existingDoc.sha256,rows:[50]},existingDoc,now),/duplicato preesistente/);
+// A new export cannot remap an already documented external cash account.
+const remapDoc={...doc,sha256:'e'.repeat(64),rows:[{...doc.rows[0],line:60,protocol:'P60',amount:'9'}]};
+const remapPlan={...batch,revision:li().revision,statementSha256:remapDoc.sha256,accountId:2,rows:[60]};
+const beforeRemap=snapshot();
+assert.throws(()=>cash.batchPreview(db,remapPlan,remapDoc,now),/altro conto del registro/);
+assert.equal(snapshot(),beforeRemap);
+const sameMapping={...remapPlan,accountId:1};
+assert.equal(cash.batchPreview(db,sameMapping,remapDoc,now).inserted.length,1);
+assert.equal(snapshot(),beforeRemap);
+// Legacy entries without a statement-account identity cannot authorize a
+// different export. They must be reviewed rather than silently remapped.
+const legacyId=db.prepare("INSERT INTO audit_log(occurred_at,actor,entity,entity_id,action,after_json) VALUES(?,?,?,?,?,?)").run(now,'Synthetic','cash_batch_row','legacy','create',JSON.stringify({statementSha256:'0'.repeat(64),line:90,accountId:1})).lastInsertRowid;
+assert.throws(()=>cash.batchPreview(db,{...sameMapping,revision:li().revision},remapDoc,now),/Lotto storico senza identità/);
+db.prepare('DELETE FROM audit_log WHERE id=?').run(legacyId);
 db.exec("INSERT INTO audit_log(occurred_at,actor,entity,entity_id,action,after_json) VALUES('2026-12-01T10:00:00Z','Synthetic','production_release','synthetic','authorize','{}')");
 assert.throws(()=>cash.batchPreview(db,{...confirmed,revision:li().revision},pair,now),/prima del rilascio/);
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
