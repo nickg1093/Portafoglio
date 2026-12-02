@@ -564,7 +564,7 @@ async function finishStartup(){
    try{await pk.revokeDurable(b.actor,s.actor);auth.destroyActorSessions(b.actor);res.json({ok:true});}
    catch{res.status(503).json({errore:'Revoca non confermata. Verificare lo stato prima di ripetere.'});}
   });
-  app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:true,origin:pilotConfig.origin,session:req=>session(req),marketStatus:()=>pilotMarket?.state()??{status:'disabled'}}));
+  app.use('/api/v3',createRouter({durable:pilotArchive,hostedPilot:pilotConfig.mode==='pilot',hostedProduction:pilotConfig.mode==='production',origin:pilotConfig.origin,session:req=>session(req),marketStatus:()=>pilotMarket?.state()??{status:'disabled'}}));
   for(const [url,file] of [['/v3','v3.html'],['/v3.js','v3.js'],['/v3.css','v3.css'],['/v3-operations.js','v3-operations.js'],['/v3-analysis.js','v3-analysis.js'],['/v3-settings.js','v3-settings.js'],['/v3-events.js','v3-events.js']])app.get(url,requireAuth,(req,res)=>{
    if(!/^passkey:[a-f0-9]{64}$/.test(session(req)?.actor??''))return res.redirect('/');
    if(url==='/v3')return res.type('html').send(fs.readFileSync(path.join(PRIVATE,file),'utf8').replace('<a class="btn" href="/">V2</a>','<a class="btn" href="#/dispositivi">Dispositivi</a><form method="post" action="/logout"><button type="submit" class="btn">Esci</button></form>'));

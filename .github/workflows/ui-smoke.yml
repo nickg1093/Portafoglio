@@ -81,6 +81,7 @@ jobs:
       - run: node test/archive-http.test.js
       - run: node test/archive-remote-smoke.test.js
       - run: node test/archive-pilot.test.js
+      - run: node test/production-release.test.js
       - run: node test/archive-devices.test.js
       - run: node test/archive-market-overlay.test.js
       - run: node test/market-projection.test.js

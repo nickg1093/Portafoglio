@@ -1,0 +1,33 @@
+# Non applicare prima dell'approvazione e della verifica del pacchetto remoto.
+services:
+  - type: web
+    name: portafoglio-production
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORTAFOGLIO_HOSTED_PRODUCTION
+        value: "1"
+      - key: PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO
+        sync: false
+      - key: PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN
+        sync: false
+      - key: PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY
+        sync: false
+      - key: PORTAFOGLIO_PRODUCTION_RELEASE_ID
+        sync: false
+      - key: MARKET_PROJECTION_REPO
+        sync: false
+      - key: MARKET_PROJECTION_TOKEN
+        sync: false
+      - key: MARKET_PROJECTION_KEY
+        sync: false
+      - key: SETUP_CODE
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
