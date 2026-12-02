@@ -236,9 +236,24 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert roll['quantityBridge']['positions'][0]['difference']=='0'
     assert roll['positions'][0]['status']=='quantity_conflict'
     assert roll['laterStatementOperations'][0]['statementRows']==[200]
+    group=roll['laterStatementOperations'][0]
+    assert group['settlementDates']==['2024-12-17']
+    assert group['quantity']=='2' and group['principalCash']=='-24'
+    assert group['documentedCommission'] is None and group['documentedTax'] is None
+    assert group['certified'] is False and group['productionReady'] is False
+    later_fee={**later,'line':202,'kind':'Commissioni','qty':Decimal(0),'cash':Decimal('-1')}
+    with_fee=reconcile(roll_archive,{**ss,'rows':[*ss['rows'],later_fee]},hh)['laterStatementOperations'][0]
+    assert with_fee['commissionRows']==[202] and with_fee['documentedCommission']=='1'
+    with_duplicate_fee=reconcile(roll_archive,{**ss,'rows':[*ss['rows'],later_fee,{**later_fee,'line':203}]},hh)['laterStatementOperations'][0]
+    assert with_duplicate_fee['documentedCommission'] is None
+    assert 'commission_conflict' in with_duplicate_fee['reviewReasons']
+
     assert b['positions'][0]['qty']=='4'
     duplicate=reconcile(roll_archive,{**ss,'rows':[*ss['rows'],{**later,'line':201}]},hh)
     assert duplicate['quantityBridge']['blockerRows']==[201]
+    assert duplicate['laterStatementOperations'][0]['principalCash'] is None
+    assert 'principal_rows_conflict' in duplicate['laterStatementOperations'][0]['reviewReasons']
+
     assert duplicate['quantityBridge']['positions'][0]['status']=='review_required'
     pending=reconcile(roll_archive,{**ss,'rows':[*s['rows'],{**later,'value_date':'2025-01-02'}]},hh)
     assert pending['quantityBridge']['positions'][0]['status']=='review_required'

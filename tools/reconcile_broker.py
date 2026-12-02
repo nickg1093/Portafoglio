@@ -426,8 +426,53 @@ def reconcile(archive, statement, positions):
                   or (r['kind'] not in TRADE and (r['kind'] not in known_nontrade or r['qty']!=0))]
         for k,rs in groups.items():
             if k[0]>last_day:
+                # Later operations require their own documentary review.
+                # Preserve reported components, not a calculated cost basis,
+                # and never turn a missing commission or withholding into zero.
+                dates=sorted({r['value_date'] for r in rs})
+                val=dates[0] if len(dates)==1 else None
+                reasons=['account_and_deposit_mapping_unconfirmed']
+                if not k[1] or k[1] not in inst.values():
+                    reasons.append('instrument_identity_unconfirmed')
+                if val is None or val<k[0] or val>positions['day']:
+                    reasons.append('settlement_unconfirmed')
+                principal_valid=not any(r['line'] in duplicate_lines for r in rs) and all(
+                    (r['qty']>0 and (r['cash']<0 if k[2]=='Acquisto' else r['cash']>0))
+                    if k[2] in TRADE else r['qty']==0 and r['cash']>0 for r in rs)
+                if not principal_valid:
+                    reasons.append('principal_rows_conflict')
+                linked=[r for r in statement['rows'] if val is not None and
+                        r['day']==k[0] and r['isin']==k[1] and r['value_date']==val]
+                fees=[]
+                tax=[]
+                if k[2] in TRADE:
+                    linked=[r for r in linked if r['order']==k[3]]
+                    fees=[r for r in linked if r['kind']=='Commissioni']
+                    tax=[r for r in linked if k[2]=='Vendita' and r['kind']=='Rit. etf']
+                else:
+                    orders={r['order'] for r in rs}
+                    if len(orders)==1 and len(by_day[k[:3]])==1:
+                        tax_kind={'Cedola':'Rit.cedola obb.','Dividendo':'Ritenuta dividendi italia'}[k[2]]
+                        tax=[r for r in linked if r['order'] in orders and r['kind']==tax_kind]
+                fee_ok=bool(fees) and not fee_ambiguous(k,val) and all(
+                    r['line'] not in duplicate_lines and r['qty']==0 and r['cash']<0 for r in fees)
+                tax_ok=bool(tax) and all(r['line'] not in duplicate_lines and
+                    r['qty']==0 and r['cash']<0 for r in tax)
+                if k[2] in TRADE:
+                    reasons.append('execution_price_accrual_and_cost_basis_unconfirmed')
+                    if not fee_ok:
+                        reasons.append('commission_not_documented' if not fees else 'commission_conflict')
+                if not tax_ok:
+                    reasons.append('withholding_not_documented' if not tax else 'withholding_conflict')
                 later_groups.append(dict(day=k[0],isin=k[1],operation=k[2],
-                    statementRows=[r['line'] for r in rs],status='after_last_imported_movement'))
+                    statementRows=[r['line'] for r in rs],status='after_last_imported_movement',
+                    settlementDates=dates,quantity=str(sum((r['qty'] for r in rs),Decimal(0))) if principal_valid else None,
+                    principalCash=str(sum((r['cash'] for r in rs),Decimal(0))) if principal_valid else None,
+                    commissionRows=[r['line'] for r in fees],
+                    documentedCommission=str(-sum((r['cash'] for r in fees),Decimal(0))) if fee_ok else None,
+                    taxRows=[r['line'] for r in tax],
+                    documentedTax=str(-sum((r['cash'] for r in tax),Decimal(0))) if tax_ok else None,
+                    reviewReasons=reasons,certified=False,productionReady=False))
         # Repeated identical rows cannot be assumed to be distinct fills.
         seen=set()
         for r in later:
