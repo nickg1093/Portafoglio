@@ -36,7 +36,7 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   assert.equal(pkg.restoreVerified,true);assert.equal(pkg.published,false);assert.equal(hash(src),m.candidateSha256);
   const id=pkg.releaseId;bytes=fs.readFileSync(destination);
   let remoteBytes=null,remoteRevision='2'.repeat(40),remoteWrites=0;
-  const remote={async read(){return {revision:remoteRevision,bytes:remoteBytes};},async publish(b,expected){assert.equal(expected,remoteRevision);remoteBytes=b;remoteRevision='3'.repeat(40);remoteWrites++;return {revision:remoteRevision};}};
+  const remote={async read(){return {revision:remoteRevision,bytes:remoteBytes};},async publish(b,expected){assert.equal(expected,remoteRevision);remoteBytes=b;remoteWrites++;remoteRevision=(remoteWrites+2).toString(16).padStart(40,'0');return {revision:remoteRevision};}};
   const args={transport:remote,bytes,hex:cfg.hex,repo:cfg.repo,origin:cfg.origin,releaseId:id,expectedHash:pkg.archiveSha256};
   await assert.rejects(initialize({...args,expectedHash:'f'.repeat(64)}),/PACKAGE_MISMATCH/);assert.equal(remoteWrites,0);
   assert.equal((await initialize(args)).restoreVerified,true);assert.equal(remoteWrites,1);
@@ -49,6 +49,30 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   await assert.rejects(boot(cfg,{transport,tempRoot:dir}),/PRODUCTION_RELEASE_MISMATCH/);
   session=await boot({...cfg,release:id},{transport,tempRoot:dir});
   assert.equal(session.state().status,'ready');assert.equal(writes,0);session.close();session=null;
+  // Recovery is authorized only offline, against the exact current revision.
+  const {createStore}=require('../lib/archive-devices'),{armRecovery}=require('../tools/arm-production-device-recovery'),rec=require('../lib/device-recovery');
+  session=await boot({...cfg,release:id},{transport:remote,tempRoot:dir});
+  const device={id:'old_synthetic',name:'Old',publicKey:crypto.randomBytes(64),counter:0,transports:['internal']};
+  await createStore(session).enrollFirst(device);session.close();session=null;
+  const code=key(),time=Date.now(),recoveryArgs={transport:remote,repo:cfg.repo,origin:cfg.origin,releaseId:id,hex:cfg.hex,expectedRevision:remoteRevision,code,now:time};
+  // Mock transport uses an incrementing head in the test.
+  await assert.rejects(armRecovery({...recoveryArgs,expectedRevision:'f'.repeat(40)}),/STALE_REVISION/);
+  const oldHead=remoteRevision,armed=await armRecovery(recoveryArgs);assert.notEqual(armed.revision,oldHead);assert.equal(armed.revokedDevices,1);
+  session=await boot({...cfg,release:id},{transport:remote,tempRoot:dir});
+  const store=createStore(session,{recoveryEnabled:true,clock:()=>time+1000});
+  assert.equal((await store.list()).length,0);assert.equal(await store.mayBootstrap(),false);
+  const grant=await store.recoveryAuthorization();
+  assert.equal(rec.authorize(grant,'a'.repeat(64),time+1000),false);
+  assert.equal(rec.authorize(grant,code,time+rec.MAX_TTL),false);
+  const authorization=rec.authorize(grant,code,time+1000);assert.ok(authorization);
+  const next={...device,id:'new_synthetic',name:'New'};
+  await assert.rejects(store.enrollFirst(next),/BOOTSTRAP_CLOSED/);
+  await assert.rejects(createStore(session).enrollRecovery(next,authorization),/RECOVERY_DISABLED/);
+  await store.enrollRecovery(next,authorization);assert.equal((await store.list())[0].id,next.id);
+  assert.equal(await store.recoveryAuthorization(),null);
+  await assert.rejects(store.enrollRecovery({...next,id:'another'},authorization),/RECOVERY_AUTHORIZATION_INVALID/);
+  assert.equal(await session.read(db=>db.prepare('SELECT quantity FROM movements WHERE id=1').get().quantity),'10');
+  session.close();session=null;
   await assert.rejects(boot({...cfg,mode:'pilot',id:cfg.id},{transport,tempRoot:dir}),/PILOT_PRODUCTION_ARCHIVE_FORBIDDEN/);
   console.log('PASS: production configuration isolation, required review record, exact release binding and no startup writes');
  }finally{db?.close();session?.close();fs.rmSync(dir,{recursive:true,force:true});}

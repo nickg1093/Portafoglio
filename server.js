@@ -28,12 +28,12 @@ const PRIVATE = path.join(__dirname, 'private');
 // Dominio a cui sono legate le passkey: su Render è automatico (RENDER_EXTERNAL_HOSTNAME)
 const RP_ID = process.env.RP_ID || process.env.RENDER_EXTERNAL_HOSTNAME || 'localhost';
 const ORIGIN = process.env.ORIGIN || (DEV ? `http://localhost:${PORT}` : `https://${RP_ID}`);
-if (pk.count() === 0 && (process.env.SETUP_CODE || '').length < 16) {
+const pilotConfig=require('./lib/archive-pilot').config(process.env);
+if (!pilotConfig && pk.count() === 0 && (process.env.SETUP_CODE || '').length < 16) {
   console.error('Nessun dispositivo registrato e SETUP_CODE assente o troppo corto (min 16 caratteri): il server non parte.');
   process.exit(1);
 }
-
-const pilotConfig=require('./lib/archive-pilot').config(process.env);
+ 
 let pilotArchive=null,pilotMarket=null;
 const app = express();
 app.set('trust proxy', 1); // Render: IP reale e HTTPS dal proxy
@@ -553,7 +553,8 @@ if(stagingV3){
 async function finishStartup(){
  if(pilotConfig){
   pilotArchive=await require('./lib/archive-pilot').boot(pilotConfig);
-  await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive));
+  await pk.configureDurable(require('./lib/archive-devices').createStore(pilotArchive,{recoveryEnabled:pilotConfig.mode==='production'}));
+  if(pk.requiresSetupCode()&&(process.env.SETUP_CODE||'').length<16)throw Error('ARCHIVE_INITIAL_SETUP_CODE_REQUIRED');
   if(pilotConfig.market||pilotConfig.projection)pilotMarket=await require('./lib/archive-market-overlay').createOverlay(pilotArchive,{remote:pilotConfig.market,projection:pilotConfig.projection});
   const {createRouter}=require('./lib/custody-api');
   app.get('/api/v3/devices',requireAuth,(req,res)=>{if(Object.keys(req.query).length)return res.status(400).json({errore:'Parametri non validi.'});res.json({devices:pk.durableDevices(),current:session(req).actor});});
