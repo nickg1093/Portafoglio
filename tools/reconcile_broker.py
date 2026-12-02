@@ -330,7 +330,7 @@ def reconcile(archive, statement, positions):
             continue
         if cash_op=='Versamento' and r['cash']<=0 or cash_op=='Imposta di bollo' and r['cash']>=0:
             raise ValueError('CASH_SIGN')
-        existing=[m['id'] for m in movements if m['isin_held'] is None and m['operation']==cash_op and m['operation_date']==r['day'] and m.get('amount_eur') is not None and number(m['amount_eur'])==abs(r['cash'])]
+        existing=[m['id'] for m in movements if m.get('instrument_id') is None and m['isin_held'] is None and m['operation']==cash_op and m['operation_date']==r['day'] and m.get('amount_eur') is not None and number(m['amount_eur'])==abs(r['cash'])]
         cash_evidence.append(dict(statementRow=r['line'],operation=cash_op,operationDate=r['day'],settlementDate=r['value_date'],amount=str(abs(r['cash'])),existingMovementIds=existing,status='review_existing' if existing else 'candidate_only'))
     # Credits of withholding on accrued interest may occur independently
     # of the purchase or coupon. A reused reference alone cannot establish

@@ -210,6 +210,57 @@ Synthetic;TEST;IE00B4L5Y983;110;0;8;801,6;880;78,4;0;0;100,2;0;0;EUR
         snap={str(f.relative_to(bundle)):f.read_bytes() for f in bundle.rglob('*') if f.is_file()}
         assert subprocess.run(cmd_bundle,capture_output=True,text=True,env=local_env).returncode==1
         assert snap=={str(f.relative_to(bundle)):f.read_bytes() for f in bundle.rglob('*') if f.is_file()}
+        # Full local-only cash import CLI, reading the actual synthetic CSV
+        # rather than accepting manually supplied monetary values.
+        cashdb,cashcsv,planfile=d/'cash-batch.db',d/'cash-statement.csv',d/'cash-plan.json'
+        with closing(sqlite3.connect(cashdb)) as db, db:
+            for schema in ('001_initial.sql','002_market_data.sql','003_custody.sql'):
+                db.executescript((ROOT/'db'/'migrations'/schema).read_text(encoding='utf-8'))
+            db.executescript("""INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Synthetic','EUR','100','2025-12-31');
+INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Synthetic document');
+INSERT INTO fiscal_relationships VALUES(1,1,'Tax','amministrato','Synthetic document');
+INSERT INTO cash_account_relationships VALUES(1,1,1,'Synthetic document');""")
+        cashcsv.write_text("""Conto : synthetic;;;;;;;;;;;
+Dal : 01-01-2026;;;;;;;;;;;
+al : 03-03-2026;;;;;;;;;;;
+Data operazione;Data valuta;Tipo operazione;Ticker;Isin;Protocollo;Descrizione;Quantità;Importo euro;Importo Divisa;Divisa;Riferimento ordine
+03-01-2026;03-01-2026;Conferimento con bonifico;;;C1;;0;30;30;EUR;
+12-01-2026;31-12-2025;Bollo portafoglio titoli*;;;C2;;0;-4;-4;EUR;
+""",encoding='utf-8')
+        def cash_call(*args,environment=local_env):
+            return subprocess.run(['node',*map(str,args)],cwd=ROOT,capture_output=True,text=True,env=environment)
+        info=cash_call('tools/custody-finance.js','cash',cashdb)
+        assert info.returncode==0,info.stderr
+        plan=dict(revision=json.loads(info.stdout)['revision'],statementSha256=hashlib.sha256(cashcsv.read_bytes()).hexdigest(),
+                  statementAccount='synthetic',accountId=1,rows=[5,6],actor='Synthetic',
+                  mappingEvidence='Synthetic account document',reason='Synthetic import',confirmExternalFunding=True)
+        planfile.write_text(json.dumps(plan),encoding='utf-8')
+        initial=cashdb.read_bytes()
+        cmd=['tools/cash-batch.js','preview',cashdb,cashcsv,planfile]
+        prv=cash_call(*cmd)
+        assert prv.returncode==0,prv.stderr+prv.stdout
+        assert cashdb.read_bytes()==initial
+        preview=json.loads(prv.stdout)
+        assert preview['rows']==2 and not preview['productionReady']
+        assert cash_call(*cmd,environment={**local_env,'RENDER':'true'}).returncode==1
+        assert cash_call(*cmd,environment={**local_env,'PORTAFOGLIO_DB':str(cashdb)}).returncode==1
+        apply_cmd=['tools/cash-batch.js','commit',cashdb,cashcsv,planfile]
+        assert cash_call(*apply_cmd,'f'*64).returncode==1
+        assert cashdb.read_bytes()==initial
+        saved=cash_call(*apply_cmd,preview['approval'])
+        assert saved.returncode==0,saved.stderr+saved.stdout
+        with closing(sqlite3.connect(cashdb)) as db:
+            assert db.execute('SELECT operation,operation_date,settlement_date,amount_eur FROM movements ORDER BY id').fetchall()==[
+                ('Versamento','2026-01-03','2026-01-03','30'),('Imposta di bollo','2026-01-12','2025-12-31','4')]
+            assert db.execute("SELECT count(*) FROM audit_log WHERE entity='cash_batch_row'").fetchone()[0]==2
+            assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+        info=cash_call('tools/custody-finance.js','cash',cashdb)
+        result=json.loads(info.stdout)
+        assert result['liquidity']['value']=='126' and all(not e['editable'] for e in result['events'])
+        plan['revision']=result['revision']
+        planfile.write_text(json.dumps(plan),encoding='utf-8')
+        assert cash_call(*cmd).returncode==1
+        assert hashlib.sha256(cashcsv.read_bytes()).hexdigest()==plan['statementSha256']
         with closing(sqlite3.connect(original)) as db, db:
             db.execute("UPDATE movements SET price='101' WHERE id=1")
         result=reconcile(xlsx,original)
