@@ -14,6 +14,21 @@ async function run(){
  store.write([row]);store.write([{...row,value:'999',quality:'provisional',fetched_at:'2026-11-30T13:00:00.000Z'}]);assert.equal(store.exact(row.kind,row.series_key,row.period)[0].value,'105.4');
  assert.throws(()=>store.write([{...row,period:'2026-09'},{...row,value:'0'}]),/INVALID_DECIMAL/);assert.equal(store.exact(row.kind,row.series_key,'2026-09').length,0);
  assert.equal(store.reserve('ISTAT',now,15000),true);assert.equal(store.reserve('ISTAT',now,15000),false);
+ // A normalized historical document is imported atomically, even beyond the old 250-row batch.
+ const {importAuthorizedHistory,parseAuthorizedHistory}=require('../lib/market-history-import');
+ const spec={isin:'IT0005532723',venue:'MOTX',currency:'EUR',quotation:'nominal100'};
+ const dates=Array.from({length:300},(_,j)=>new Date(Date.UTC(2024,0,1+j)).toISOString().slice(0,10));
+ const history=['ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE',...dates.map(d=>[spec.isin,spec.venue,spec.currency,spec.quotation,'close',d,'101.25'].join(','))].join('\n');
+ const opts={now,source:'AUTHORIZED_HISTORY',sourceRef:'synthetic test',adjustment:'raw',confirmed:true};
+ assert.throws(()=>parseAuthorizedHistory(history,spec,{...opts,confirmed:'true'}),/HISTORY_CONFIRMATION/);
+ assert.equal(parseAuthorizedHistory(history,spec,{...opts,confirmed:false})[0].quality,'provisional');
+ db.exec("CREATE TRIGGER reject_late_history BEFORE INSERT ON market_observations WHEN NEW.kind='price' AND NEW.period='"+dates[299]+"' BEGIN SELECT RAISE(ABORT,'late history failure'); END");
+ assert.throws(()=>importAuthorizedHistory(store,history,spec,opts),/late history failure/);
+ assert.equal(db.prepare("SELECT count(*) n FROM market_observations WHERE kind='price'").get().n,0);
+ db.exec('DROP TRIGGER reject_late_history');
+ assert.equal(importAuthorizedHistory(store,history,spec,opts),300);
+ assert.equal(importAuthorizedHistory(store,history,spec,opts),0);
+ db.exec("DELETE FROM market_observations WHERE kind='price'");
  const id={kind:'index',key:'FOI:2025',start:'2026-01',end:'2026-12'},key='11'.repeat(32);
  const bytes=seal(id,store.shard(id.kind,id.key,id.start,id.end),key);assert.equal(openShard(id,bytes,key)[0].value,'105.4');
  const tampered=Buffer.from(bytes);tampered[tampered.length-1]^=1;assert.throws(()=>openShard(id,tampered,key));assert.throws(()=>openShard(id,bytes,'22'.repeat(32)));
