@@ -146,6 +146,23 @@ def reconcile(archive, statement, positions):
     by_day=collections.defaultdict(list)
     for k,rs in groups.items():
         by_day[k[:3]].append((k,rs))
+    # Cash settlement of a bond can include accrued interest in addition
+    # to the principal. Fees explicitly tied to the same order are separate.
+    # Preserve the match basis; a principal-only match is not a cash proof.
+    def trade_basis(m,c,k,rs):
+        cash=sum((r['cash'] for r in rs),Decimal(0))
+        qty=sum((r['qty'] for r in rs),Decimal(0))
+        if m['quantity'] is None or qty!=number(m['quantity']):
+            return None
+        sign=-1 if m['operation']=='Acquisto' else 1
+        val=rs[0]['value_date']
+        fees=[r for r in statement['rows'] if r['kind']=='Commissioni' and r['day']==k[0] and r['isin']==k[1] and r['order']==k[3] and r['value_date']==val and r['cash']<0]
+        gross=cash+sum((r['cash'] for r in fees),Decimal(0))
+        if abs(gross-number(c['gross']))<=CENT:
+            return 'gross_with_linked_fees'
+        if abs(cash-sign*number(c['ctv']))<=CENT:
+            return 'principal_only'
+        return None
     candidates={}
     for m in movements:
         mid=m['id']; c=calc[mid]
@@ -156,8 +173,7 @@ def reconcile(archive, statement, positions):
             cash=sum((r['cash'] for r in rs),Decimal(0))
             qty=sum((r['qty'] for r in rs),Decimal(0))
             if m['operation'] in TRADE:
-                sign=-1 if m['operation']=='Acquisto' else 1
-                if m['quantity'] is None or qty!=number(m['quantity']) or abs(cash-sign*number(c['ctv']))>CENT:
+                if trade_basis(m,c,k,rs) is None:
                     continue
             elif abs(cash-number(c['gross']))>CENT:
                 continue
@@ -178,11 +194,14 @@ def reconcile(archive, statement, positions):
             status='candidate'
             k,rs=ps[0]; used.update(r['line'] for r in rs)
             val=rs[0]['value_date']
-            matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val)
+            matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val,
+                         basis=trade_basis(m,c,k,rs) if m['operation'] in TRADE else 'gross_income')
             if m['settlement_date'] is None:
                 fields.append(dict(field='settlement_date',status='documented_candidate',value=val))
             elif m['settlement_date']!=val:
                 fields.append(dict(field='settlement_date',status='conflict',value=val))
+            else:
+                fields.append(dict(field='settlement_date',status='consistent',value=val))
             # For trades, only identical order reference is a documented link.
             # Income taxes are separate protocols: unique date, value date,
             # ISIN, income type, and one unambiguous principal credit required.
@@ -204,6 +223,11 @@ def reconcile(archive, statement, positions):
                 fields.append(dict(field='commission_eur',status='consistent' if abs(number(c['commission'])-amount)<=CENT else 'conflict',value=str(amount),rows=[r['line'] for r in fees]))
                 used.update(r['line'] for r in fees)
             # Do not infer zero tax or zero commission from absence of a row.
+            if m['operation'] in TRADE:
+                settled_gross=sum((r['cash'] for r in rs+fees),Decimal(0))
+                difference=settled_gross-number(c['gross'])
+                fields.append(dict(field='gross_cash_eur',status='consistent' if abs(difference)<=CENT else 'review_required',
+                                   difference=str(difference),document='execution and cash settlement statement'))
             if any(f['status']=='conflict' for f in fields):
                 status='conflict'
         for field,doc in [('account_id','account relationship statement'),('deposit_id','custody relationship statement'),('settlement_date','execution statement'),('actual_tax_eur','tax statement or execution statement')]:
@@ -242,7 +266,8 @@ def reconcile(archive, statement, positions):
         cash_evidence.append(dict(statementRow=r['line'],operation=cash_op,operationDate=r['day'],settlementDate=r['value_date'],amount=str(abs(r['cash'])),existingMovementIds=existing,status='review_existing' if existing else 'candidate_only'))
     return dict(status='review_required',productionReady=False,certified=False,
         cashEvidence=cash_evidence,
-        scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256']),
+        scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
+                   positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed'),
         counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
         movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
         independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','historical statements outside coverage','review of all ambiguous matches and cost differences'])

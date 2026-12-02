@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from reconcile_broker import load_movements,load_positions,reconcile
+from prepare_reconciliation import draft
 from decimal import Decimal
 
 with tempfile.TemporaryDirectory() as d:
@@ -32,6 +33,17 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     r=reconcile(a,s,h)
     assert r['counts']['movementStatuses']=={'candidate':2,'outside_statement':1}
     assert r['movements'][0]['match']['statementRows']==[5,6]
+    template={'rows':[dict(movementId=i,revision='synthetic',settlementDate=None,actualTax=None) for i in (1,2,3)]}
+    candidates=draft(r,template)
+    assert len(candidates)==2 and candidates[1]['proposedFields']['actualTax']=='0.50'
+    assert template['rows'][1]['actualTax'] is None
+    assert r['scope']['positionsComparison'].endswith('unconfirmed')
+    # Bond settlement includes accrued interest; the fee-linked gross can
+    # match even when the principal CTV differs from the bank row.
+    b={**a,'calculations':[dict(movementId=1,ctv='48',commission='1',gross='-51'),*a['calculations'][1:]]}
+    rb=reconcile(b,s,h)
+    assert rb['movements'][0]['match']['basis']=='gross_with_linked_fees'
+    assert any(f['field']=='gross_cash_eur' and f['status']=='consistent' for f in rb['movements'][0]['fields'])
     assert any(x['field']=='actual_tax_eur' and x['value']=='0.50' for x in r['movements'][1]['fields'])
     assert any(x['field']=='actual_tax_eur' and x['status']=='missing' for x in r['movements'][0]['fields'])
     assert r['positions'][0]['status']=='quantity_match'
@@ -40,6 +52,8 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     a['movements'].append(m(4,'Acquisto','2024-01-02','5'));a['calculations'].append(c(4,'50','1'))
     r=reconcile(a,s,h)
     assert r['counts']['movementStatuses']['ambiguous']==2
+    template['rows'].append(dict(movementId=4,revision='synthetic',settlementDate=None,actualTax=None))
+    assert [x['movementId'] for x in draft(r,template)]==[2]
     try:
         reconcile(a,s,{**h,'account':'other'})
         raise AssertionError('different account accepted')
