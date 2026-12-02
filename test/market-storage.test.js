@@ -15,6 +15,36 @@ async function run(){
  assert.throws(()=>store.write([{...row,period:'2026-09'},{...row,value:'0'}]),/INVALID_DECIMAL/);assert.equal(store.exact(row.kind,row.series_key,'2026-09').length,0);
  assert.equal(store.reserve('ISTAT',now,15000),true);assert.equal(store.reserve('ISTAT',now,15000),false);
  // A normalized historical document is imported atomically, even beyond the old 250-row batch.
+
+ // Exercise the real operator command on an independent synthetic v3 copy.
+ const {spawnSync}=require('node:child_process'),os=require('node:os');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'market-v3-'));
+ try{
+  const file=path.join(tmp,'synthetic.db'),csvFile=path.join(tmp,'history.csv');
+  const staged=new DatabaseSync(file);
+  for(const name of ['001_initial.sql','002_market_data.sql','003_custody.sql'])staged.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',name),'utf8'));
+  staged.exec("INSERT INTO instruments(id,ticker,name,isin_held,isin_quote,instrument_type,asset_class,quotation,currency,market_url) VALUES(1,'ETF','Synthetic','IE00B4L5Y983','IE00B4L5Y983','ETF','A','Unità','EUR','https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983.html')");
+  staged.close();
+  fs.writeFileSync(csvFile,'ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE\nIE00B4L5Y983,ETFP,EUR,unit,close,2024-01-02,100\n');
+  const env={...process.env};delete env.GITHUB_ACTIONS;delete env.RENDER;delete env.PORTAFOGLIO_DB;
+  const cli=(args,extra={})=>spawnSync(process.execPath,[path.join(__dirname,'../tools/market-run.js'),...args],{env:{...env,...extra},encoding:'utf8'});
+  const args=['import',file,'IE00B4L5Y983',csvFile,'synthetic source','raw','reviewed'];
+  const before=fs.readFileSync(file);
+  assert.notEqual(cli(args,{PORTAFOGLIO_DB:file}).status,0);
+  assert.notEqual(cli(args,{RENDER:'true'}).status,0);
+  assert.notEqual(cli(['history',file,'2024-01-02','2024-01-03']).status,0);
+  assert.ok(fs.readFileSync(file).equals(before));
+  const result=cli(args);assert.equal(result.status,0,result.stderr);
+  assert.equal(JSON.parse(result.stdout).count,1);
+  const cov=cli(['coverage',file,'2024-01-02','2024-01-02']);assert.equal(cov.status,0,cov.stderr);
+  assert.equal(JSON.parse(cov.stdout).report[0].verified,1);
+  const verify=new DatabaseSync(file);
+  assert.equal(verify.prepare('SELECT count(*) n FROM movements').get().n,0);
+  assert.equal(verify.prepare('SELECT count(*) n FROM market_observations').get().n,1);
+  verify.exec("INSERT INTO audit_log(occurred_at,actor,entity,entity_id,action,after_json) VALUES('2026-01-01T00:00:00Z','synthetic','production_release','test','authorize','{}')");
+  verify.close();
+  assert.notEqual(cli(args).status,0);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
  const {importAuthorizedHistory,parseAuthorizedHistory}=require('../lib/market-history-import');
  const spec={isin:'IT0005532723',venue:'MOTX',currency:'EUR',quotation:'nominal100'};
  const dates=Array.from({length:300},(_,j)=>new Date(Date.UTC(2024,0,1+j)).toISOString().slice(0,10));
