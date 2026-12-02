@@ -55,8 +55,8 @@ db.exec('DELETE FROM market_observations');store.write([{...quote,period:'2026-1
 db.exec('DELETE FROM market_observations');store.write([{...quote,metadata:{priceType:'close',splitAdjustment:'adjusted'}}]);assert.equal(read().securities.value,null);
 // Test on a synthetic batch only; one bad row must roll back the entire lot.
 const doc={sha256:'a'.repeat(64),account:'Synthetic account',sheet:null,rows:[
- {line:10,operation:'Versamento',date:'2026-10-01',settlementDate:'2026-10-01',amount:'30'},
- {line:11,operation:'Imposta di bollo',date:'2026-10-02',settlementDate:'2026-09-30',amount:'4'}
+ {line:10,protocol:'P10',operation:'Versamento',date:'2026-10-01',settlementDate:'2026-10-01',amount:'30'},
+ {line:11,protocol:'P11',operation:'Imposta di bollo',date:'2026-10-02',settlementDate:'2026-09-30',amount:'4'}
 ]};
 const batch={revision:li().revision,statementSha256:doc.sha256,statementAccount:doc.account,accountId:1,rows:[10,11],actor:'Synthetic',mappingEvidence:'Synthetic account mapping',reason:'Synthetic documentary import',confirmExternalFunding:true};
 const stable=snapshot();
@@ -71,5 +71,17 @@ cash.batchCommit(db,batch,doc,preview.approval,later);
 assert.equal(db.prepare("SELECT count(*) n FROM audit_log WHERE entity='cash_batch_row'").get().n,2);
 assert.throws(()=>cash.batchPreview(db,{...batch,revision:li().revision},doc,now),/già registrata/);
 assert.ok(li().events.filter(e=>preview.inserted.some(r=>r.id===e.id)).every(e=>!e.editable));
+const overlap={...doc,sha256:'b'.repeat(64),rows:[{...doc.rows[0],line:40}]};
+assert.throws(()=>cash.batchPreview(db,{...batch,revision:li().revision,statementSha256:overlap.sha256,rows:[40]},overlap,now),/già registrata/);
+const pair={...doc,sha256:'c'.repeat(64),rows:[{line:20,protocol:'P20',operation:'Versamento',date:'2026-10-04',settlementDate:'2026-10-04',amount:'7'},{line:21,protocol:'P21',operation:'Versamento',date:'2026-10-04',settlementDate:'2026-10-04',amount:'7.00'}]};
+const pairPlan={...batch,revision:li().revision,statementSha256:pair.sha256,rows:[20,21]};
+const frozenPair=snapshot();assert.throws(()=>cash.batchPreview(db,pairPlan,pair,now),/protocolli distinti/);assert.equal(snapshot(),frozenPair);
+assert.throws(()=>cash.batchPreview(db,pairPlan,{...pair,rows:[pair.rows[0],{...pair.rows[1],protocol:'P20'}]},now),/Protocollo duplicato/);
+const confirmed={...pairPlan,confirmDistinctProtocols:true},pp=cash.batchPreview(db,confirmed,pair,now);
+cash.batchCommit(db,confirmed,pair,pp.approval,later);assert.equal(db.prepare("SELECT count(*) n FROM audit_log WHERE entity='cash_batch_row'").get().n,4);
+const existingDoc={...doc,sha256:'d'.repeat(64),rows:[{...pair.rows[0],line:50,protocol:'P50'}]};
+assert.throws(()=>cash.batchPreview(db,{...confirmed,revision:li().revision,statementSha256:existingDoc.sha256,rows:[50]},existingDoc,now),/duplicato preesistente/);
+db.exec("INSERT INTO audit_log(occurred_at,actor,entity,entity_id,action,after_json) VALUES('2026-12-01T10:00:00Z','Synthetic','production_release','synthetic','authorize','{}')");
+assert.throws(()=>cash.batchPreview(db,{...confirmed,revision:li().revision},pair,now),/prima del rilascio/);
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: v3 cash atomic transfer and opening, custody valuation, shared simulation, independent cost, aggregate allocation, pending and stale guards, read-only scenario');

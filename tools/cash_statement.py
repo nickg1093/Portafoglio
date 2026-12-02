@@ -15,7 +15,9 @@ def cash_document(path):
             continue
         if r['isin'] or r['qty']!=0 or (r['cash']<=0 if op=='Versamento' else r['cash']>=0):
             raise ValueError('CASH_ROW_SCOPE')
-        rows.append(dict(line=r['line'],operation=op,date=r['day'],settlementDate=r['value_date'],amount=format(abs(r['cash']),'f')))
+        if not r['protocol']:
+            raise ValueError('CASH_PROTOCOL_REQUIRED')
+        rows.append(dict(line=r['line'],protocol=r['protocol'],operation=op,date=r['day'],settlementDate=r['value_date'],amount=format(abs(r['cash']),'f')))
     return dict(sha256=d['sha256'],account=d['account'],sheet=d.get('sheet'),rows=rows)
 
 if __name__=='__main__':
