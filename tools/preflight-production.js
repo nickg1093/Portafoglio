@@ -33,6 +33,17 @@ function inspect(db,cutoff){
    opening,observed,calculated:a.value!=null,issues:a.issues.length};
  });
  add('cash-balance-reconciliation',accounts.length>0&&accounts.every(a=>a.status==='pass')&&r.liquidity.value!=null,{accounts});
+ // A documented current loss-pool snapshot is necessary even when the
+ // balance is zero. Legacy Excel loss rows cannot authorize a v3 pool.
+ // Historical tax bases before that snapshot can remain explicitly unresolved;
+ // the independently documented closing pool is the new starting point.
+ const fiscal=require('../lib/custody-fiscal').project(db,cutoff);
+ const fiscalScopes=fiscal.certificates.map(x=>({relationshipId:x.relationshipId,regime:x.regime,status:x.status,
+  cutoffDocumented:x.certificate?.asOf===cutoff&&typeof x.certificate.source==='string'&&x.certificate.source.trim().length>0,
+  calculated:Array.isArray(x.losses)}));
+ const fiscalPass=fiscalScopes.length>0&&fiscalScopes.every(x=>x.regime==='amministrato'&&x.cutoffDocumented&&x.calculated&&x.status==='calculated');
+ add('fiscal-loss-cutoff',fiscalPass,{relationships:fiscalScopes,legacyLossRows:fiscal.legacyCounts.importedLosses,
+  unresolvedHistoricalEvents:fiscal.rows.filter(x=>x.evidenceStatus!=='documented'&&x.status!=='calculated').length});
  add('fresh-device-enrollment',db.prepare('SELECT count(*) n FROM devices').get().n===0);
  const technicalPass=checks.every(x=>x.status==='pass');
  return {status:technicalPass?'external_review_required':'blocked',schema:3,cutoff,technicalPass,checks,certified:false,productionReady:false,
@@ -41,7 +52,9 @@ function inspect(db,cutoff){
 function run(file,cutoff){
  if(process.env.RENDER||process.env.GITHUB_ACTIONS)throw Error('LOCAL_ONLY');
  const p=fs.realpathSync(file),st=fs.statSync(p),root=path.resolve(__dirname,'..');
- if(!st.isFile()||p===root||p.startsWith(root+path.sep))throw Error('PRIVATE_COPY_REQUIRED');
+ if(!st.isFile()||st.nlink!==1||p===root||p.startsWith(root+path.sep))throw Error('PRIVATE_COPY_REQUIRED');
+ const active=process.env.PORTAFOGLIO_DB;
+ if(active&&fs.existsSync(active)){const a=fs.statSync(active);if(a.dev===st.dev&&a.ino===st.ino)throw Error('LIVE_ARCHIVE_FORBIDDEN');}
  for(const suffix of ['-wal','-shm','-journal'])if(fs.existsSync(p+suffix))throw Error('CLOSED_CHECKPOINTED_COPY_REQUIRED');
  if(st.size>MAX)throw Error('ARCHIVE_FILE_LIMIT');
  const digest=()=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');

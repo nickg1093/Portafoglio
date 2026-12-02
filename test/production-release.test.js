@@ -25,7 +25,11 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   db.prepare("INSERT INTO import_rows VALUES(1,'Movimenti',6,'{}',?)").run(cache);
   db.exec("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,import_batch_id,source_row) VALUES(1,'2026-01-05',1,1,'Acquisto','10','100',1,6)");
   const t=evidence.template(db),plan={revision:t.revision,actor:'Synthetic',reason:'Synthetic statements',rows:t.rows.map(r=>({...r,accountId:1,depositId:1,settlementDate:'2026-01-07',actualTax:'0',source:'Synthetic statement'}))};
-  const p=evidence.preview(db,plan,now);evidence.commit(db,plan,p.approval,now);db.close();db=null;
+  const p=evidence.preview(db,plan,now);evidence.commit(db,plan,p.approval,now);
+  const fiscal=require('../lib/custody-fiscal'),f=fiscal.list(db,{now}).certificates[0];
+  assert.throws(()=>release.record(db,m),/PRODUCTION_PREFLIGHT/);
+  fiscal.save(db,{action:'scope',id:f.relationshipId,relationshipFingerprint:f.relationshipFingerprint,snapshotFingerprint:f.snapshotFingerprint,revision:null,asOf:m.cutoff,losses:[],source:'Synthetic broker loss balance zero',reason:'Cutover',actor:'Synthetic',confirm:true},now);
+  db.close();db=null;
   m.candidateSha256=hash(src);
   // Only the synthetic test temporarily removes the runner marker to exercise
   // the exact local command implementation; no remote transport is used.
