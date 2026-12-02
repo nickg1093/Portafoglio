@@ -53,6 +53,9 @@ def run(archive, movements, positions, destination):
     if os.environ.get('RENDER') or os.environ.get('GITHUB_ACTIONS'):
         raise ValueError('LOCAL_ONLY')
     a,m,p=map(private_file,(archive,movements,positions))
+    active=os.environ.get('PORTAFOGLIO_DB')
+    if a.stat().st_nlink!=1 or active and Path(active).exists() and os.path.samefile(a,active):
+        raise ValueError('LIVE_ARCHIVE_FORBIDDEN')
     if len({a,m,p})!=3 or any(Path(str(a)+s).exists() for s in ('-wal','-shm','-journal')):
         raise ValueError('CLOSED_INDEPENDENT_ARCHIVE_REQUIRED')
     dst=Path(destination).absolute()

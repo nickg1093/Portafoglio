@@ -149,6 +149,50 @@ def main():
         assert all(c['status']=='pass' for c in result['checks'] if c['id']!='custody-mapping')
         assert original.read_bytes()==baseline
         assert hashlib.sha256(xlsx.read_bytes()).digest()==digest
+
+        # Full dossier integration, using only the workbook created above.
+        # The production command stays local-only; this subprocess receives
+        # only synthetic temp files, with no CI marker or remote credentials.
+        broker, positions, dossier = d/'broker.csv', d/'positions.csv', d/'dossier'
+        broker.write_text("""Conto : synthetic;;;;;;;;;;;
+Dal : 01-01-2026;;;;;;;;;;;
+al : 03-03-2026;;;;;;;;;;;
+Data operazione;Data valuta;Tipo operazione;Ticker;Isin;Protocollo;Descrizione;Quantità;Importo euro;Importo Divisa;Divisa;Riferimento ordine
+05-01-2026;07-01-2026;Acquisto;TEST;IE00B4L5Y983;P1;;10;-1000;0;EUR;A
+05-01-2026;07-01-2026;Commissioni;TEST;IE00B4L5Y983;P2;;0;-2;0;EUR;A
+02-02-2026;04-02-2026;Vendita;TEST;IE00B4L5Y983;P3;;2;220;0;EUR;B
+02-02-2026;04-02-2026;Commissioni;TEST;IE00B4L5Y983;P4;;0;-1;0;EUR;B
+02-02-2026;04-02-2026;Rit. etf;TEST;IE00B4L5Y983;P5;;0;-3;0;EUR;B
+02-03-2026;03-03-2026;Incasso dividendi italia;TEST;IE00B4L5Y983;P6;;0;5;0;EUR;
+02-03-2026;03-03-2026;Ritenuta dividendi italia;TEST;IE00B4L5Y983;P7;;0;-1,3;0;EUR;
+""",encoding='utf-8')
+        positions.write_text("""Conto : synthetic;;;;;;;;;;;;;;
+Data estrazione : 2026/03/03 18:00:00;;;;;;;;;;;;;;
+Strumento;Ticker;Isin;Prezzo;Trend %;Quantita;Valore di carico;Valore attuale;Gain/Loss €;Gain/Loss %;Gain/Loss € Intraday;Prezzo medio;Bid;Ask;Divisa
+Synthetic;TEST;IE00B4L5Y983;110;0;8;801,6;880;78,4;0;0;100,2;0;0;EUR
+""",encoding='utf-8')
+        before_dossier={f:f.read_bytes() for f in (staged,broker,positions,xlsx)}
+        local_env={k:v for k,v in os.environ.items() if k not in ('GITHUB_ACTIONS','RENDER','PORTAFOGLIO_DB') and not k.startswith(('MARKET_','PORTAFOGLIO_ARCHIVE_'))}
+        cmd_dossier=[sys.executable,str(ROOT/'tools/prepare_reconciliation.py'),str(staged),str(broker),str(positions),str(dossier)]
+        res=subprocess.run(cmd_dossier,capture_output=True,text=True,env=local_env)
+        assert res.returncode==0,res.stderr+res.stdout
+        summary=json.loads(res.stdout)
+        assert summary['sourceUnchanged'] and summary['templateStatus']=='created'
+        assert summary['candidateMovements']==3 and not summary['productionReady']
+        r=json.loads((dossier/'broker-report.json').read_text(encoding='utf-8'))
+        assert r['counts']['movementStatuses']=={'candidate':3}
+        assert r['positions'][0]['status']=='quantity_match' and r['positions'][0]['costStatus']=='match'
+        candidates=json.loads((dossier/'documented-candidates.json').read_text(encoding='utf-8'))
+        assert candidates[2]['proposedFields']['actualTax']=='1.3'
+        assert 'actualTax' not in candidates[1]['proposedFields']
+        assert all('settlementDate' in p['proposedFields'] for p in candidates)
+        assert all(f.read_bytes()==b for f,b in before_dossier.items())
+        snap={f.name:f.read_bytes() for f in dossier.iterdir()}
+        assert subprocess.run(cmd_dossier,capture_output=True,text=True,env=local_env).returncode==1
+        assert snap=={f.name:f.read_bytes() for f in dossier.iterdir()}
+        denied=d/'live-denied'
+        assert subprocess.run([*cmd_dossier[:-1],str(denied)],capture_output=True,text=True,env={**local_env,'PORTAFOGLIO_DB':str(staged)}).returncode==1
+        assert not denied.exists()
         with closing(sqlite3.connect(original)) as db, db:
             db.execute("UPDATE movements SET price='101' WHERE id=1")
         result=reconcile(xlsx,original)
