@@ -94,6 +94,24 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert any(x['field']=='actual_tax_eur' and x['status']=='missing' for x in r['movements'][0]['fields'])
     assert r['positions'][0]['status']=='quantity_match'
     assert len(r['cashEvidence'])==1 and r['cashEvidence'][0]['operation']=='Versamento' and r['cashEvidence'][0]['status']=='candidate_only'
+    cash=r['statementCashSummary']
+    assert cash['documentTotal']==dict(rowCount=6,creditTotal='112',debitTotal='51.50',netCash='60.50')
+    assert cash['settled']==cash['documentTotal'] and cash['pending']['rowCount']==0
+    assert cash['openingBalance'] is None and cash['closingBalance'] is None
+    assert cash['coverageConfirmed'] is False and cash['certified'] is False
+    assert sum(Decimal(k['netCash']) for k in cash['byKind'])==Decimal(cash['documentTotal']['netCash'])
+    assert any(x['cashAmount']=='100' for x in r['unlinkedStatementRows'])
+    future_cash={**s['rows'][-1],'line':500,'value_date':'2025-01-02'}
+    cash_pending=reconcile(a,{**s,'rows':[*s['rows'][:-1],future_cash]},h)['statementCashSummary']
+    assert cash_pending['pendingRows']==[500]
+    assert cash_pending['settled']['netCash']=='-39.50'
+    assert cash_pending['pending']['netCash']=='100'
+    assert cash_pending['documentTotal']['netCash']=='60.50'
+    cash_duplicate=reconcile(a,{**s,'rows':[*s['rows'],{**s['rows'][-1],'line':501}]},h)['statementCashSummary']
+    assert cash_duplicate['documentTotal']['netCash'] is None
+    assert cash_duplicate['settled']['netCash'] is None
+    assert cash_duplicate['duplicateRows']==[10,501]
+    assert next(k for k in cash_duplicate['byKind'] if k['kind']=='Conferimento con bonifico')['netCash'] is None
     assert not r['productionReady'] and not r['certified']
     a['movements'].append(m(4,'Acquisto','2024-01-02','5'));a['calculations'].append(c(4,'50','1'))
     r=reconcile(a,s,h)
