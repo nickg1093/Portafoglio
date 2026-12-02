@@ -113,6 +113,24 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert rr['counts']['accruedTaxEvidence']==1
     assert rr['accruedTaxEvidence'][0]['signedTaxAmount']=='-1.25'
     assert rr['accruedTaxEvidence'][0]['relatedReferenceRows']==[100,103]
+    # The last imported operation precedes a later trade in the statement.
+    # A quantity-only bridge can match without altering the input or
+    # declaring the cutoff, relationship scope or cost basis reconciled.
+    later={**r0,'line':200,'day':'2024-12-15','value_date':'2024-12-17','kind':'Acquisto','qty':Decimal(2),'cash':Decimal('-24'),'order':'LATER'}
+    ss={**s,'rows':[*s['rows'],later]}
+    hh={**h,'rows':{k:{**v,'qty':v['qty']+2} for k,v in h['rows'].items()}}
+    roll=reconcile(b,ss,hh)
+    assert roll['quantityBridge']['scopeConfirmed'] is False
+    assert roll['quantityBridge']['positions'][0]['status']=='indicative_match'
+    assert roll['quantityBridge']['positions'][0]['difference']=='0'
+    assert roll['positions'][0]['status']=='quantity_conflict'
+    assert roll['laterStatementOperations'][0]['statementRows']==[200]
+    assert b['positions'][0]['qty']=='4'
+    duplicate=reconcile(b,{**ss,'rows':[*ss['rows'],{**later,'line':201}]},hh)
+    assert duplicate['quantityBridge']['blockerRows']==[201]
+    assert duplicate['quantityBridge']['positions'][0]['status']=='review_required'
+    pending=reconcile(b,{**ss,'rows':[*s['rows'],{**later,'value_date':'2025-01-02'}]},hh)
+    assert pending['quantityBridge']['positions'][0]['status']=='review_required'
     assert 102 in [r['line'] for r in rr['unlinkedStatementRows']]
     try:
         reconcile(a,s,{**h,'account':'other'})

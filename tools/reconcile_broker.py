@@ -264,6 +264,49 @@ def reconcile(archive, statement, positions):
         pos.append(dict(isin=isin,status='quantity_match' if qty==0 else 'quantity_conflict',quantityDifference=str(qty),costDifference=str(cost),costStatus='match' if abs(cost)<=CENT else 'review_required'))
     for p in by_isin.get(None,[]):
         pos.append(dict(instrumentId=p['id'],status='missing_isin'))
+    # A last operation date is NOT an attested workbook snapshot date.
+    # An indicative quantity-only bridge identifies later statement trades
+    # without changing the source history or certifying the statement scope.
+    last_day=max((m['operation_date'] for m in movements),default=None)
+    later_groups=[]
+    quantity_bridge=[]
+    if last_day and statement['start']<=last_day<positions['day'] and not future:
+        later=[r for r in statement['rows'] if last_day<r['day']<=positions['day']]
+        known_nontrade=set(INCOME)|TAX|{ACCRUED_TAX,'Commissioni','Conferimento con bonifico','Bollo portafoglio titoli*'}
+        blockers=[r['line'] for r in later if (r['kind'] in TRADE and
+                  (not r['order'] or not r['isin'] or r['qty']<=0 or r['value_date']>positions['day']
+                   or (r['kind']=='Acquisto' and r['cash']>=0) or (r['kind']=='Vendita' and r['cash']<=0)))
+                  or (r['kind'] not in TRADE and (r['kind'] not in known_nontrade or r['qty']!=0))]
+        for k,rs in groups.items():
+            if k[0]>last_day:
+                later_groups.append(dict(day=k[0],isin=k[1],operation=k[2],
+                    statementRows=[r['line'] for r in rs],status='after_last_imported_movement'))
+        # Repeated identical rows cannot be assumed to be distinct fills.
+        seen=set()
+        for r in later:
+            if r['kind'] not in TRADE:
+                continue
+            signature=tuple(r[k] for k in ('day','value_date','kind','isin','qty','cash','order','protocol'))
+            if signature in seen:
+                blockers.append(r['line'])
+            seen.add(signature)
+        deltas=collections.defaultdict(Decimal)
+        for r in later:
+            if r['kind'] in TRADE:
+                deltas[r['isin']]+=r['qty']*(1 if r['kind']=='Acquisto' else -1)
+        for isin in sorted(set(positions['rows'])|set(k for k in by_isin if k)|set(deltas)):
+            internal=by_isin.get(isin,[])
+            current=positions['rows'].get(isin)
+            if blockers or by_isin.get(None) or len(internal)>1 or isin not in set(inst.values()):
+                quantity_bridge.append(dict(isin=isin,status='review_required'));continue
+            base=number(internal[0]['qty']) if internal else Decimal(0)
+            target=current['qty'] if current else Decimal(0)
+            delta=deltas[isin]
+            diff=base+delta-target
+            quantity_bridge.append(dict(isin=isin,status='indicative_match' if diff==0 else 'indicative_conflict',
+                 importedQuantity=str(base),laterTradeDelta=str(delta),statementQuantity=str(target),difference=str(diff)))
+    else:
+        blockers=[]
     # Cash-only entries are not security movements. They are reviewable
     # candidates for a separate account ledger, never blindly inserted.
     cash_evidence=[]
@@ -290,9 +333,10 @@ def reconcile(archive, statement, positions):
             status='review_required',document='accrued interest tax adjustment statement; confirm economic and cash allocation'))
     return dict(status='review_required',productionReady=False,certified=False,
         cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,
+        laterStatementOperations=later_groups,quantityBridge=dict(lastImportedMovement=last_day,scopeConfirmed=False,certified=False,blockerRows=sorted(set(blockers)),positions=quantity_bridge),
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
-        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),accruedTaxEvidence=len(accrued_tax),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
+        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),accruedTaxEvidence=len(accrued_tax),laterStatementOperations=len(later_groups),quantityBridgeStatuses=dict(collections.Counter(r['status'] for r in quantity_bridge)),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
         movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
         independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','accrued interest tax adjustments if present','historical statements outside coverage','review of all ambiguous matches and cost differences'])
 
