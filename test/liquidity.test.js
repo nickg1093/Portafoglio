@@ -53,5 +53,9 @@ assert.throws(()=>save({...transfer,settlementDate:'2026-01-06'}),/date differen
 const delayed=save({action:'event',operation:'Versamento',date:'2026-01-14',settlementDate:'2026-01-16',accountId:c.id,amount:'10',reason:'Synthetic delayed settlement'});
 assert.equal(cashAt('2026-01-15').value,'96');assert.equal(cashAt('2026-01-16').value,'106');
 assert.equal(read().events.find(e=>e.id===delayed.id).cashDate,'2026-01-16');
+const fiscalDates=reconstruct({instruments:[],movements:db.prepare('SELECT * FROM movements ORDER BY operation_date,sequence_no').all(),asOf:'2026-12-01'}).rows;
+assert.equal(fiscalDates.find(r=>r.movementId===stamp.id).cashDate,'2026-01-12');
+assert.equal(fiscalDates.find(r=>r.movementId===stamp.id).fiscalDate,'2025-12-31');
+assert.equal(fiscalDates.find(r=>r.movementId===delayed.id).cashDate,'2026-01-16');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
 db.close();console.log('PASS: accounts, atomic internal transfers, corrections, duplicates, actual taxes, unknown balances, portfolio external flows and summary reconciliation');

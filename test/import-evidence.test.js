@@ -39,6 +39,10 @@ const f=fiscal.list(db,{now}).certificates[0];
 const closing={action:'scope',id:f.relationshipId,relationshipFingerprint:f.relationshipFingerprint,snapshotFingerprint:f.snapshotFingerprint,revision:null,asOf:'2026-02-04',losses:[],source:'Synthetic loss certificate explicitly zero',reason:'Closing documented',actor:'Synthetic',confirm:true};
 fiscal.save(db,closing,now);
 assert.equal(preflight(db,'2026-02-04').checks.find(c=>c.id==='fiscal-loss-cutoff').status,'pass');
+// The cached Excel balance is not independent evidence even when equal.
+db.exec('UPDATE account_balances SET import_batch_id=1');
+assert.equal(preflight(db,'2026-02-04').checks.find(c=>c.id==='cash-balance-reconciliation').status,'blocked');
+db.exec('UPDATE account_balances SET import_batch_id=NULL');
 const ready=preflight(db,'2026-02-04');assert.equal(ready.technicalPass,true);assert.equal(ready.productionReady,false);assert.equal(ready.certified,false);
 const rel=require('../lib/production-release');
 const manifest={version:1,repo:'owner/portfolio-archive-production',origin:'https://portafoglio-production.onrender.com',cutoff:'2026-02-04',candidateSha256:'b'.repeat(64),workbookSha256:'a'.repeat(64),codeRevision:'c'.repeat(40),reviewedAt:now,evidence:Object.fromEntries(rel.EVIDENCE.map(k=>[k,'d'.repeat(64)]))};
