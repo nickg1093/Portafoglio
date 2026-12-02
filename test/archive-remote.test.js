@@ -27,6 +27,9 @@ function fake(){
  const f=fake(),t=createTransport({repo:'owner/archive',token:'synthetic',fetchImpl:f.fetchImpl});
  assert.deepEqual(await t.read(),{revision:hex(1),bytes:null});
  const r=await t.publish(bytes,hex(1));assert.equal(r.revision,f.head);assert.deepEqual((await t.read()).bytes,bytes);
+ assert.deepEqual(await t.readRevision(hex(1)),{revision:hex(1),bytes:null});
+ const reader=createTransport({repo:'owner/archive',token:'synthetic-reader',readOnly:true,fetchImpl:f.fetchImpl});
+ assert.deepEqual((await reader.readRevision(r.revision)).bytes,bytes);await assert.rejects(()=>reader.publish(bytes,r.revision),/READ_ONLY/);
  await assert.rejects(()=>t.publish(bytes,hex(1)),/CONFLICT/);assert.equal(f.patches,1);
  await assert.rejects(()=>t.publish(Buffer.alloc(200),f.head),/ENCRYPTED_BYTES_REQUIRED/);
  f.privacy=false;await assert.rejects(()=>t.read(),/PRIVATE_MAIN_REQUIRED/);f.privacy=true;

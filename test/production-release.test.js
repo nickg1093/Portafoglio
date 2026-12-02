@@ -41,6 +41,11 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   await assert.rejects(initialize({...args,expectedHash:'f'.repeat(64)}),/PACKAGE_MISMATCH/);assert.equal(remoteWrites,0);
   assert.equal((await initialize(args)).restoreVerified,true);assert.equal(remoteWrites,1);
   await assert.rejects(initialize(args),/NOT_EMPTY/);assert.equal(remoteWrites,1);
+  const {recover}=require('../tools/recover-production-archive'),recovered=path.join(dir,'recovered.db');
+  const recovery={transport:{...remote,readRevision:async revision=>({revision,bytes:remoteBytes})},repo:cfg.repo,origin:cfg.origin,releaseId:id,hex:cfg.hex,revision:remoteRevision,destination:recovered};
+  await assert.rejects(recover({...recovery,releaseId:'f'.repeat(64)}),/MISMATCH/);assert.equal(fs.existsSync(recovered),false);
+  assert.equal((await recover(recovery)).remoteChanged,false);assert.equal(remoteWrites,1);
+  await assert.rejects(recover(recovery),/DESTINATION_EXISTS/);assert.equal(remoteWrites,1);
   await assert.rejects(boot(cfg,{transport,tempRoot:dir}),/PRODUCTION_RELEASE_MISMATCH/);
   session=await boot({...cfg,release:id},{transport,tempRoot:dir});
   assert.equal(session.state().status,'ready');assert.equal(writes,0);session.close();session=null;
