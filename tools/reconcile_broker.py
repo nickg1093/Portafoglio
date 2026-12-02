@@ -145,6 +145,13 @@ def reconcile(archive, statement, positions):
     movements=archive['movements']
     if set(calc)!=set(m['id'] for m in movements):
         raise ValueError('REPLAY_MOVEMENT_MISMATCH')
+    # Exact repeated export rows are not independent financial evidence.
+    # Include the first occurrence as well as every repeated occurrence.
+    signatures=collections.defaultdict(list)
+    for r in statement['rows']:
+        signature=tuple(r[k] for k in ('day','value_date','kind','isin','qty','cash','order','protocol'))
+        signatures[signature].append(r['line'])
+    duplicate_lines={line for lines in signatures.values() if len(lines)>1 for line in lines}
     groups=collections.defaultdict(list)
     for r in statement['rows']:
         if r['kind'] in OPS:
@@ -211,7 +218,13 @@ def reconcile(archive, statement, positions):
             status='ambiguous' if ps else 'unmatched'
         else:
             status='candidate'
-            k,rs=ps[0]; used.update(r['line'] for r in rs)
+            k,rs=ps[0]
+            repeated_principal=sorted(r['line'] for r in rs if r['line'] in duplicate_lines)
+            if repeated_principal:
+                fields.append(dict(field='statement_rows',status='conflict',rows=repeated_principal,
+                                   document='verify repeated principal rows in original export'))
+            else:
+                used.update(r['line'] for r in rs)
             val=rs[0]['value_date']
             date_basis='operation_date' if k[0]==m['operation_date'] else 'settlement_date'
             matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val,statementOperationDate=k[0],
@@ -239,11 +252,17 @@ def reconcile(archive, statement, positions):
                 linked=[]
             tax=[r for r in linked if r['kind']==tax_kind and r['cash']<0]
             fees=[r for r in linked if r['kind']=='Commissioni' and r['cash']<0]
-            if tax:
+            if any(r['line'] in duplicate_lines for r in tax):
+                fields.append(dict(field='actual_tax_eur',status='conflict',rows=[r['line'] for r in tax],
+                                   document='verify repeated withholding rows in original export'))
+            elif tax:
                 amount=-sum((r['cash'] for r in tax),Decimal(0))
                 fields.append(dict(field='actual_tax_eur',status='documented_candidate' if m['actual_tax_eur'] is None else 'consistent' if number(m['actual_tax_eur'])==amount else 'conflict',value=str(amount),rows=[r['line'] for r in tax]))
                 used.update(r['line'] for r in tax)
-            if fees:
+            if any(r['line'] in duplicate_lines for r in fees):
+                fields.append(dict(field='commission_eur',status='conflict',rows=[r['line'] for r in fees],
+                                   document='verify repeated commission rows in original export'))
+            elif fees:
                 amount=-sum((r['cash'] for r in fees),Decimal(0))
                 fields.append(dict(field='commission_eur',status='consistent' if abs(number(c['commission'])-amount)<=CENT else 'conflict',value=str(amount),rows=[r['line'] for r in fees]))
                 used.update(r['line'] for r in fees)
@@ -346,7 +365,7 @@ def reconcile(archive, statement, positions):
             cashAmount=str(r['cash']),signedTaxAmount=str(-r['cash']),relatedReferenceRows=same_reference,
             status='review_required',document='accrued interest tax adjustment statement; confirm economic and cash allocation'))
     return dict(status='review_required',productionReady=False,certified=False,
-        cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,
+        cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,duplicateStatementRows=sorted(duplicate_lines),
         laterStatementOperations=later_groups,quantityBridge=dict(lastImportedMovement=last_day,scopeConfirmed=False,certified=False,blockerRows=sorted(set(blockers)),positions=quantity_bridge),
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
