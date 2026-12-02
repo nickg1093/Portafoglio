@@ -9,7 +9,7 @@ const {githubTransport}=require('../lib/market-snapshot');
 const {publicListings}=require('../lib/market-public-listings');
 const {borsaQuote,yahooHistory}=require('../lib/market/quotes');
 const {foiLatest,foiChamber,hicpFirstHistory,hicpHistory}=require('../lib/market/indices');
-const {checkFoiCoverage,minimumRecentFoiMonth,checkHicpCoverage}=require('../lib/market/coverage');
+const {checkFoiCoverage,minimumRecentFoiMonth,checkHicpCoverage,priceHistoryCoverage}=require('../lib/market/coverage');
 const {initializeReferenceData}=require('../lib/market-pipeline');
 const {foiSeed}=require('../lib/market/foi-seed');
 const {floorReference,requiredMonths}=require('../lib/market/mef');
@@ -86,7 +86,8 @@ async function run(){
   // A current latest-vintage index is mandatory; contractual first-vintage
   // historical gaps remain explicit and block valuations that depend on them.
   if(!hicpLatest.ok)requiredFailures++;
-  console.log(JSON.stringify({quotes:specs.length,quoteQuality,coverage,hicpLatest,hicpFirst,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
+  const history=priceHistoryCoverage(b.prepare("SELECT * FROM market_observations WHERE kind='price' LIMIT 10001").all(),specs,{start:'2022-01-01',end:today,now:new Date().toISOString()});
+  console.log(JSON.stringify({quotes:specs.length,quoteQuality,coverage,hicpLatest,hicpFirst,history,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   // Publish only after a fully verified round trip and mandatory source checks.
   // The optional projection key is independent from the primary cache key.
   if(requiredFailures)process.exitCode=1;

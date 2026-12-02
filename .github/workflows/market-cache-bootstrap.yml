@@ -1,6 +1,10 @@
 name: Market cache refresh
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/market-cache-bootstrap.yml'
   schedule:
     - cron: '17 20 * * 1-5'
 permissions:
@@ -21,6 +25,9 @@ jobs:
         with:
           node-version: '22'
       - run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils)
+      - run: node test/market.test.js
+      - run: node test/market-backfill.test.js
+      - run: node test/market-projection.test.js
       - run: node tools/market-cache-bootstrap.js
         env:
           MARKET_CACHE_REPO: ${{ secrets.MARKET_CACHE_REPO }}

@@ -36,3 +36,15 @@ assert.equal(checkFoiCoverage(rows,{end:'2026-10'}).ok,true);
 assert.deepEqual(checkFoiCoverage(rows.filter(r=>r.period!=='2026-08'),{end:'2026-10'}).missing,['2026-08']);
 assert.deepEqual(checkFoiCoverage([...rows,{...rows.at(-1),value:'999'}],{end:'2026-10'}).conflicts,['2026-10']);
 console.log('PASS: FOI fallback acceptance rejects gaps and conflicting values');
+
+const {priceHistoryCoverage}=require('../lib/market/coverage'),{normalize}=require('../lib/market-store'),{priceKey}=require('../lib/market/quotes');
+const sample={kind:'price',series_key:priceKey(s),period:'2026-11-26',source:'SYNTHETIC_CLOSE',value:'101.25',unit:s.quotation,fetched_at:range.now,quality:'verified',metadata:{priceType:'officialClose',splitAdjustment:'raw'}};
+const inventory=rs=>priceHistoryCoverage(rs.map(normalize),[s],range)[0];
+assert.equal(inventory([sample]).verifiedCloseDays,1);
+assert.equal(inventory([{...sample,metadata:{priceType:'reference'}}]).verifiedCloseDays,0);
+assert.equal(inventory([{...sample,quality:'provisional'}]).indicativeCloseDays,1);
+assert.equal(inventory([sample,{...sample,source:'SYNTHETIC_OTHER',value:'101.26'}]).verifiedCloseDays,0);
+assert.deepEqual(inventory([sample,{...sample,source:'SYNTHETIC_OTHER',value:'101.26'}]).conflicts,['2026-11-26']);
+assert.equal(inventory([sample]).complete,null);
+assert.equal(inventory([sample]).calendarVerified,false);
+console.log('PASS: historical inventory separates verified raw closes, indicative closes and quotes without inferring calendar completeness');
