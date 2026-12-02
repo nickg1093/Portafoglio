@@ -31,8 +31,8 @@ async function run(){
    try{const rows=await fn();if(!Array.isArray(rows)||!rows.length)throw Error('SOURCE_EMPTY');p.store.write(rows);results.push({name,status:'ok',rows:rows.length,verified:rows.filter(r=>r.quality==='verified').length});return rows;}
    catch(e){if(required)requiredFailures++;results.push({name,status:'unavailable',required,code:/^[A-Z_0-9:.-]+$/.test(e?.message??'')?e.message:'SOURCE_ERROR'});return [];}
   }
-  const specs=publicListings();
-  for(const s of specs){await probe('quote:'+s.isin,()=>borsaQuote(s,new Date().toISOString()));await wait(1100);}
+  const specs=publicListings(),quoteQuality={verified:0,provisional:0,missing:0};
+  for(const s of specs){const observations=await probe('quote:'+s.isin,()=>borsaQuote(s,new Date().toISOString()));quoteQuality[!observations.length?'missing':observations.some(x=>x.quality==='verified')?'verified':'provisional']++;await wait(1100);}
   const foi=await probe('FOI:latest',()=>foiLatest(new Date().toISOString()),false),chamber=await probe('FOI:rolling',()=>foiChamber(new Date().toISOString()),false);
   const latest=[...foi,...chamber].filter(r=>r.kind==='index'&&r.quality==='verified').map(r=>r.period).sort().at(-1);
   const coverage=latest?checkFoiCoverage([...foiSeed(),...foi,...chamber],{end:latest}):{ok:false};
@@ -80,7 +80,7 @@ async function run(){
    if(columns.length){console.error('Cache restore differs in columns:',columns.join(','));throw Error('CACHE_RESTORE_ROW_MISMATCH');}
   }
   assert.equal(rowsB.next().done,true);
-  console.log(JSON.stringify({quotes:specs.length,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
+  console.log(JSON.stringify({quotes:specs.length,quoteQuality,coverage,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   // Publish only after a fully verified round trip and mandatory source checks.
   // The optional projection key is independent from the primary cache key.
   if(requiredFailures)process.exitCode=1;

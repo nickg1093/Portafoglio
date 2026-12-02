@@ -17,6 +17,16 @@ function run(){
  const spec=borsaSpec({isin:'IT0003132476',currency:'EUR',quotation:'unit',url:'https://www.borsaitaliana.it/borsa/azioni/scheda/IT0003132476-MTAA.html'});eq(spec.venue,'MTAA');
  const table='<table><tr><td>Codice ISIN:</td><td>IT0003132476</td></tr><tr><td>Prezzo ultimo contratto:</td><td>24,675</td></tr><tr><td>Data - Ora Ultimo Contratto:</td><td>30/11/26 - 17.35.20</td></tr></table>';
  const q=parseBorsa(table,spec,now)[0];eq(q.value,'24.675');eq(q.observed_at,'2026-11-30T16:35:20.000Z');eq(q.quality,'provisional');
+ const fresh='2026-12-02T18:00:00.000Z',listed=table.replace('</table>','<tr><td>Codice Alfanumerico</td><td>ENI</td></tr></table>');
+ const confirmed=parseBorsa(listed,spec,fresh)[0];eq(confirmed.quality,'verified');eq(confirmed.metadata.currencyEvidence,'reviewed_listing');
+ eq(parseBorsa(listed,spec,'2027-03-02T18:00:00.000Z')[0].quality,'provisional');
+ eq(parseBorsa(table,spec,fresh)[0].quality,'provisional');
+ assert.throws(()=>parseBorsa(listed.replace('>ENI<','>ENEL<'),spec,fresh),/TICKER_MISMATCH/);n++;
+ assert.throws(()=>parseBorsa(listed,{...spec,currency:'USD'},fresh),/WRONG_INSTRUMENT/);n++;
+ const all=require('../lib/market-public-listings').publicListings();
+ const expected={IE00B4L5Y983:'SWDA',IE00BKM4GZ66:'EIMI',LU0290358497:'XEON',JE00BN2CJ301:'WGLD',IT0003132476:'ENI',IT0003128367:'ENEL'};
+ for(const s of all.filter(s=>expected[s.isin])){const t=listed.replaceAll('IT0003132476',s.isin).replace('>ENI<','>'+expected[s.isin]+'<');eq(parseBorsa(t,s,fresh)[0].quality,'verified');eq(parseBorsa(t,{...s,url:s.url.replace('mic='+s.venue,'mic=XPAR')},fresh)[0].quality,'provisional');}
+ const both=listed.replace('</table>','<tr><td>Valuta di Negoziazione/ Liquidazione</td><td>EUR/EUR</td></tr></table>');eq(parseBorsa(both,spec,fresh)[0].metadata.currencyEvidence,'exchange_quote');
  const ins={quot:'% nominale',strutt:'BTP Italia',emis:new Date('2023-03-14'),scad:new Date('2028-03-14'),frq:2,ci:1,ciManuale:1.04};
  assert.throws(()=>ciAl(ins,new Date('2026-09-15'),{marketCoefficient:()=>({status:'missing',value:null})}),/INDICIZZAZIONE_NON_DISPONIBILE/);n++;
  eq(ciAl(ins,new Date('2026-09-15'),{marketCoefficient:()=>({status:'verified',value:'1.02709'})}).ciDecimal,'1.02709');

@@ -64,7 +64,7 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   const grant=await store.recoveryAuthorization();
   assert.equal(rec.authorize(grant,'a'.repeat(64),time+1000),false);
   assert.equal(rec.authorize(grant,code,time+rec.MAX_TTL),false);
-  const authorization=rec.authorize(grant,code,time+1000);assert.ok(authorization);
+  const authorization=rec.authorize(grant,code,time+1000);assert.ok(authorization);assert.deepEqual(rec.authorize(grant,code.toUpperCase(),time+1000),authorization);
   const next={...device,id:'new_synthetic',name:'New'};
   await assert.rejects(store.enrollFirst(next),/BOOTSTRAP_CLOSED/);
   await assert.rejects(createStore(session).enrollRecovery(next,authorization),/RECOVERY_DISABLED/);
