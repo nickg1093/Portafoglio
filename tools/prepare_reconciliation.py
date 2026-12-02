@@ -76,6 +76,7 @@ def run(archive, movements, positions, destination):
                     missing.append(dict(movementId=item['movementId'],sourceRow=item['sourceRow'],isin=item['isin'],day=item['day'],operation=item['operation'],matchStatus=item['status'],**f))
         write_json(dst/'review-fields.json',missing)
         summary['reviewFields']=len(missing)
+        write_json(dst/'cash-and-tax-review.json',{'cashEvidence':report['cashEvidence'],'accruedTaxEvidence':report['accruedTaxEvidence'],'status':'review_required','productionReady':False})
         template_path=dst/'evidence-template.json'
         r=subprocess.run(['node',str(ROOT/'tools/enrich-imported-movements.js'),'template',str(a),str(template_path)],cwd=ROOT,capture_output=True,text=True,timeout=180)
         if r.returncode==0:

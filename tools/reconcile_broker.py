@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRADE = {'Acquisto', 'Vendita'}
 INCOME = {'Cedola obb.': 'Cedola', 'Incasso dividendi italia': 'Dividendo'}
 TAX = {'Rit. etf', 'Rit.cedola obb.', 'Ritenuta dividendi italia'}
+ACCRUED_TAX = 'Rit.ratei pass.obb.'
 OPS = {**{k:k for k in TRADE}, **INCOME}
 CENT = Decimal('0.01')
 
@@ -210,13 +211,16 @@ def reconcile(archive, statement, positions):
             else:
                 fields.append(dict(field='settlement_date',status='consistent',value=val))
             # For trades, only identical order reference is a documented link.
-            # Income taxes are separate protocols: unique date, value date,
-            # ISIN, income type, and one unambiguous principal credit required.
+            # Income references may be reused across multiple coupon dates.
+            # Require the same day, settlement, ISIN AND order when present.
+            # Fall back to an unambiguous principal only when both sides
+            # have no order reference. Do not mix explicit conflicting IDs.
             tax_kind={'Cedola':'Rit.cedola obb.','Dividendo':'Ritenuta dividendi italia','Vendita':'Rit. etf'}.get(m['operation'])
             if m['operation'] in TRADE:
                 linked=[r for r in statement['rows'] if r['day']==k[0] and r['isin']==k[1] and r['order']==k[3] and r['value_date']==val]
             elif len(by_day[k[:3]])==1:
-                linked=[r for r in statement['rows'] if r['day']==k[0] and r['isin']==k[1] and r['value_date']==val and r['kind']==tax_kind]
+                orders={r['order'] for r in rs}
+                linked=[r for r in statement['rows'] if len(orders)==1 and r['day']==k[0] and r['isin']==k[1] and r['value_date']==val and r['kind']==tax_kind and r['order'] in orders]
             else:
                 linked=[]
             tax=[r for r in linked if r['kind']==tax_kind and r['cash']<0]
@@ -271,13 +275,26 @@ def reconcile(archive, statement, positions):
             raise ValueError('CASH_SIGN')
         existing=[m['id'] for m in movements if m['isin_held'] is None and m['operation']==cash_op and m['operation_date']==r['day'] and m.get('amount_eur') is not None and number(m['amount_eur'])==abs(r['cash'])]
         cash_evidence.append(dict(statementRow=r['line'],operation=cash_op,operationDate=r['day'],settlementDate=r['value_date'],amount=str(abs(r['cash'])),existingMovementIds=existing,status='review_existing' if existing else 'candidate_only'))
+    # Credits of withholding on accrued interest may occur independently
+    # of the purchase or coupon. A reused reference alone cannot establish
+    # their economic allocation. Preserve sign, date and document row.
+    accrued_tax=[]
+    for r in statement['rows']:
+        if r['kind']!=ACCRUED_TAX:
+            continue
+        if not r['isin'] or r['qty']!=0 or r['cash']==0:
+            raise ValueError('ACCRUED_TAX_SCOPE')
+        same_reference=[x['line'] for x in statement['rows'] if r['order'] and x['order']==r['order'] and x['isin']==r['isin'] and x['kind'] in OPS]
+        accrued_tax.append(dict(statementRow=r['line'],isin=r['isin'],operationDate=r['day'],settlementDate=r['value_date'],
+            cashAmount=str(r['cash']),signedTaxAmount=str(-r['cash']),relatedReferenceRows=same_reference,
+            status='review_required',document='accrued interest tax adjustment statement; confirm economic and cash allocation'))
     return dict(status='review_required',productionReady=False,certified=False,
-        cashEvidence=cash_evidence,
+        cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
-        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
+        counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),accruedTaxEvidence=len(accrued_tax),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
         movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
-        independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','historical statements outside coverage','review of all ambiguous matches and cost differences'])
+        independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','accrued interest tax adjustments if present','historical statements outside coverage','review of all ambiguous matches and cost differences'])
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

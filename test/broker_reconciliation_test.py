@@ -100,6 +100,20 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert r['counts']['movementStatuses']['ambiguous']==2
     template['rows'].append(dict(movementId=4,revision='synthetic',settlementDate=None,actualTax=None))
     assert [x['movementId'] for x in draft(r,template)]==[2]
+    # Synthetic income order references reused on another date, plus a
+    # separate accrued-interest withholding credit. Never net the latter
+    # into the coupon withholding or infer it from the reused reference.
+    r0=s['rows'][0]
+    inc=lambda line,day,kind,cash,order,protocol: {**r0,'line':line,'day':day,'value_date':day,'kind':kind,'qty':Decimal(0),'cash':Decimal(cash),'order':order,'protocol':protocol}
+    income_statement={**s,'rows':[inc(100,'2024-06-01','Cedola obb.','20','R','P1'),inc(101,'2024-06-01','Rit.cedola obb.','-2.5','R','P2'),inc(102,'2024-07-01','Rit.ratei pass.obb.','1.25','R','P3'),inc(103,'2024-12-01','Cedola obb.','20','R','P4'),inc(104,'2024-12-01','Rit.cedola obb.','-3','WRONG','P5')]}
+    income_archive={**a,'movements':[m(10,'Cedola','2024-06-01',None),m(11,'Cedola','2024-12-01',None)],'calculations':[c(10,'20','0'),c(11,'20','0')]}
+    rr=reconcile(income_archive,income_statement,h)
+    assert any(f['field']=='actual_tax_eur' and f['value']=='2.5' for f in rr['movements'][0]['fields'])
+    assert any(f['field']=='actual_tax_eur' and f['status']=='missing' for f in rr['movements'][1]['fields'])
+    assert rr['counts']['accruedTaxEvidence']==1
+    assert rr['accruedTaxEvidence'][0]['signedTaxAmount']=='-1.25'
+    assert rr['accruedTaxEvidence'][0]['relatedReferenceRows']==[100,103]
+    assert 102 in [r['line'] for r in rr['unlinkedStatementRows']]
     try:
         reconcile(a,s,{**h,'account':'other'})
         raise AssertionError('different account accepted')
