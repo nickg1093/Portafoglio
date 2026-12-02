@@ -26,11 +26,15 @@ function inspect(db,cutoff){
  const unknownTax=r.calculations.filter(x=>x.net==null).map(x=>x.movementId);
  add('actual-cash-flows',!unknownTax.length,{unknownTax});
  const accounts=r.liquidity.accounts.map(a=>{
-  const opening=a.openingBalance!=null&&a.openingDate!=null;
+  const opening=a.openingBalance!=null&&a.openingDate!=null&&a.openingDate<=cutoff;
+  const link=c.accountLinks.find(l=>l.account_id===a.id);
+  // A standalone cash account may have no securities tax relationship,
+  // but still needs a documented association to its actual intermediary.
+  const mapped=!!link&&typeof link.source==='string'&&link.source.trim().length>0;
   const observed=a.observation?.as_of_date===cutoff&&a.observation.import_batch_id===null&&typeof a.observation.source==='string'&&a.observation.source.trim().length>0;
   const value=normalize(a.value),balance=normalize(a.observation?.balance);
-  return {id:a.id,status:opening&&observed&&value!==null&&balance!==null&&value===balance&&!a.issues.length?'pass':'blocked',
-   opening,observed,calculated:a.value!=null,issues:a.issues.length};
+  return {id:a.id,status:opening&&mapped&&observed&&value!==null&&balance!==null&&value===balance&&!a.issues.length?'pass':'blocked',
+   opening,mapped,observed,calculated:opening&&a.value!=null,issues:a.issues.length};
  });
  add('cash-balance-reconciliation',accounts.length>0&&accounts.every(a=>a.status==='pass')&&r.liquidity.value!=null,{accounts});
  // A documented current loss-pool snapshot is necessary even when the
