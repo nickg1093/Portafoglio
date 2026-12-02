@@ -31,6 +31,8 @@ db.prepare("INSERT INTO movements(id,operation_date,sequence_no,settlement_date,
 const entry=custody.load(db).entries.find(x=>x.movement.id===10);
 db.prepare("INSERT INTO movement_custody VALUES(10,1,?,'Doc',?)").run(entry.revision,now);
 assert.equal(list().aggregate.find(x=>x.id===2).cost,'20');
+const importedBefore=snapshot(),importedEdit={...request(1,'Acquisto','2','11','2026-02-01','2026-02-01',{instrument_id:2}),id:10,movementRevision:entry.revision};
+assert.throws(()=>acc.preview(db,importedEdit,now),/Storico Excel protetto/);assert.throws(()=>acc.commit(db,importedEdit,'invalid',later),/Storico Excel protetto/);assert.equal(snapshot(),importedBefore);
 db.prepare('UPDATE import_rows SET cached_json=? WHERE batch_id=?').run(JSON.stringify({Q:'1',R:'0',AK:'1',AM:'1',AB:'0'}),imported);
 assert.throws(()=>list(),/riconfermare/);
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();

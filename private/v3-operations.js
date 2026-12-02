@@ -49,7 +49,7 @@ window.PortfolioV3Operations=H=>{
  function planRows(){return plans.map((p,j)=>'<div class="stage-record">'+df('Dal','plan_from_'+j,p.date_from,true)+df('Al','plan_to_'+j,p.date_to,true)+nf('Tasso annuo (frazione)','plan_rate_'+j,p.annual_rate,true)+tf('Note','plan_notes_'+j,p.notes)+btn('Rimuovi intervallo','plan-remove','data-id="'+j+'"')+'</div>').join('');}
  function capturePlans(){const d=new FormData(app.querySelector('#stage-op-form'));return plans.map((_,j)=>({date_from:String(d.get('plan_from_'+j)??''),date_to:String(d.get('plan_to_'+j)??''),annual_rate:String(d.get('plan_rate_'+j)??'').replace(',','.'),notes:String(d.get('plan_notes_'+j)??'')}));}
  function movements(){
-  return title('Movimenti')+block('Registro titoli',addBtn('movement','Nuovo movimento')+'<p>Le operazioni di sola liquidità si registrano nella sezione dedicata.</p>'+(data.items.length?data.items.map(x=>{const m=x.movement;return record(fmtDate(m.operation_date)+' · '+m.operation+' · '+inst(m.instrument_id),dl([['Deposito',name(inv().deposits,x.mapping?.deposit_id)],['Conto',name(inv().accounts,m.account_id)],['Valuta',fmtDate(m.settlement_date)],['Quantità',number(m.quantity)],['Lordo',money(x.calculation?.gross)],['Netto effettivo',money(x.calculation?.net)]])+(m.instrument_id!=null&&!x.corporateId&&!x.transferId&&!x.mergerId&&!x.spinoffId&&!x.capitalId&&!x.rightsId&&!x.fractionId&&!x.bootId&&movementOps.includes(m.operation)?editBtn('movement',m.id):''));}).join(''):empty('Nessun movimento.')));
+  return title('Movimenti')+block('Registro titoli',addBtn('movement','Nuovo movimento')+'<p>Le operazioni di sola liquidità si registrano nella sezione dedicata.</p>'+(data.items.length?data.items.map(x=>{const m=x.movement;return record(fmtDate(m.operation_date)+' · '+m.operation+' · '+inst(m.instrument_id),dl([['Deposito',name(inv().deposits,x.mapping?.deposit_id)],['Conto',name(inv().accounts,m.account_id)],['Valuta',fmtDate(m.settlement_date)],['Quantità',number(m.quantity)],['Lordo',money(x.calculation?.gross)],['Netto effettivo',money(x.calculation?.net)]])+(m.import_batch_id!=null?'<p class="muted">Storico Excel protetto · riconciliazione documentata</p>':m.instrument_id!=null&&!x.corporateId&&!x.transferId&&!x.mergerId&&!x.spinoffId&&!x.capitalId&&!x.rightsId&&!x.fractionId&&!x.bootId&&movementOps.includes(m.operation)?editBtn('movement',m.id):''));}).join(''):empty('Nessun movimento.')));
  }
  function accountOptions(deposit){const d=inv().deposits.find(x=>x.id===deposit);return opts(inv().accounts.filter(a=>a.currency==='EUR'&&inv().accountLinks.some(l=>l.account_id===a.id&&l.intermediary_id===d?.intermediary_id)));}
  function movementFields(op,m={}){
@@ -88,6 +88,7 @@ window.PortfolioV3Operations=H=>{
   mode=kind;approval=null;
   editing=action==='op-edit'?({instrument:data.items,movement:data.items,account:data.liquidity?.accounts,event:data.events}[kind]??[]).find(x=>(x.id??x.movement?.id)===id):null;
   if(action==='op-edit'&&!editing)return;
+  if(kind==='movement'&&editing?.movement?.import_batch_id!=null){editing=null;return;}
   if(kind==='instrument'){plans=(editing?.plans??[]).map(x=>({...x}));masterForm();}
   else if(kind==='movement')movementForm();else if(kind==='account')cashAccountForm();else if(kind==='event')eventForm();
  }
