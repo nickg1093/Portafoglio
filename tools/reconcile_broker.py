@@ -330,13 +330,40 @@ def reconcile(archive, statement, positions):
     future=any(m['operation_date']>positions['day'] for m in movements)
     for isin in sorted(set(positions['rows'])|set(k for k in by_isin if k)):
         current=positions['rows'].get(isin); internal=by_isin.get(isin,[])
-        if future or current is None or len(internal)!=1:
-            pos.append(dict(isin=isin,status='review_required'));continue
+        # Preserve both original sides and the statement row. An absent
+        # position is not evidence of a zero quantity or a zero cost.
+        item=dict(isin=isin,scopeConfirmed=False,certified=False,
+            archivePositions=[dict(instrumentId=p['id'],quantity=str(number(p['qty'])),
+                                   cost=str(number(p['cost']))) for p in internal],
+            statementPosition=None if current is None else dict(
+                row=current['line'],quantity=str(current['qty']),cost=str(current['cost'])),
+            reviewReasons=[])
+        if future:
+            item['reviewReasons'].append('archive_contains_operations_after_snapshot')
+        if current is None:
+            item['reviewReasons'].append('position_absent_from_statement')
+        if not internal:
+            item['reviewReasons'].append('position_absent_from_archive')
+        elif len(internal)>1:
+            item['reviewReasons'].append('multiple_archive_positions_for_isin')
+        if item['reviewReasons']:
+            pos.append(dict(item,status='review_required',costStatus='review_required'));continue
         p=internal[0]
         qty=number(p['qty'])-current['qty']; cost=number(p['cost'])-current['cost']
-        pos.append(dict(isin=isin,status='quantity_match' if qty==0 else 'quantity_conflict',quantityDifference=str(qty),costDifference=str(cost),costStatus='match' if abs(cost)<=CENT else 'review_required'))
+        if qty!=0:
+            item['reviewReasons'].append('quantity_difference')
+        if abs(cost)>CENT:
+            item['reviewReasons'].append('cost_difference')
+        # A cost match is meaningful only on the same quantity; even then
+        # statement scope and the accounting/fiscal cost basis are unconfirmed.
+        pos.append(dict(item,status='quantity_match' if qty==0 else 'quantity_conflict',
+            quantityDifference=str(qty),costDifference=str(cost),
+            costStatus='match' if qty==0 and abs(cost)<=CENT else 'review_required'))
     for p in by_isin.get(None,[]):
-        pos.append(dict(instrumentId=p['id'],status='missing_isin'))
+        pos.append(dict(instrumentId=p['id'],status='missing_isin',costStatus='review_required',
+            scopeConfirmed=False,certified=False,archivePositions=[dict(instrumentId=p['id'],
+            quantity=str(number(p['qty'])),cost=str(number(p['cost'])))],statementPosition=None,
+            reviewReasons=['missing_isin']))
     # A last operation date is NOT an attested workbook snapshot date.
     # An indicative quantity-only bridge identifies later statement trades
     # without changing the source history or certifying the statement scope.
