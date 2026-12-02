@@ -136,6 +136,29 @@ try{
         raise ValueError('ARCHIVE_REPLAY_FAILED')
     return json.loads(p.stdout)
 
+def statement_cash_summary(statement, cutoff, duplicate_lines):
+    """Documentary cash totals, not an opening/closing balance or ledger."""
+    def totals(rows):
+        if any(r['line'] in duplicate_lines for r in rows):
+            return dict(rowCount=len(rows),creditTotal=None,debitTotal=None,netCash=None)
+        return dict(rowCount=len(rows),
+            creditTotal=str(sum((r['cash'] for r in rows if r['cash']>0),Decimal(0))),
+            debitTotal=str(-sum((r['cash'] for r in rows if r['cash']<0),Decimal(0))),
+            netCash=str(sum((r['cash'] for r in rows),Decimal(0))))
+    settled=[];pending=[];by_kind=collections.defaultdict(list)
+    for r in statement['rows']:
+        is_pending=max(r['day'],r['value_date'])>cutoff
+        (pending if is_pending else settled).append(r)
+        by_kind[(r['kind'],is_pending)].append(r)
+    return dict(asOf=cutoff,operationPeriodStart=statement['start'],operationPeriodEnd=statement['end'],
+        basis='later_of_operation_and_value_date',documentTotal=totals(statement['rows']),
+        settled=totals(settled),pending=totals(pending),
+        pendingRows=sorted(r['line'] for r in pending),
+        duplicateRows=sorted(duplicate_lines),
+        byKind=[dict(kind=k,pending=p,**totals(rows)) for (k,p),rows in sorted(by_kind.items())],
+        openingBalance=None,closingBalance=None,coverageConfirmed=False,
+        certified=False,productionReady=False)
+
 def reconcile(archive, statement, positions):
     if statement['account']!=positions['account']:
         raise ValueError('ACCOUNT_MISMATCH')
@@ -408,11 +431,12 @@ def reconcile(archive, statement, positions):
         allocationConfirmed=False,certified=False,productionReady=False)
     return dict(status='review_required',productionReady=False,certified=False,
         cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,accruedTaxSummary=accrued_summary,duplicateStatementRows=sorted(duplicate_lines),
+        statementCashSummary=statement_cash_summary(statement,positions['day'],duplicate_lines),
         laterStatementOperations=later_groups,quantityBridge=dict(lastImportedMovement=last_day,scopeConfirmed=False,certified=False,blockerRows=sorted(set(blockers)),positions=quantity_bridge),
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
         counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),accruedTaxEvidence=len(accrued_tax),laterStatementOperations=len(later_groups),quantityBridgeStatuses=dict(collections.Counter(r['status'] for r in quantity_bridge)),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
-        movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
+        movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],settlementDate=r['value_date'],cashAmount=str(r['cash']),isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
         independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','accrued interest tax adjustments if present','historical statements outside coverage','review of all ambiguous matches and cost differences'])
 
 def main():
