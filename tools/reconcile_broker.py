@@ -166,6 +166,16 @@ def reconcile(archive, statement, positions):
             val=rs[0]['value_date']
             if val!=k[0]:
                 by_value_date[(val,k[1],k[2])].append((k,rs))
+    # A fee row must identify a single trade group, not merely a reused
+    # order reference. Count groups from the complete statement, including
+    # trades not yet present in the workbook.
+    trade_fee_owners=collections.Counter()
+    for k,rs in groups.items():
+        if k[2] in TRADE:
+            for val in {r['value_date'] for r in rs}:
+                trade_fee_owners[(k[0],k[1],k[3],val)]+=1
+    def fee_ambiguous(k,val):
+        return trade_fee_owners[(k[0],k[1],k[3],val)]!=1
     # Cash settlement of a bond can include accrued interest in addition
     # to the principal. Fees explicitly tied to the same order are separate.
     # Preserve the match basis; a principal-only match is not a cash proof.
@@ -178,7 +188,7 @@ def reconcile(archive, statement, positions):
         val=rs[0]['value_date']
         fees=[r for r in statement['rows'] if r['kind']=='Commissioni' and r['day']==k[0] and r['isin']==k[1] and r['order']==k[3] and r['value_date']==val and r['cash']<0]
         gross=cash+sum((r['cash'] for r in fees),Decimal(0))
-        if abs(gross-number(c['gross']))<=CENT:
+        if not (fees and fee_ambiguous(k,val)) and abs(gross-number(c['gross']))<=CENT:
             return 'gross_with_linked_fees'
         if abs(cash-sign*number(c['ctv']))<=CENT:
             return 'principal_only'
@@ -259,7 +269,10 @@ def reconcile(archive, statement, positions):
                 amount=-sum((r['cash'] for r in tax),Decimal(0))
                 fields.append(dict(field='actual_tax_eur',status='documented_candidate' if m['actual_tax_eur'] is None else 'consistent' if number(m['actual_tax_eur'])==amount else 'conflict',value=str(amount),rows=[r['line'] for r in tax]))
                 used.update(r['line'] for r in tax)
-            if any(r['line'] in duplicate_lines for r in fees):
+            if fees and m['operation'] in TRADE and fee_ambiguous(k,val):
+                fields.append(dict(field='commission_eur',status='conflict',rows=[r['line'] for r in fees],
+                                   document='commission reference identifies multiple trade groups; obtain execution-level allocation'))
+            elif any(r['line'] in duplicate_lines for r in fees):
                 fields.append(dict(field='commission_eur',status='conflict',rows=[r['line'] for r in fees],
                                    document='verify repeated commission rows in original export'))
             elif fees:
@@ -268,10 +281,14 @@ def reconcile(archive, statement, positions):
                 used.update(r['line'] for r in fees)
             # Do not infer zero tax or zero commission from absence of a row.
             if m['operation'] in TRADE:
-                settled_gross=sum((r['cash'] for r in rs+fees),Decimal(0))
-                difference=settled_gross-number(c['gross'])
-                fields.append(dict(field='gross_cash_eur',status='consistent' if abs(difference)<=CENT else 'review_required',
-                                   difference=str(difference),document='execution and cash settlement statement'))
+                if fees and fee_ambiguous(k,val):
+                    fields.append(dict(field='gross_cash_eur',status='review_required',
+                                       document='execution-level allocation of shared commission required'))
+                else:
+                    settled_gross=sum((r['cash'] for r in rs+fees),Decimal(0))
+                    difference=settled_gross-number(c['gross'])
+                    fields.append(dict(field='gross_cash_eur',status='consistent' if abs(difference)<=CENT else 'review_required',
+                                       difference=str(difference),document='execution and cash settlement statement'))
             if any(f['status']=='conflict' for f in fields):
                 status='conflict'
         for field,doc in [('account_id','account relationship statement'),('deposit_id','custody relationship statement'),('settlement_date','execution statement'),('actual_tax_eur','tax statement or execution statement')]:
