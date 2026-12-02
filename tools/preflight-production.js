@@ -20,7 +20,9 @@ function inspect(db,cutoff){
  const issueCounts={};for(const i of r.issues)issueCounts[i.code]=(issueCounts[i.code]??0)+1;
  add('custody',r.complete&&!r.transit.length,{issues:issueCounts,transit:r.transit.length});
  const unknownDates=rows.filter(m=>m.operation_date<=cutoff&&m.account_id!=null&&!m.settlement_date).map(m=>m.id);
- add('settlement',!r.pendingSettlement.length&&!r.unknownSettlement.length&&!unknownDates.length,{pending:r.pendingSettlement,unknown:[...new Set([...r.unknownSettlement,...unknownDates])]});
+ const futureSettlement=rows.filter(m=>m.operation_date<=cutoff&&m.account_id!=null&&m.settlement_date>cutoff).map(m=>m.id);
+ const pending=[...new Set([...r.pendingSettlement,...futureSettlement])];
+ add('settlement',!pending.length&&!r.unknownSettlement.length&&!unknownDates.length,{pending,unknown:[...new Set([...r.unknownSettlement,...unknownDates])]});
  const unknownTax=r.calculations.filter(x=>x.net==null).map(x=>x.movementId);
  add('actual-cash-flows',!unknownTax.length,{unknownTax});
  const accounts=r.liquidity.accounts.map(a=>{

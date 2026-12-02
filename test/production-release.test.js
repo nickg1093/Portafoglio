@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
-const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-snapshot'),{config,boot}=require('../lib/archive-pilot'),release=require('../lib/production-release');
+const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-snapshot'),{config,boot}=require('../lib/archive-pilot'),release=require('../lib/production-release'),evidence=require('../lib/import-evidence'),{initialize}=require('../tools/initialize-production-archive'),{prepare,hash}=require('../tools/prepare-production-release');
 const key=()=>crypto.randomBytes(32).toString('hex');
 const env={RENDER:'true',RENDER_EXTERNAL_HOSTNAME:'portafoglio-production.onrender.com',PORTAFOGLIO_HOSTED_PRODUCTION:'1',PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-production',PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN:'prod-token',PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY:key(),PORTAFOGLIO_PRODUCTION_RELEASE_ID:'a'.repeat(64),MARKET_PROJECTION_REPO:'owner/portfolio-cache',MARKET_PROJECTION_TOKEN:'reader-token',MARKET_PROJECTION_KEY:key()};
 assert.equal(config(env).mode,'production');
@@ -13,11 +13,34 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
   const now='2026-12-01T10:00:00Z',cfg=config(env),m={version:1,repo:cfg.repo,origin:cfg.origin,cutoff:'2026-11-30',candidateSha256:'b'.repeat(64),workbookSha256:'c'.repeat(64),codeRevision:'d'.repeat(40),reviewedAt:now,evidence:Object.fromEntries(release.EVIDENCE.map(k=>[k,'e'.repeat(64)]))};
   db.prepare('INSERT INTO import_batches VALUES(1,?,?)').run(m.workbookSha256,now);db.close();db=null;
-  const revision='1'.repeat(40);let bytes=await capture(src,cfg.hex,cfg.id),writes=0;
+  let revision='1'.repeat(40),bytes=await capture(src,cfg.hex,cfg.id),writes=0;
   const transport={async read(){return {bytes,revision};},async publish(){writes++;throw Error('unexpected write');}};
   await assert.rejects(boot(cfg,{transport,tempRoot:dir}),/PRODUCTION_RELEASE_REQUIRED/);
-  db=new DatabaseSync(src);const id=release.record(db,m);db.close();db=null;
-  bytes=await capture(src,cfg.hex,cfg.id);
+  db=new DatabaseSync(src);db.exec('PRAGMA foreign_keys=ON');
+  assert.throws(()=>release.record(db,m),/PRODUCTION_PREFLIGHT/);
+  const workbook=path.join(dir,'synthetic-source.xlsx');fs.writeFileSync(workbook,'synthetic fixture only');
+  m.workbookSha256=hash(workbook);db.prepare('UPDATE import_batches SET sha256=?').run(m.workbookSha256);
+  db.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'SYN','Synthetic','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Cash','EUR','2000','2025-12-31'); INSERT INTO financial_intermediaries VALUES(1,'Broker',NULL,'Doc'); INSERT INTO fiscal_relationships VALUES(1,1,'Tax','amministrato','Doc'); INSERT INTO securities_deposits VALUES(1,1,1,'Custody','Doc'); INSERT INTO cash_account_relationships VALUES(1,1,1,'Doc'); INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(1,'2026-11-30','998','Synthetic closing statement')");
+  const cache=JSON.stringify({Q:'2',R:'0',AK:'1',AM:'1',AB:'0'});
+  db.prepare("INSERT INTO import_rows VALUES(1,'Movimenti',6,'{}',?)").run(cache);
+  db.exec("INSERT INTO movements(id,operation_date,sequence_no,instrument_id,operation,quantity,price,import_batch_id,source_row) VALUES(1,'2026-01-05',1,1,'Acquisto','10','100',1,6)");
+  const t=evidence.template(db),plan={revision:t.revision,actor:'Synthetic',reason:'Synthetic statements',rows:t.rows.map(r=>({...r,accountId:1,depositId:1,settlementDate:'2026-01-07',actualTax:'0',source:'Synthetic statement'}))};
+  const p=evidence.preview(db,plan,now);evidence.commit(db,plan,p.approval,now);db.close();db=null;
+  m.candidateSha256=hash(src);
+  // Only the synthetic test temporarily removes the runner marker to exercise
+  // the exact local command implementation; no remote transport is used.
+  const ci=process.env.GITHUB_ACTIONS;delete process.env.GITHUB_ACTIONS;
+  const destination=path.join(dir,'release.enc');let pkg;
+  try{pkg=await prepare({source:src,workbook,manifest:m,hex:cfg.hex,destination});}
+  finally{if(ci!==undefined)process.env.GITHUB_ACTIONS=ci;}
+  assert.equal(pkg.restoreVerified,true);assert.equal(pkg.published,false);assert.equal(hash(src),m.candidateSha256);
+  const id=pkg.releaseId;bytes=fs.readFileSync(destination);
+  let remoteBytes=null,remoteRevision='2'.repeat(40),remoteWrites=0;
+  const remote={async read(){return {revision:remoteRevision,bytes:remoteBytes};},async publish(b,expected){assert.equal(expected,remoteRevision);remoteBytes=b;remoteRevision='3'.repeat(40);remoteWrites++;return {revision:remoteRevision};}};
+  const args={transport:remote,bytes,hex:cfg.hex,repo:cfg.repo,origin:cfg.origin,releaseId:id,expectedHash:pkg.archiveSha256};
+  await assert.rejects(initialize({...args,expectedHash:'f'.repeat(64)}),/PACKAGE_MISMATCH/);assert.equal(remoteWrites,0);
+  assert.equal((await initialize(args)).restoreVerified,true);assert.equal(remoteWrites,1);
+  await assert.rejects(initialize(args),/NOT_EMPTY/);assert.equal(remoteWrites,1);
   await assert.rejects(boot(cfg,{transport,tempRoot:dir}),/PRODUCTION_RELEASE_MISMATCH/);
   session=await boot({...cfg,release:id},{transport,tempRoot:dir});
   assert.equal(session.state().status,'ready');assert.equal(writes,0);session.close();session=null;
