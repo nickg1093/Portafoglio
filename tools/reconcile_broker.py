@@ -304,7 +304,14 @@ def reconcile(archive, statement, positions):
                          dateBasis=date_basis,basis=trade_basis(m,c,k,rs) if m['operation'] in TRADE else 'gross_income')
             if date_basis=='settlement_date':
                 fields.append(dict(field='operation_date',status='review_required',value=k[0],document='confirm workbook date convention; preserve original chronology'))
-            if m['settlement_date'] is None:
+            if val<k[0] or val<m['operation_date']:
+                fields.append(dict(field='settlement_date',status='conflict',value=val,
+                                   document='settlement precedes the documented operation; verify chronology'))
+            elif val>positions['day']:
+                fields.append(dict(field='settlement_date',status='review_required',value=val,
+                                   document='settlement pending at snapshot; obtain subsequent settled statement'))
+                status='review_required'
+            elif m['settlement_date'] is None:
                 fields.append(dict(field='settlement_date',status='documented_candidate',value=val))
             elif m['settlement_date']!=val:
                 fields.append(dict(field='settlement_date',status='conflict',value=val))
@@ -414,7 +421,7 @@ def reconcile(archive, statement, positions):
         later=[r for r in statement['rows'] if last_day<r['day']<=positions['day']]
         known_nontrade=set(INCOME)|TAX|{ACCRUED_TAX,'Commissioni','Conferimento con bonifico','Bollo portafoglio titoli*'}
         blockers=[r['line'] for r in later if (r['kind'] in TRADE and
-                  (not r['order'] or not r['isin'] or r['qty']<=0 or r['value_date']>positions['day']
+                  (not r['order'] or not r['isin'] or r['qty']<=0 or r['value_date']<r['day'] or r['value_date']>positions['day']
                    or (r['kind']=='Acquisto' and r['cash']>=0) or (r['kind']=='Vendita' and r['cash']<=0)))
                   or (r['kind'] not in TRADE and (r['kind'] not in known_nontrade or r['qty']!=0))]
         for k,rs in groups.items():

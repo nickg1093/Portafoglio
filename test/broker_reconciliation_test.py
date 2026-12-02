@@ -112,6 +112,21 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     candidates=draft(r,template)
     assert len(candidates)==2 and candidates[1]['proposedFields']['actualTax']=='0.50'
     assert template['rows'][1]['actualTax'] is None
+    # A unique amount match is not proof of settlement at the cutoff.
+    for value_date,expected in [('2024-01-01','conflict'),('2025-01-02','review_required')]:
+        dated={**s,'rows':[{**row,'value_date':value_date} if row['order']=='A' else row for row in s['rows']]}
+        invalid_date=reconcile(a,dated,h)
+        item=invalid_date['movements'][0]
+        assert item['status']==expected
+        assert item['match']['settlementDate']==value_date
+        assert any(f['field']=='settlement_date' and f['status']==expected for f in item['fields'])
+        assert not any(x['movementId']==1 for x in draft(invalid_date,template))
+    # Pending sales cannot provide enrichment tax proposals either.
+    dated_sale={**s,'rows':[{**row,'value_date':'2025-01-02'} if row['order']=='B' else row for row in s['rows']]}
+    pending_sale=reconcile(a,dated_sale,h)
+    assert pending_sale['movements'][1]['status']=='review_required'
+    assert not any(x['movementId']==2 for x in draft(pending_sale,template))
+
     assert r['scope']['positionsComparison'].endswith('unconfirmed')
     # Bond settlement includes accrued interest; the fee-linked gross can
     # match even when the principal CTV differs from the bank row.
@@ -227,6 +242,10 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert duplicate['quantityBridge']['positions'][0]['status']=='review_required'
     pending=reconcile(roll_archive,{**ss,'rows':[*s['rows'],{**later,'value_date':'2025-01-02'}]},hh)
     assert pending['quantityBridge']['positions'][0]['status']=='review_required'
+    backwards=reconcile(roll_archive,{**ss,'rows':[*s['rows'],{**later,'value_date':'2024-12-14'}]},hh)
+    assert backwards['quantityBridge']['blockerRows']==[200]
+    assert backwards['quantityBridge']['positions'][0]['status']=='review_required'
+
     assert 102 in [r['line'] for r in rr['unlinkedStatementRows']]
     # Workbook date equals a distinct settlement date, not the bank's
     # operation date. Keep the candidate and original date, but do not
