@@ -20,7 +20,7 @@ window.PortfolioV3Operations=H=>{
  const docs=(source='')=>tf('Fonte documentale','source',source,true)+tf('Motivazione','reason','',true);
  const form=(body,submit='Verifica anteprima')=>'<form id="stage-op-form" class="stage-form"><div class="stage-fields">'+body+'</div><div class="actions"><button type="submit" class="btn primary">'+E(submit)+'</button>'+btn('Annulla','cancel')+'</div></form>';
  const editBtn=(kind,id)=>btn('Rettifica','op-edit','data-kind="'+kind+'" data-id="'+id+'"');
- const addBtn=(kind,label)=>btn(label,'op-new','data-kind="'+kind+'"');
+ const addBtn=(kind,label,id=null)=>btn(label,'op-new','data-kind="'+kind+'"'+(id==null?'':' data-id="'+id+'"'));
  const fmtDate=v=>date(v);
  function reset(){data=null;mode=null;editing=null;approval=null;plans=[];}
  function render(s,r){data=r;mode=null;editing=null;approval=null;return s==='strumenti'?catalogue():s==='movimenti'?movements():s==='liquidita'?liquidity():simulation();}

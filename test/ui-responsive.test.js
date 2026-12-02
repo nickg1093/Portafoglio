@@ -435,6 +435,14 @@ async function run(){
   await opFill({operation:'Trasferimento interno',date:'01/12/2026',accountId:'1',destinationId:'2',amount:'25',source:'Estratto',reason:'Giroconto'});
   await opPreview();await opConfirm('Liquidità');
   assert.equal(stageDb.prepare("SELECT count(*) n FROM movements WHERE operation LIKE 'Trasferimento %'").get().n,2);
+  const oldObsCount=stageDb.prepare('SELECT count(*) n FROM account_balances').get().n,oldCashMoves=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
+  await ev('document.querySelector("[data-stage-action=op-new][data-kind=observation][data-id=2]").click()');
+  assert.equal(await ev('document.querySelector("#stage-op-form").elements.accountId.value'),'2');
+  await opFill({asOf:'30/11/2026',balance:'200,00',source:'Estratto sintetico di chiusura',reason:'Verifica saldo indipendente'});
+  await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM account_balances').get().n,oldObsCount);
+  await opConfirm('Liquidità');assert.equal(stageDb.prepare('SELECT count(*) n FROM account_balances').get().n,oldObsCount+1);
+  assert.equal(stageDb.prepare("SELECT balance FROM account_balances WHERE account_id=2 AND as_of_date='2026-11-30' ORDER BY id DESC LIMIT 1").get().balance,'200');
+  assert.equal(JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all()),oldCashMoves);
   await openOps('#/simula','Simulazioni');
   await opFill({instrumentId:'1',depositId:'1',accountId:'1',operation:'Vendita',settlementDate:'01/12/2026',quantity:'1',price:'120',commission:'0',tobin:'0',fiscalMode:'Importo',tax:'0',taxSource:'Scenario'});
   const stageSimBefore=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
