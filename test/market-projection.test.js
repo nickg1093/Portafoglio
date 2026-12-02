@@ -21,6 +21,20 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
   assert.equal((await p.publish(a,remote,clock)).published,true);
   assert.equal((await reader.cycle()).status,'ok');assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   record={sha,bytes};await assert.rejects(reader.cycle(),/ROLLBACK/);assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
+  // A failure in a row after the old 500-row batch boundary must
+  // leave the entire previous cache unchanged, not a partially updated view.
+  clock='2026-12-03T22:00:00.000Z';
+  const bulk=Array.from({length:501},(_,i)=>({...row,series_key:'S'+String(i).padStart(4,'0'),fetched_at:clock,value:'42'}));
+  createStore(a).writeProjection(bulk);
+  await p.publish(a,remote,clock);
+  b.exec("CREATE TRIGGER reject_late BEFORE INSERT ON market_observations WHEN NEW.series_key='S0500' BEGIN SELECT RAISE(ABORT,'synthetic late failure'); END");
+  await assert.rejects(reader.cycle(),/synthetic late failure/);
+  assert.equal(b.prepare("SELECT count(*) n FROM market_observations").get().n,1);
+  assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
+  b.exec('DROP TRIGGER reject_late');assert.equal((await reader.cycle()).observations,502);
+  assert.equal(b.prepare("SELECT count(*) n FROM market_observations").get().n,502);
+  const noAck={key,transport:{read:async()=>null,write:async()=>{}}};
+  await assert.rejects(p.publish(a,noAck,clock),/READBACK_MISMATCH/);
   const ro=githubTransport({repo:'owner/synthetic-cache',token:'synthetic',readOnly:true,namespace:'projection',fetchImpl:()=>{throw Error('unexpected network');}});
   await assert.rejects(ro.write(p.projectionPath(key),bytes),/CACHE_READ_ONLY/);
   assert.throws(()=>p.seal([{...p.open(bytes,key).rows[0],account_id:1}],key,now),/PROJECTION_ROW_FIELDS/);

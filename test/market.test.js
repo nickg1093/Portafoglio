@@ -29,6 +29,10 @@ async function run(){
  const j={id:['freq','coicop18','unit','geo','time'],dimension:{freq:{category:{index:{M:0}}},coicop18:{category:{index:{TOT_X_TBC:0}}},unit:{category:{index:{I25:0}}},geo:{category:{index:{EA:0}}},time:{category:{index:{'2026-09':0,'2026-10':1}}}},value:{0:104.2,1:105.3},status:{1:'p'}};
  eq(idx.parseHicp(JSON.stringify(j),{geo:'EA',base:2025,start:'2026-09',end:'2026-10',now}).map(r=>r.quality),['verified','provisional']);
  fail(()=>idx.parseHicp(JSON.stringify(j),{geo:'EA20',base:2025,start:'2026-09',end:'2026-10',now}),/WRONG_SERIES/);
+ const hc=require('../lib/market/coverage').checkHicpCoverage;
+ const hr=[{kind:'index',series_key:'HICP:EA:2015',source:'EUROSTAT',period:'2025-12',quality:'verified',unit:'I2015',value:'100'},{kind:'index',series_key:'HICP:EA:2025',source:'EUROSTAT',period:'2026-01',quality:'verified',unit:'I2025',value:'100.4'}];
+ eq(hc(hr,{start:'2025-12',end:'2026-01'}).ok,true);eq(hc(hr,{start:'2025-12',end:'2026-02'}).missing,['2026-02']);eq(hc(hr,{start:'2025-12',end:'2026-01',vintage:'first'}).covered,0);
+ eq(hc([...hr,{...hr[1],value:'100.5'}],{start:'2025-12',end:'2026-01'}).conflicts,['2026-01']);eq(hc([hr[0],{...hr[1],quality:'provisional'}],{start:'2025-12',end:'2026-01'}).provisional,['2026-01']);
  const months={'2025-12':{value:'121.5',base:2015,verified:true},'2026-01':{value:'100.4',base:2025,verified:true},'2026-06':{value:'102',base:2025,verified:true},'2026-07':{value:'103',base:2025,verified:true}};
  const series={months,base:2025,links:[{from:2015,to:2025,factor:'1.214',verified:true}]};
  const input={isin:'ITTEST',day:'2026-09-14',referenceDate:'2026-03-14',series};
