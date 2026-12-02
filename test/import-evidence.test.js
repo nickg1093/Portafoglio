@@ -34,6 +34,10 @@ const blocked=preflight(db,'2026-02-04');assert.equal(blocked.technicalPass,fals
 // 2000 opening - 1002 purchase + 215 after-tax sale = 1213.
 db.exec("INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(1,'2026-02-04','1213','Synthetic closing statement')");
 const ready=preflight(db,'2026-02-04');assert.equal(ready.technicalPass,true);assert.equal(ready.productionReady,false);assert.equal(ready.certified,false);
+const rel=require('../lib/production-release');
+const manifest={version:1,repo:'owner/portfolio-archive-production',origin:'https://portafoglio-production.onrender.com',cutoff:'2026-02-04',candidateSha256:'b'.repeat(64),workbookSha256:'a'.repeat(64),codeRevision:'c'.repeat(40),reviewedAt:now,evidence:Object.fromEntries(rel.EVIDENCE.map(k=>[k,'d'.repeat(64)]))};
+const releaseId=rel.record(db,manifest);assert.equal(rel.releaseId(manifest),releaseId);assert.deepEqual(rel.verify(db,{repo:manifest.repo,origin:manifest.origin,release:releaseId}),rel.validate(manifest));
+assert.throws(()=>rel.verify(db,{repo:manifest.repo,origin:manifest.origin,release:'e'.repeat(64)}),/MISMATCH/);assert.throws(()=>rel.record(db,manifest),/EXISTS/);
 db.exec("UPDATE account_balances SET balance='1214'");assert.equal(preflight(db,'2026-02-04').technicalPass,false);
 baseline.close();
 assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);db.close();
