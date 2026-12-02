@@ -112,3 +112,32 @@ jobs:
       - run: node test/custody-quality.test.js
       - run: node test/custody-api.test.js
       - run: node test/ui-responsive.test.js
+      # A reproducible, short-lived source-only snapshot for offline reconciliation.
+      # Never archive the workspace, node_modules, databases, exports or secrets.
+      - name: Package verified local reconciliation source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/portafoglio-local-source"
+          git archive --format=tar.gz --prefix=Portafoglio/ --output="$RUNNER_TEMP/portafoglio-local-source/portafoglio-source.tar.gz" "$GITHUB_SHA" -- lib db/migrations package.json package-lock.json tools/import_excel.py tools/stage_market.py tools/stage-custody.js tools/prepare_migration.py tools/reconcile_excel.py tools/reconcile_broker.py tools/broker_xlsx.py tools/prepare_reconciliation.py tools/prepare_cutover.py tools/enrich-imported-movements.js tools/reconcile-enrichment.js tools/reconcile-custody.js tools/preflight-production.js tools/custody-finance.js tools/custody-fiscal.js tools/custody-history.js tools/custody-quality.js tools/cash-batch.js tools/cash_statement.py
+          python3 - "$RUNNER_TEMP/portafoglio-local-source/portafoglio-source.tar.gz" <<'PY'
+          import sys, tarfile
+          from pathlib import PurePosixPath
+          with tarfile.open(sys.argv[1]) as archive:
+              for item in archive.getmembers():
+                  p = PurePosixPath(item.name)
+                  if item.isdir():
+                      continue
+                  if not item.isfile() or p.parts[0] != 'Portafoglio' or p.suffix not in {'.js', '.py', '.sql', '.json'} or '..' in p.parts:
+                      raise SystemExit('Unexpected source archive entry')
+          PY
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/portafoglio-local-source/revision.txt"
+          cd "$RUNNER_TEMP/portafoglio-local-source"
+          sha256sum portafoglio-source.tar.gz revision.txt > SHA256SUMS
+      - name: Upload source-only reconciliation package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: local-reconciliation-source-${{ github.sha }}
+          path: ${{ runner.temp }}/portafoglio-local-source/
+          if-no-files-found: error
+          retention-days: 1
