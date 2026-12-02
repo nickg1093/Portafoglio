@@ -98,10 +98,17 @@ def load_positions(path):
     if len(extracted)!=1:
         raise ValueError('POSITION_DATE')
     day=dt.datetime.strptime(extracted[0].split()[0],'%Y/%m/%d').date().isoformat()
-    rows={}
+    rows={};footers=[]
+    # These are independently labelled totals, not a cash balance.
+    headers=[x.partition(':')[2].strip() for x in meta if x.startswith('Valore portafoglio :')]
+    if len(headers)>1:
+        raise ValueError('POSITION_HEADER_TOTAL')
+    header_total=number(headers[0].removesuffix('€').strip(),True) if headers else None
     for line,r in raw:
         isin=r['Isin'].strip()
         if not isin and not r['Strumento'].strip() and not r['Ticker'].strip():
+            if r['Valore attuale'].strip():
+                footers.append(dict(line=line,value=number(r['Valore attuale'],True)))
             continue # export aggregate footer is not a security
         if not re.fullmatch(r'[A-Z0-9]{12}',isin) or isin in rows or r['Divisa']!='EUR':
             raise ValueError('POSITION_SCOPE')
@@ -110,7 +117,8 @@ def load_positions(path):
             value=number(r['Valore attuale'],True))
     if not rows:
         raise ValueError('POSITION_EMPTY')
-    return dict(account=account,day=day,rows=rows,sha256=digest,sheet=sheet)
+    return dict(account=account,day=day,rows=rows,sha256=digest,sheet=sheet,
+                headerTotal=header_total,footerTotals=footers)
 
 def archive_replay(file):
     # Use the same exact decimal ledger as the application, not floating-point
@@ -125,7 +133,7 @@ try{
  db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok'||
  db.prepare('PRAGMA foreign_key_check').get())throw Error('ARCHIVE_INTEGRITY');
  const movements=db.prepare('SELECT m.*,i.isin_held,mc.deposit_id FROM movements m LEFT JOIN instruments i ON i.id=m.instrument_id LEFT JOIN movement_custody mc ON mc.movement_id=m.id ORDER BY m.operation_date,m.sequence_no LIMIT 2001').all();
- const instruments=db.prepare('SELECT id,isin_held FROM instruments ORDER BY id LIMIT 101').all();
+ const instruments=db.prepare('SELECT id,isin_held,quotation FROM instruments ORDER BY id LIMIT 101').all();
  if(movements.length>2000||instruments.length>100||movements.some(m=>m.import_batch_id==null))throw Error('INITIAL_IMPORT_REQUIRED');
  const r=inspect(db);
  process.stdout.write(JSON.stringify({movements,instruments,calculations:r.calculations,positions:r.aggregate}));
@@ -158,6 +166,38 @@ def statement_cash_summary(statement, cutoff, duplicate_lines):
         byKind=[dict(kind=k,pending=p,**totals(rows)) for (k,p),rows in sorted(by_kind.items())],
         openingBalance=None,closingBalance=None,coverageConfirmed=False,
         certified=False,productionReady=False)
+
+def statement_valuation_evidence(archive, positions):
+    """Distinguish reported marks, raw quote arithmetic and portfolio totals."""
+    identities=collections.defaultdict(list)
+    for i in archive['instruments']:
+        identities[i['isin_held']].append(i)
+    evidence=[]
+    for isin,r in sorted(positions['rows'].items()):
+        matches=identities[isin]
+        unit=matches[0].get('quotation') if len(matches)==1 else None
+        item=dict(isin=isin,statementRow=r['line'],quantity=str(r['qty']),
+                  price=str(r['price']),reportedValue=str(r['value']),quotation=unit,
+                  quoteArithmeticValue=None,difference=None,status='review_required')
+        if unit in ('Unità','% nominale') and r['qty']>0 and r['price']>0:
+            raw=r['qty']*r['price']/(Decimal(100) if unit=='% nominale' else Decimal(1))
+            delta=r['value']-raw
+            item.update(quoteArithmeticValue=str(raw),difference=str(delta),
+                        status='arithmetic_match' if abs(delta)<=CENT else 'review_required')
+        # Even equality does not establish a clean/dirty, rateo, or index basis.
+        evidence.append(item)
+    row_total=sum((r['value'] for r in positions['rows'].values()),Decimal(0))
+    header=positions.get('headerTotal')
+    footers=positions.get('footerTotals',[])
+    footer=footers[0]['value'] if len(footers)==1 else None
+    def diff(a,b):
+        return None if a is None or b is None else str(a-b)
+    return dict(asOf=positions['day'],positions=evidence,rowTotal=str(row_total),
+        headerTotal=None if header is None else str(header),
+        footerTotals=[dict(row=f['line'],value=str(f['value'])) for f in footers],
+        rowTotalMinusFooter=diff(row_total,footer),headerMinusFooter=diff(header,footer),
+        headerMinusRowTotal=diff(header,row_total),footerAmbiguous=len(footers)>1,
+        valuationBasisConfirmed=False,liquidityInferred=False,certified=False,productionReady=False)
 
 def reconcile(archive, statement, positions):
     if statement['account']!=positions['account']:
@@ -459,6 +499,7 @@ def reconcile(archive, statement, positions):
     return dict(status='review_required',productionReady=False,certified=False,
         cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,accruedTaxSummary=accrued_summary,duplicateStatementRows=sorted(duplicate_lines),
         statementCashSummary=statement_cash_summary(statement,positions['day'],duplicate_lines),
+        statementValuationEvidence=statement_valuation_evidence(archive,positions),
         laterStatementOperations=later_groups,quantityBridge=dict(lastImportedMovement=last_day,scopeConfirmed=False,certified=False,blockerRows=sorted(set(blockers)),positions=quantity_bridge),
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
