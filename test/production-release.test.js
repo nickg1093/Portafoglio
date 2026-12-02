@@ -29,6 +29,27 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   const fiscal=require('../lib/custody-fiscal'),f=fiscal.list(db,{now}).certificates[0];
   assert.throws(()=>release.record(db,m),/PRODUCTION_PREFLIGHT/);
   fiscal.save(db,{action:'scope',id:f.relationshipId,relationshipFingerprint:f.relationshipFingerprint,snapshotFingerprint:f.snapshotFingerprint,revision:null,asOf:m.cutoff,losses:[],source:'Synthetic broker loss balance zero',reason:'Cutover',actor:'Synthetic',confirm:true},now);
+  // A standalone cash account with no movements cannot bypass the
+  // documentary mapping or pass on the strength of a closing observation
+  // when its opening balance is dated after the candidate cutoff.
+  const preflight=require('../tools/preflight-production');
+  const accountCheck=()=>preflight.inspect(db,m.cutoff).checks.find(x=>x.id==='cash-balance-reconciliation');
+  assert.equal(accountCheck().status,'pass');
+  db.exec("INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(2,'Standalone synthetic','EUR','25','2026-11-30'); INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(2,'2026-11-30','25','Synthetic independent closing statement')");
+  let cashCheck=accountCheck();
+  assert.equal(cashCheck.status,'blocked');
+  assert.equal(cashCheck.accounts.find(a=>a.id===2).mapped,false);
+  db.exec("INSERT INTO cash_account_relationships VALUES(2,1,NULL,'Synthetic standalone account document')");
+  assert.equal(accountCheck().status,'pass');
+  db.exec("UPDATE accounts SET opening_date='2026-12-01' WHERE id=2");
+  cashCheck=accountCheck();
+  assert.equal(cashCheck.status,'blocked');
+  assert.equal(cashCheck.accounts.find(a=>a.id===2).opening,false);
+  assert.equal(cashCheck.accounts.find(a=>a.id===2).calculated,false);
+  db.exec("UPDATE accounts SET opening_date='2026-11-30' WHERE id=2");
+  assert.equal(accountCheck().status,'pass');
+  db.exec("DELETE FROM account_balances WHERE account_id=2; DELETE FROM cash_account_relationships WHERE account_id=2; DELETE FROM accounts WHERE id=2");
+  assert.equal(accountCheck().status,'pass');
   db.close();db=null;
   m.candidateSha256=hash(src);
   // Only the synthetic test temporarily removes the runner marker to exercise
