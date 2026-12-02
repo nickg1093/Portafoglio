@@ -436,7 +436,7 @@ async function run(){
   await opPreview();await opConfirm('Liquidità');
   assert.equal(stageDb.prepare("SELECT count(*) n FROM movements WHERE operation LIKE 'Trasferimento %'").get().n,2);
   const oldObsCount=stageDb.prepare('SELECT count(*) n FROM account_balances').get().n,oldCashMoves=JSON.stringify(stageDb.prepare('SELECT * FROM movements ORDER BY id').all());
-  await ev('document.querySelector("[data-stage-action=op-new][data-kind=observation][data-id=2]").click()');
+  await ev('document.querySelector("[data-stage-action=op-new][data-kind=observation][data-id=\\\"2\\\"]").click()');
   assert.equal(await ev('document.querySelector("#stage-op-form").elements.accountId.value'),'2');
   await opFill({asOf:'30/11/2026',balance:'200,00',source:'Estratto sintetico di chiusura',reason:'Verifica saldo indipendente'});
   await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM account_balances').get().n,oldObsCount);
