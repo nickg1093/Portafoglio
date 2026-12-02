@@ -174,7 +174,7 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert len(tax_fields)==1 and tax_fields[0]['status']=='conflict' and 'value' not in tax_fields[0]
     assert not draft(duplicate_tax,duplicate_template)
     fee={**s['rows'][2],'line':420}
-    duplicate_fee=reconcile({**b,'movements':b['movements'][:1],'calculations':b['calculations'][:1]},
+    duplicate_fee=reconcile({**b,'movements':b['movements'][:1],'calculations':[dict(movementId=1,ctv='50',commission='1',gross='-51')]},
         {**s,'rows':[*s['rows'][:2],fee,{**fee,'line':421}]},h)
     assert duplicate_fee['movements'][0]['status']=='conflict'
     assert any(f['field']=='commission_eur' and f['status']=='conflict' and 'value' not in f for f in duplicate_fee['movements'][0]['fields'])
