@@ -53,5 +53,23 @@ apply(request(1,'Acquisto','1','10','2026-11-30','2026-12-02'));
 r=read();assert.equal(r.total,null);assert.equal(r.pendingSettlement.length,1);assert.equal(run(q).cash.after,null);
 db.exec('DELETE FROM market_observations');store.write([{...quote,period:'2026-11-27'}]);assert.equal(read().securities.value,null);
 db.exec('DELETE FROM market_observations');store.write([{...quote,metadata:{priceType:'close',splitAdjustment:'adjusted'}}]);assert.equal(read().securities.value,null);
+// Test on a synthetic batch only; one bad row must roll back the entire lot.
+const doc={sha256:'a'.repeat(64),account:'Synthetic account',sheet:null,rows:[
+ {line:10,operation:'Versamento',date:'2026-10-01',settlementDate:'2026-10-01',amount:'30'},
+ {line:11,operation:'Imposta di bollo',date:'2026-10-02',settlementDate:'2026-09-30',amount:'4'}
+]};
+const batch={revision:li().revision,statementSha256:doc.sha256,statementAccount:doc.account,accountId:1,rows:[10,11],actor:'Synthetic',mappingEvidence:'Synthetic account mapping',reason:'Synthetic documentary import',confirmExternalFunding:true};
+const stable=snapshot();
+assert.throws(()=>cash.batchPreview(db,{...batch,confirmExternalFunding:false},doc,now),/perimetro/);
+assert.throws(()=>cash.batchPreview(db,{...batch,rows:[10,10]},doc,now),/Righe/);
+assert.throws(()=>cash.batchPreview(db,batch,{...doc,sha256:'b'.repeat(64)},now),/Estratto/);
+const invalid={...doc,rows:[doc.rows[0],{...doc.rows[1],amount:'0'}]};
+assert.throws(()=>cash.batchPreview(db,batch,invalid,now),/Importo/);assert.equal(snapshot(),stable);
+const preview=cash.batchPreview(db,batch,doc,now);assert.equal(preview.inserted.length,2);assert.equal(snapshot(),stable);
+assert.throws(()=>cash.batchCommit(db,batch,doc,'f'.repeat(64),later),/Conferma/);assert.equal(snapshot(),stable);
+cash.batchCommit(db,batch,doc,preview.approval,later);
+assert.equal(db.prepare("SELECT count(*) n FROM audit_log WHERE entity='cash_batch_row'").get().n,2);
+assert.throws(()=>cash.batchPreview(db,{...batch,revision:li().revision},doc,now),/già registrata/);
+assert.ok(li().events.filter(e=>preview.inserted.some(r=>r.id===e.id)).every(e=>!e.editable));
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');db.close();
 console.log('PASS: v3 cash atomic transfer and opening, custody valuation, shared simulation, independent cost, aggregate allocation, pending and stale guards, read-only scenario');
