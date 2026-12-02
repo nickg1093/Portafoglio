@@ -152,6 +152,32 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert archive['movements'][0]['operation_date']=='2024-06-10'
     other=inc(302,'2024-06-10','Cedola obb.','20','','P22')
     assert reconcile(archive,{**ss,'rows':[*ss['rows'],other]},h)['movements'][0]['status']=='ambiguous'
+    # Identical historical fills cannot manufacture a valid quantity or cash
+    # match, and duplicate withholding must not become a proposed tax amount.
+    fill={**s['rows'][0],'line':400}
+    fill_duplicate={**fill,'line':401}
+    duplicate_archive={**a,'movements':[m(10,'Acquisto','2024-01-02','4')],
+        'calculations':[c(10,'40','0')]}
+    duplicates=reconcile(duplicate_archive,{**s,'rows':[fill,fill_duplicate]},h)
+    assert duplicates['duplicateStatementRows']==[400,401]
+    assert duplicates['movements'][0]['status']=='conflict'
+    assert any(f['field']=='statement_rows' and f['status']=='conflict' for f in duplicates['movements'][0]['fields'])
+    duplicate_template={'rows':[dict(movementId=10,revision='synthetic',settlementDate=None,actualTax=None)]}
+    assert not draft(duplicates,duplicate_template)
+    coupon=inc(410,'2024-06-01','Cedola obb.','20','R','P10')
+    tax=inc(411,'2024-06-01','Rit.cedola obb.','-2.5','R','P11')
+    duplicate_income={**income_archive,'movements':income_archive['movements'][:1],'calculations':income_archive['calculations'][:1]}
+    duplicate_tax=reconcile(duplicate_income,{**s,'rows':[coupon,tax,{**tax,'line':412}]},h)
+    assert duplicate_tax['duplicateStatementRows']==[411,412]
+    assert duplicate_tax['movements'][0]['status']=='conflict'
+    tax_fields=[f for f in duplicate_tax['movements'][0]['fields'] if f['field']=='actual_tax_eur']
+    assert len(tax_fields)==1 and tax_fields[0]['status']=='conflict' and 'value' not in tax_fields[0]
+    assert not draft(duplicate_tax,duplicate_template)
+    fee={**s['rows'][2],'line':420}
+    duplicate_fee=reconcile({**b,'movements':b['movements'][:1],'calculations':b['calculations'][:1]},
+        {**s,'rows':[*s['rows'][:2],fee,{**fee,'line':421}]},h)
+    assert duplicate_fee['movements'][0]['status']=='conflict'
+    assert any(f['field']=='commission_eur' and f['status']=='conflict' and 'value' not in f for f in duplicate_fee['movements'][0]['fields'])
     try:
         reconcile(a,s,{**h,'account':'other'})
         raise AssertionError('different account accepted')
