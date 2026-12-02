@@ -10,7 +10,7 @@ apply(request(1,'Acquisto','10','10','2026-01-05'));apply(request(2,'Acquisto','
 const store=createStore(db),quote={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',unit:'unit',fetched_at:'2026-11-30T20:00:00Z',quality:'verified',metadata:{priceType:'close',splitAdjustment:'raw'},period:'2026-11-30',value:'30'};
 store.write([quote]);
 const read=()=>summary(db,{now}),li=()=>cash.list(db,{now});
-const snapshot=()=>JSON.stringify(['accounts','movements','movement_custody','cash_account_relationships','audit_log','market_observations'].map(t=>db.prepare('SELECT * FROM '+t).all()));
+const snapshot=()=>JSON.stringify(['accounts','movements','movement_custody','cash_account_relationships','account_balances','audit_log','market_observations'].map(t=>db.prepare('SELECT * FROM '+t).all()));
 let r=read();assert.equal(r.positions.length,2);assert.equal(r.aggregate.length,1);assert.equal(r.aggregate[0].quantity,'15');assert.equal(r.securities.value,'450');assert.equal(r.securities.cost,'200');assert.equal(r.total,'1750');assert.equal(r.performance,null);assert.equal(r.tax,null);
 const b={revision:li().revision,actor:'Operatore sintetico',source:'Estratto conto',reason:'Giroconto documentato',request:{action:'event',operation:'Trasferimento interno',date:'2026-11-30',accountId:1,destinationId:2,amount:'50'}};
 const old=snapshot(),p=cash.preview(db,b,now);assert.equal(snapshot(),old);assert.equal(p.after.accounts.find(a=>a.id===1).value,'850');assert.equal(p.after.accounts.find(a=>a.id===2).value,'450');assert.equal(p.after.value,'1300');
@@ -26,6 +26,22 @@ const revert={...correction,revision:li().revision,request:{...correction.reques
 cash.commit(db,revert,cash.preview(db,revert,now).approval,later);assert.equal(li().liquidity.accounts.find(a=>a.id===1).value,'850');
 const newAccount={revision:li().revision,actor:b.actor,source:b.source,reason:'Apertura documentata',intermediaryId:1,fiscalRelationshipId:1,request:{action:'account',name:'C',openingBalance:'200',openingDate:'2026-11-30'}};
 const ap=cash.preview(db,newAccount,now);cash.commit(db,newAccount,ap.approval,later);assert.equal(db.prepare('SELECT intermediary_id FROM cash_account_relationships WHERE account_id=?').get(ap.id).intermediary_id,1);assert.equal(read().total,'1950');
+// Documented observation: append-only, rollback-only preview, no changes
+// to holdings or cash movements; differences remain visible, not plugs.
+const obs={revision:li().revision,actor:b.actor,source:'Synthetic independent closing statement',reason:'Closing balance check',request:{action:'observation',accountId:1,asOf:'2026-12-01',balance:'850.00'}};
+const obsBefore=snapshot(),op=cash.preview(db,obs,now);
+assert.equal(snapshot(),obsBefore);assert.equal(op.observation.balance,'850');assert.equal(op.after.accounts[0].value,'850');
+assert.throws(()=>cash.commit(db,obs,'f'.repeat(64),later),/Conferma/);assert.equal(snapshot(),obsBefore);
+cash.commit(db,obs,op.approval,later);assert.equal(li().liquidity.accounts[0].observation.balance,'850');assert.equal(read().total,'1950');
+assert.throws(()=>cash.preview(db,{...obs,revision:li().revision},now),/già registrata/);
+const mismatch={...obs,revision:li().revision,source:'Synthetic statement discrepancy',request:{...obs.request,balance:'851'}};
+const mp=cash.preview(db,mismatch,now);assert.equal(mp.after.accounts[0].status,'conflict');assert.equal(mp.after.value,null);
+cash.commit(db,mismatch,mp.approval,later);
+const corrected={...obs,revision:li().revision,source:'Synthetic corrected closing statement'};
+cash.commit(db,corrected,cash.preview(db,corrected,now).approval,later);
+assert.equal(db.prepare('SELECT count(*) n FROM account_balances').get().n,3);
+assert.equal(read().total,'1950');
+assert.throws(()=>cash.preview(db,{...obs,revision:li().revision,request:{...obs.request,asOf:'2026-12-02'}},now),/futura/);
 const q={instrumentId:1,depositId:1,accountId:1,operation:'Vendita',settlementDate:'2026-12-03',quantity:'2',price:'30',commission:'0',tobin:'0',fiscal:{mode:'amount',tax:'0',source:'Scenario'}};
 const run=b=>sim.simulateCustody(db,b,{now}),frozen=snapshot();db.exec('PRAGMA query_only=ON');
 r=run(q);assert.equal(r.positionBefore.qty,'10');assert.equal(r.positionAfter.qty,'8');assert.equal(r.calculation.realized,'40');assert.equal(r.cash.after,'910');assert.equal(r.allocation.before,'450');assert.equal(r.allocation.after,'390');
