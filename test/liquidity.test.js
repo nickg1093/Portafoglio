@@ -35,5 +35,23 @@ assert.equal(p.groups.portfolio.net.profit,'6.4');
 assert.equal(querySummary(db,{now}).liquidity.value,'1256.4');
 save({action:'event',operation:'Interessi conto',date:'2026-02-05',accountId:a.id,amount:'10'});
 assert.equal(read().liquidity.value,null);assert.equal(read().liquidity.accounts[0].partial,'956.4');
+// A January posting with December value date is not in the booked
+// closing balance of December, nor may it disappear after that opening.
+const c=save({action:'account',name:'C',openingBalance:'100',openingDate:'2025-12-31'});
+const duty={action:'event',operation:'Imposta di bollo',date:'2026-01-12',settlementDate:'2025-12-31',accountId:c.id,amount:'4',reason:'Synthetic statement with earlier value date'};
+const stamp=save(duty);
+const cashAt=day=>cash.list(db,{now,asOf:day}).liquidity.accounts.find(x=>x.id===c.id);
+assert.equal(cashAt('2025-12-31').value,'100');
+assert.equal(cashAt('2026-01-11').value,'100');
+assert.equal(cashAt('2026-01-12').value,'96');
+const recorded=read().events.find(e=>e.id===stamp.id);
+assert.equal(recorded.settlementDate,'2025-12-31');assert.equal(recorded.cashDate,'2026-01-12');
+assert.throws(()=>save({...duty,settlementDate:null,id:stamp.id,revision:recorded.revision}),/data valuta/);
+assert.throws(()=>save({...duty,operation:'Versamento',amount:'7'}),/soltanto per il bollo/);
+assert.throws(()=>save({...duty,amount:'7',reason:null}),/Motivazione/);
+assert.throws(()=>save({...transfer,settlementDate:'2026-01-06'}),/date differenti/);
+const delayed=save({action:'event',operation:'Versamento',date:'2026-01-14',settlementDate:'2026-01-16',accountId:c.id,amount:'10',reason:'Synthetic delayed settlement'});
+assert.equal(cashAt('2026-01-15').value,'96');assert.equal(cashAt('2026-01-16').value,'106');
+assert.equal(read().events.find(e=>e.id===delayed.id).cashDate,'2026-01-16');
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
 db.close();console.log('PASS: accounts, atomic internal transfers, corrections, duplicates, actual taxes, unknown balances, portfolio external flows and summary reconciliation');

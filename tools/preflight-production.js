@@ -27,7 +27,7 @@ function inspect(db,cutoff){
  add('actual-cash-flows',!unknownTax.length,{unknownTax});
  const accounts=r.liquidity.accounts.map(a=>{
   const opening=a.openingBalance!=null&&a.openingDate!=null;
-  const observed=a.observation?.as_of_date===cutoff&&typeof a.observation.source==='string'&&a.observation.source.trim().length>0;
+  const observed=a.observation?.as_of_date===cutoff&&a.observation.import_batch_id===null&&typeof a.observation.source==='string'&&a.observation.source.trim().length>0;
   const value=normalize(a.value),balance=normalize(a.observation?.balance);
   return {id:a.id,status:opening&&observed&&value!==null&&balance!==null&&value===balance&&!a.issues.length?'pass':'blocked',
    opening,observed,calculated:a.value!=null,issues:a.issues.length};
