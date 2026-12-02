@@ -44,7 +44,14 @@ def read_export(path, header):
     raw = Path(path).read_bytes()
     if len(raw)>8*1024*1024:
         raise ValueError('EXPORT_TOO_LARGE')
-    rows = list(csv.reader(io.StringIO(raw.decode('utf-8-sig')), delimiter=';', strict=True))
+    if Path(path).suffix.lower()=='.xlsx':
+        from broker_xlsx import read_rows
+        rows,sheet=read_rows(raw,header)
+    elif Path(path).suffix.lower()=='.csv':
+        rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig')),delimiter=';',strict=True))
+        sheet=None
+    else:
+        raise ValueError('EXPORT_FORMAT_UNSUPPORTED')
     starts = [i for i,r in enumerate(rows) if r and r[0]==header]
     if len(starts)!=1:
         raise ValueError('EXPORT_HEADER')
@@ -63,10 +70,10 @@ def read_export(path, header):
         if len(r)!=len(fields):
             raise ValueError('EXPORT_COLUMNS')
         data.append((line, dict(zip(fields,r))))
-    return account[0],meta,data,hashlib.sha256(raw).hexdigest()
+    return account[0],meta,data,hashlib.sha256(raw).hexdigest(),sheet
 
 def load_movements(path):
-    account,meta,raw,digest=read_export(path,'Data operazione')
+    account,meta,raw,digest,sheet=read_export(path,'Data operazione')
     start=[civil(x.partition(':')[2]) for x in meta if x.startswith('Dal :')]
     end=[civil(x.partition(':')[2]) for x in meta if x.startswith('al :')]
     if len(start)!=1 or len(end)!=1 or start[0]>end[0] or len(raw)>=3000:
@@ -82,10 +89,10 @@ def load_movements(path):
         rows.append(dict(line=line,day=day,value_date=val,kind=r['Tipo operazione'].strip(),
             isin=isin,qty=number(r['Quantità'],True),cash=number(r['Importo euro'],True),
             order=r['Riferimento ordine'].strip(),protocol=r['Protocollo'].strip()))
-    return dict(account=account,start=start[0],end=end[0],rows=rows,sha256=digest)
+    return dict(account=account,start=start[0],end=end[0],rows=rows,sha256=digest,sheet=sheet)
 
 def load_positions(path):
-    account,meta,raw,digest=read_export(path,'Strumento')
+    account,meta,raw,digest,sheet=read_export(path,'Strumento')
     extracted=[x.partition(':')[2].strip() for x in meta if x.startswith('Data estrazione :')]
     if len(extracted)!=1:
         raise ValueError('POSITION_DATE')
@@ -102,7 +109,7 @@ def load_positions(path):
             value=number(r['Valore attuale'],True))
     if not rows:
         raise ValueError('POSITION_EMPTY')
-    return dict(account=account,day=day,rows=rows,sha256=digest)
+    return dict(account=account,day=day,rows=rows,sha256=digest,sheet=sheet)
 
 def archive_replay(file):
     # Use the same exact decimal ledger as the application, not floating-point
@@ -216,7 +223,7 @@ def reconcile(archive, statement, positions):
             fees=[r for r in linked if r['kind']=='Commissioni' and r['cash']<0]
             if tax:
                 amount=-sum((r['cash'] for r in tax),Decimal(0))
-                fields.append(dict(field='actual_tax_eur',status='conflict' if m['actual_tax_eur'] is not None and number(m['actual_tax_eur'])!=amount else 'documented_candidate',value=str(amount),rows=[r['line'] for r in tax]))
+                fields.append(dict(field='actual_tax_eur',status='documented_candidate' if m['actual_tax_eur'] is None else 'consistent' if number(m['actual_tax_eur'])==amount else 'conflict',value=str(amount),rows=[r['line'] for r in tax]))
                 used.update(r['line'] for r in tax)
             if fees:
                 amount=-sum((r['cash'] for r in fees),Decimal(0))
@@ -267,7 +274,7 @@ def reconcile(archive, statement, positions):
     return dict(status='review_required',productionReady=False,certified=False,
         cashEvidence=cash_evidence,
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
-                   positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed'),
+                   positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
         counts=dict(movements=len(result),statementRows=len(statement['rows']),positions=len(pos),cashEvidence=len(cash_evidence),movementStatuses=dict(collections.Counter(r['status'] for r in result)),positionStatuses=dict(collections.Counter(r['status'] for r in pos))),
         movements=result,positions=pos,unlinkedStatementRows=[dict(line=r['line'],kind=r['kind'],day=r['day'],isin=r['isin']) for r in statement['rows'] if r['line'] not in used],
         independentEvidenceRequired=['account/deposit mappings','opening and closing cash balances','tax loss certificates','historical statements outside coverage','review of all ambiguous matches and cost differences'])

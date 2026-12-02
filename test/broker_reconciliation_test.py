@@ -5,6 +5,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from reconcile_broker import load_movements,load_positions,reconcile
 from prepare_reconciliation import draft
 from decimal import Decimal
+import csv
+import zipfile
+from xml.etree import ElementTree as ET
+from import_excel import NS,REL
 
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'mov.csv'; q=Path(d)/'pos.csv'
@@ -25,6 +29,44 @@ Strumento;Ticker;Isin;Prezzo;Trend %;Quantita;Valore di carico;Valore attuale;Ga
 Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
 """,encoding='utf-8')
     s=load_movements(p); h=load_positions(q)
+    def xlsx(source,dest,number_cell=None,formula_cell=None):
+        wb=ET.Element(NS+'workbook')
+        sh=ET.SubElement(wb,NS+'sheets')
+        ET.SubElement(sh,NS+'sheet',{'name':'Evidence','sheetId':'1',REL+'id':'rId1'})
+        rels=ET.Element('Relationships')
+        ET.SubElement(rels,'Relationship',{'Id':'rId1','Target':'worksheets/sheet1.xml'})
+        ws=ET.Element(NS+'worksheet'); sd=ET.SubElement(ws,NS+'sheetData')
+        with source.open(encoding='utf-8') as f:
+            for n,vals in enumerate(csv.reader(f,delimiter=';'),1):
+                row=ET.SubElement(sd,NS+'row',{'r':str(n)})
+                for i,v in enumerate(vals):
+                    if v=='':
+                        continue
+                    ref=chr(65+i)+str(n)
+                    c=ET.SubElement(row,NS+'c',{'r':ref})
+                    if ref==number_cell:
+                        ET.SubElement(c,NS+'v').text=v.replace(',','.')
+                    else:
+                        c.set('t','inlineStr')
+                        ET.SubElement(ET.SubElement(c,NS+'is'),NS+'t').text=v
+                    if ref==formula_cell:
+                        ET.SubElement(c,NS+'f').text='1'
+        with zipfile.ZipFile(dest,'w') as z:
+            for name,obj in [('xl/workbook.xml',wb),('xl/_rels/workbook.xml.rels',rels),('xl/worksheets/sheet1.xml',ws)]:
+                z.writestr(name,ET.tostring(obj))
+    xp,xq=Path(d)/'mov.xlsx',Path(d)/'pos.xlsx'
+    xlsx(p,xp,number_cell='I9')
+    xlsx(q,xq,number_cell='G4')
+    xs,xh=load_movements(xp),load_positions(xq)
+    assert xs['rows']==s['rows'] and xh['rows']==h['rows']
+    assert xs['sheet']==xh['sheet']=='Evidence' and xs['sha256']!=s['sha256']
+    invalid=Path(d)/'formula.xlsx'
+    xlsx(p,invalid,formula_cell='I5')
+    try:
+        load_movements(invalid)
+        raise AssertionError('formula accepted')
+    except ValueError as e:
+        assert str(e)=='XLSX_FORMULA_OR_REFERENCE'
     def m(id,op,day,qty):
         return dict(id=id,source_row=id+5,isin_held='XX0000000001',operation=op,operation_date=day,quantity=qty,settlement_date=None,account_id=None,actual_tax_eur=None)
     def c(id,ctv,fee):
@@ -32,6 +74,10 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     a=dict(movements=[m(1,'Acquisto','2024-01-02','5'),m(2,'Vendita','2024-02-03','1'),m(3,'Acquisto','2023-01-01','1')],calculations=[c(1,'50','1'),c(2,'12','0'),c(3,'10','0')],instruments=[dict(id=1,isin_held='XX0000000001')],positions=[dict(id=1,qty='4',cost='40')])
     r=reconcile(a,s,h)
     assert r['counts']['movementStatuses']=={'candidate':2,'outside_statement':1}
+    a['movements'][1]['actual_tax_eur']='0.5'
+    existing=reconcile(a,xs,xh)
+    assert any(f['field']=='actual_tax_eur' and f['status']=='consistent' for f in existing['movements'][1]['fields'])
+    a['movements'][1]['actual_tax_eur']=None
     assert r['movements'][0]['match']['statementRows']==[5,6]
     template={'rows':[dict(movementId=i,revision='synthetic',settlementDate=None,actualTax=None) for i in (1,2,3)]}
     candidates=draft(r,template)
