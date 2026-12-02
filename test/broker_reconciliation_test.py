@@ -74,6 +74,35 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     a=dict(movements=[m(1,'Acquisto','2024-01-02','5'),m(2,'Vendita','2024-02-03','1'),m(3,'Acquisto','2023-01-01','1')],calculations=[c(1,'50','1'),c(2,'12','0'),c(3,'10','0')],instruments=[dict(id=1,isin_held='XX0000000001')],positions=[dict(id=1,qty='4',cost='40')])
     r=reconcile(a,s,h)
     assert r['counts']['movementStatuses']=={'candidate':2,'outside_statement':1}
+    # A reported mark is not necessarily raw quoted price times quantity.
+    # Preserve the three independently labelled totals, without inferring cash.
+    qv=Path(d)/'valuation.csv'
+    qv.write_text(q.read_text(encoding='utf-8').replace('Strumento;Ticker;', 'Valore portafoglio : 50,75€;;;;;;;;;;;;;;\nStrumento;Ticker;').replace(
+        'Synthetic;TEST;XX0000000001;12;0;4;40;48;', 'Synthetic;TEST;XX0000000001;12;0;4;40;50;')
+        +';;;;;;40;50;;;;;;;\n',encoding='utf-8')
+    v=load_positions(qv)
+    valarchive={**a,'instruments':[dict(id=1,isin_held='XX0000000001',quotation='Unità')]}
+    ev=reconcile(valarchive,s,v)['statementValuationEvidence']
+    assert ev['positions'][0]['quoteArithmeticValue']=='48'
+    assert ev['positions'][0]['reportedValue']=='50'
+    assert ev['positions'][0]['difference']=='2'
+    assert ev['positions'][0]['status']=='review_required'
+    assert ev['rowTotal']=='50' and ev['headerTotal']=='50.75'
+    assert ev['rowTotalMinusFooter']=='0' and ev['headerMinusFooter']=='0.75'
+    assert ev['liquidityInferred'] is False and ev['valuationBasisConfirmed'] is False
+    assert ev['productionReady'] is False and ev['certified'] is False
+    clean=reconcile(valarchive,s,h)['statementValuationEvidence']
+    assert clean['positions'][0]['status']=='arithmetic_match'
+    assert clean['headerMinusFooter'] is None
+    assert clean['valuationBasisConfirmed'] is False
+    bond={**valarchive,'instruments':[dict(id=1,isin_held='XX0000000001',quotation='% nominale')]}
+    bondpos={**h,'rows':{'XX0000000001':{**h['rows']['XX0000000001'],'qty':Decimal('1000'),'price':Decimal('101.15'),'value':Decimal('1025.31')}}}
+    bondresult=reconcile(bond,s,bondpos)['statementValuationEvidence']['positions'][0]
+    assert bondresult['quoteArithmeticValue']=='1011.50' and bondresult['difference']=='13.81'
+    assert reconcile(a,s,h)['statementValuationEvidence']['positions'][0]['quoteArithmeticValue'] is None
+    ambiguous=reconcile(valarchive,s,{**v,'footerTotals':v['footerTotals']*2})['statementValuationEvidence']
+    assert ambiguous['footerAmbiguous'] is True and ambiguous['headerMinusFooter'] is None
+
     a['movements'][1]['actual_tax_eur']='0.5'
     existing=reconcile(a,xs,xh)
     assert any(f['field']=='actual_tax_eur' and f['status']=='consistent' for f in existing['movements'][1]['fields'])
