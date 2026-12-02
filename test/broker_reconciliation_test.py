@@ -201,6 +201,32 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
         {**s,'rows':[*s['rows'][:2],fee,{**fee,'line':421}]},h)
     assert duplicate_fee['movements'][0]['status']=='conflict'
     assert any(f['field']=='commission_eur' and f['status']=='conflict' and 'value' not in f for f in duplicate_fee['movements'][0]['fields'])
+    # A single commission cannot support two trade groups even if each
+    # individual quantity and principal matches. The opposite trade may
+    # also be absent from the imported history.
+    buy={**s['rows'][0],'line':430,'qty':Decimal(2),'cash':Decimal('-20'),'order':'SHARED'}
+    sell={**buy,'line':431,'kind':'Vendita','qty':Decimal(1),'cash':Decimal('12')}
+    shared_fee={**buy,'line':432,'kind':'Commissioni','qty':Decimal(0),'cash':Decimal('-1')}
+    shared_statement={**s,'rows':[buy,sell,shared_fee]}
+    shared_archive={**a,'movements':[m(10,'Acquisto','2024-01-02','2'),m(11,'Vendita','2024-01-02','1')],
+        'calculations':[dict(movementId=10,ctv='20',commission='1',gross='-21'),
+                        dict(movementId=11,ctv='12',commission='1',gross='11')]}
+    shared=reconcile(shared_archive,shared_statement,h)
+    assert [r['status'] for r in shared['movements']]==['conflict','conflict']
+    for item in shared['movements']:
+        fields={f['field']:f for f in item['fields']}
+        assert fields['commission_eur']['status']=='conflict'
+        assert fields['commission_eur']['rows']==[432]
+        assert 'value' not in fields['commission_eur']
+        assert 'difference' not in fields['gross_cash_eur']
+    assert 432 in [r['line'] for r in shared['unlinkedStatementRows']]
+    assert not draft(shared,{'rows':[dict(movementId=i,revision='synthetic',settlementDate=None,actualTax=None) for i in (10,11)]})
+    incomplete=reconcile({**shared_archive,'movements':shared_archive['movements'][:1],
+        'calculations':shared_archive['calculations'][:1]},shared_statement,h)
+    assert incomplete['movements'][0]['status']=='conflict'
+    distinct=reconcile(shared_archive,{**shared_statement,'rows':[buy,{**sell,'order':'OTHER'},shared_fee]},h)
+    assert distinct['movements'][0]['status']=='candidate'
+    assert any(f['field']=='commission_eur' and f['status']=='consistent' for f in distinct['movements'][0]['fields'])
     try:
         reconcile(a,s,{**h,'account':'other'})
         raise AssertionError('different account accepted')
