@@ -355,17 +355,42 @@ def reconcile(archive, statement, positions):
     # of the purchase or coupon. A reused reference alone cannot establish
     # their economic allocation. Preserve sign, date and document row.
     accrued_tax=[]
+    protocol_counts=collections.Counter(r['protocol'] for r in statement['rows'] if r['kind']==ACCRUED_TAX and r['protocol'])
     for r in statement['rows']:
         if r['kind']!=ACCRUED_TAX:
             continue
         if not r['isin'] or r['qty']!=0 or r['cash']==0:
             raise ValueError('ACCRUED_TAX_SCOPE')
-        same_reference=[x['line'] for x in statement['rows'] if r['order'] and x['order']==r['order'] and x['isin']==r['isin'] and x['kind'] in OPS]
+        related=[x for x in statement['rows'] if r['order'] and x['order']==r['order'] and x['isin']==r['isin'] and x['kind'] in OPS]
+        same_reference=[x['line'] for x in related]
+        exact=[x['line'] for x in related if x['day']==r['day'] and x['value_date']==r['value_date']]
+        candidates=[m['movementId'] for m in result if m['status']=='candidate' and m['match'] and
+                    set(m['match']['statementRows']) & set(exact)]
+        flags=[]
+        if r['line'] in duplicate_lines:
+            flags.append('duplicate_statement_row')
+        if not r['protocol']:
+            flags.append('missing_protocol')
+        elif protocol_counts[r['protocol']]>1:
+            flags.append('repeated_adjustment_protocol')
+        cash_day=max(r['day'],r['value_date'])
+        if cash_day>positions['day']:
+            flags.append('pending_settlement')
         accrued_tax.append(dict(statementRow=r['line'],isin=r['isin'],operationDate=r['day'],settlementDate=r['value_date'],
-            cashAmount=str(r['cash']),signedTaxAmount=str(-r['cash']),relatedReferenceRows=same_reference,
+            cashDate=cash_day,cashAmount=str(r['cash']),signedTaxAmount=str(-r['cash']),relatedReferenceRows=same_reference,
+            sameSettlementReferenceRows=exact,candidateMovementIds=candidates,flags=flags,
             status='review_required',document='accrued interest tax adjustment statement; confirm economic and cash allocation'))
+    # This is a subtotal of documented rows, not a balance, performance
+    # adjustment or authority to post. Do not aggregate conflicting exports.
+    accrued_blockers=[r['statementRow'] for r in accrued_tax if r['flags']]
+    accrued_amounts=[number(r['cashAmount']) for r in accrued_tax]
+    accrued_summary=dict(rowCount=len(accrued_tax),asOf=positions['day'],blockerRows=accrued_blockers,
+        creditTotal=None if accrued_blockers else str(sum((v for v in accrued_amounts if v>0),Decimal(0))),
+        debitTotal=None if accrued_blockers else str(-sum((v for v in accrued_amounts if v<0),Decimal(0))),
+        netCash=None if accrued_blockers else str(sum(accrued_amounts,Decimal(0))),
+        allocationConfirmed=False,certified=False,productionReady=False)
     return dict(status='review_required',productionReady=False,certified=False,
-        cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,duplicateStatementRows=sorted(duplicate_lines),
+        cashEvidence=cash_evidence,accruedTaxEvidence=accrued_tax,accruedTaxSummary=accrued_summary,duplicateStatementRows=sorted(duplicate_lines),
         laterStatementOperations=later_groups,quantityBridge=dict(lastImportedMovement=last_day,scopeConfirmed=False,certified=False,blockerRows=sorted(set(blockers)),positions=quantity_bridge),
         scope=dict(start=statement['start'],end=statement['end'],statementSha256=statement['sha256'],positionsSha256=positions['sha256'],
                    positionsComparison='portfolio_aggregate_vs_single_statement_scope_unconfirmed',statementSheet=statement.get('sheet'),positionsSheet=positions.get('sheet')),
