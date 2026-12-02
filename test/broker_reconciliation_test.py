@@ -93,6 +93,31 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     assert any(x['field']=='actual_tax_eur' and x['value']=='0.50' for x in r['movements'][1]['fields'])
     assert any(x['field']=='actual_tax_eur' and x['status']=='missing' for x in r['movements'][0]['fields'])
     assert r['positions'][0]['status']=='quantity_match'
+    position=r['positions'][0]
+    assert position['archivePositions']==[dict(instrumentId=1,quantity='4',cost='40')]
+    assert position['statementPosition']['quantity']=='4' and position['statementPosition']['cost']=='40'
+    assert position['statementPosition']['row']>0
+    assert position['costStatus']=='match' and position['scopeConfirmed'] is False
+    isin='XX0000000001'
+    def position_variant(**changes):
+        return {**h,'rows':{isin:{**h['rows'][isin],**changes}}}
+    different_qty=reconcile(a,s,position_variant(qty=Decimal('5')))['positions'][0]
+    assert different_qty['quantityDifference']=='-1'
+    assert different_qty['costDifference']=='0'
+    assert different_qty['costStatus']=='review_required'
+    assert different_qty['reviewReasons']==['quantity_difference']
+    different_cost=reconcile(a,s,position_variant(cost=Decimal('40.45')))['positions'][0]
+    assert different_cost['costDifference']=='-0.45' and different_cost['costStatus']=='review_required'
+    assert different_cost['reviewReasons']==['cost_difference']
+    missing_statement=reconcile(a,s,{**h,'rows':{}})['positions'][0]
+    assert missing_statement['statementPosition'] is None
+    assert missing_statement['reviewReasons']==['position_absent_from_statement']
+    assert 'costDifference' not in missing_statement
+    missing_archive=reconcile({**a,'positions':[]},s,h)['positions'][0]
+    assert missing_archive['archivePositions']==[]
+    assert missing_archive['reviewReasons']==['position_absent_from_archive']
+    assert 'quantityDifference' not in missing_archive
+
     assert len(r['cashEvidence'])==1 and r['cashEvidence'][0]['operation']=='Versamento' and r['cashEvidence'][0]['status']=='candidate_only'
     cash=r['statementCashSummary']
     assert cash['documentTotal']==dict(rowCount=6,creditTotal='112',debitTotal='51.50',netCash='60.50')
