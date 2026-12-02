@@ -35,6 +35,10 @@ def draft(report, template):
         m=byid[row['movementId']]
         if m['status']!='candidate' or not m['match']:
             continue
+        # Do not prefill enrichment for rows where Excel used value-date:
+        # operation-date chronology and fiscal attribution must be reviewed.
+        if m['match'].get('dateBasis')=='settlement_date':
+            continue
         proposals={}
         for f in m['fields']:
             name={'settlement_date':'settlementDate','actual_tax_eur':'actualTax'}.get(f['field'])

@@ -152,8 +152,13 @@ def reconcile(archive, statement, positions):
             if group:
                 groups[(r['day'],r['isin'],OPS[r['kind']],group)].append(r)
     by_day=collections.defaultdict(list)
+    by_value_date=collections.defaultdict(list)
     for k,rs in groups.items():
         by_day[k[:3]].append((k,rs))
+        if len({r['value_date'] for r in rs})==1:
+            val=rs[0]['value_date']
+            if val!=k[0]:
+                by_value_date[(val,k[1],k[2])].append((k,rs))
     # Cash settlement of a bond can include accrued interest in addition
     # to the principal. Fees explicitly tied to the same order are separate.
     # Preserve the match basis; a principal-only match is not a cash proof.
@@ -175,7 +180,13 @@ def reconcile(archive, statement, positions):
     for m in movements:
         mid=m['id']; c=calc[mid]
         possible=[]
-        for k,rs in by_day[(m['operation_date'],m['isin_held'],m['operation'])]:
+        lookup=(m['operation_date'],m['isin_held'],m['operation'])
+        # Historical workbooks sometimes use the settlement date instead of
+        # the trade/ex-dividend date. Only exact value-date, identity, amount
+        # and quantity candidates are considered; no arbitrary day window.
+        # Combine both sets before checking uniqueness, never prefer one
+        # when another distinct group also matches.
+        for k,rs in by_day[lookup]+by_value_date[lookup]:
             if len({r['value_date'] for r in rs})!=1:
                 continue
             cash=sum((r['cash'] for r in rs),Decimal(0))
@@ -202,8 +213,11 @@ def reconcile(archive, statement, positions):
             status='candidate'
             k,rs=ps[0]; used.update(r['line'] for r in rs)
             val=rs[0]['value_date']
-            matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val,
-                         basis=trade_basis(m,c,k,rs) if m['operation'] in TRADE else 'gross_income')
+            date_basis='operation_date' if k[0]==m['operation_date'] else 'settlement_date'
+            matched=dict(statementRows=[r['line'] for r in rs], settlementDate=val,statementOperationDate=k[0],
+                         dateBasis=date_basis,basis=trade_basis(m,c,k,rs) if m['operation'] in TRADE else 'gross_income')
+            if date_basis=='settlement_date':
+                fields.append(dict(field='operation_date',status='review_required',value=k[0],document='confirm workbook date convention; preserve original chronology'))
             if m['settlement_date'] is None:
                 fields.append(dict(field='settlement_date',status='documented_candidate',value=val))
             elif m['settlement_date']!=val:

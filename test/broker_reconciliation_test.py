@@ -133,6 +133,25 @@ Synthetic;TEST;XX0000000001;12;0;4;40;48;8;20;0;10;0;0;EUR
     pending=reconcile(roll_archive,{**ss,'rows':[*s['rows'],{**later,'value_date':'2025-01-02'}]},hh)
     assert pending['quantityBridge']['positions'][0]['status']=='review_required'
     assert 102 in [r['line'] for r in rr['unlinkedStatementRows']]
+    # Workbook date equals a distinct settlement date, not the bank's
+    # operation date. Keep the candidate and original date, but do not
+    # issue enrichment suggestions until chronology has been reviewed.
+    coupon=inc(300,'2024-06-07','Cedola obb.','20','','P20')
+    coupon['value_date']='2024-06-10'
+    withholding=inc(301,'2024-06-07','Rit.cedola obb.','-2.5','','P21')
+    withholding['value_date']='2024-06-10'
+    archive={**a,'movements':[m(10,'Cedola','2024-06-10',None)],'calculations':[c(10,'20','0')]}
+    ss={**s,'rows':[coupon,withholding]}
+    value_match=reconcile(archive,ss,h)
+    item=value_match['movements'][0]
+    assert item['status']=='candidate' and item['match']['dateBasis']=='settlement_date'
+    assert item['match']['statementOperationDate']=='2024-06-07'
+    assert any(f['field']=='operation_date' and f['status']=='review_required' for f in item['fields'])
+    assert any(f['field']=='actual_tax_eur' and f['value']=='2.5' for f in item['fields'])
+    assert not draft(value_match,{'rows':[dict(movementId=10,revision='synthetic',settlementDate=None,actualTax=None)]})
+    assert archive['movements'][0]['operation_date']=='2024-06-10'
+    other=inc(302,'2024-06-10','Cedola obb.','20','','P22')
+    assert reconcile(archive,{**ss,'rows':[*ss['rows'],other]},h)['movements'][0]['status']=='ambiguous'
     try:
         reconcile(a,s,{**h,'account':'other'})
         raise AssertionError('different account accepted')
