@@ -193,6 +193,23 @@ Synthetic;TEST;IE00B4L5Y983;110;0;8;801,6;880;78,4;0;0;100,2;0;0;EUR
         denied=d/'live-denied'
         assert subprocess.run([*cmd_dossier[:-1],str(denied)],capture_output=True,text=True,env={**local_env,'PORTAFOGLIO_DB':str(staged)}).returncode==1
         assert not denied.exists()
+        # One-command local preparation, from Excel to the full private dossier.
+        bundle=d/'cutover'
+        cmd_bundle=[sys.executable,str(ROOT/'tools/prepare_cutover.py'),str(xlsx),str(broker),str(positions),str(bundle)]
+        res=subprocess.run(cmd_bundle,capture_output=True,text=True,env=local_env)
+        assert res.returncode==0,res.stderr+res.stdout
+        bundle_report=json.loads(res.stdout)
+        assert bundle_report['sourceUnchanged'] and bundle_report['baselineUnchanged']
+        assert bundle_report['counts']['movements']==3 and not bundle_report['productionReady']
+        assert 'fiscal-loss-cutoff' in bundle_report['blockedChecks']
+        assert 'sourceHashes' not in bundle_report and 'archiveHashes' not in bundle_report
+        assert json.loads((bundle/'preflight.json').read_text())['productionReady'] is False
+        assert (bundle/'migration'/'staged-v3.db').is_file()
+        assert (bundle/'reconciliation'/'review-fields.json').is_file()
+        assert all(f.read_bytes()==b for f,b in before_dossier.items())
+        snap={str(f.relative_to(bundle)):f.read_bytes() for f in bundle.rglob('*') if f.is_file()}
+        assert subprocess.run(cmd_bundle,capture_output=True,text=True,env=local_env).returncode==1
+        assert snap=={str(f.relative_to(bundle)):f.read_bytes() for f in bundle.rglob('*') if f.is_file()}
         with closing(sqlite3.connect(original)) as db, db:
             db.execute("UPDATE movements SET price='101' WHERE id=1")
         result=reconcile(xlsx,original)

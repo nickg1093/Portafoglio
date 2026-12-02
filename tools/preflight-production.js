@@ -37,6 +37,8 @@ function inspect(db,cutoff){
  // balance is zero. Legacy Excel loss rows cannot authorize a v3 pool.
  // Historical tax bases before that snapshot can remain explicitly unresolved;
  // the independently documented closing pool is the new starting point.
+ const fiscalValidity=require('../lib/fiscal').validity(cutoff);
+ add('fiscal-validity',!['expired','unsupported'].includes(fiscalValidity.status),{through:fiscalValidity.through});
  const fiscal=require('../lib/custody-fiscal').project(db,cutoff);
  const fiscalScopes=fiscal.certificates.map(x=>({relationshipId:x.relationshipId,regime:x.regime,status:x.status,
   cutoffDocumented:x.certificate?.asOf===cutoff&&typeof x.certificate.source==='string'&&x.certificate.source.trim().length>0,

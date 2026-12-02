@@ -21,7 +21,8 @@ const dl=rows=>'<dl class="stage-dl">'+rows.map(([k,v])=>'<dt>'+E(k)+'</dt><dd>'
 const block=(title,body)=>'<section class="block"><h2>'+E(title)+'</h2>'+body+'</section>';
 const record=(title,body)=>'<div class="stage-record"><strong>'+E(title)+'</strong>'+body+'</div>';
 const btn=(label,action,attrs='')=>'<button type="button" class="btn" data-stage-action="'+E(action)+'" '+attrs+'>'+E(label)+'</button>';
-let banner='<div class="stage-banner"><strong>Ambiente di prova v3</strong><p>Archivio locale separato. Dati non riconciliati né certificati. Nessuna modifica al gestionale v2.</p></div>';
+const localBanner='<div class="stage-banner"><strong>Ambiente di prova v3</strong><p>Archivio locale separato. Dati non riconciliati né certificati. Nessuna modifica al gestionale v2.</p></div>';
+let banner=localBanner;
 const title=s=>'<div class="stage-head"><h1>'+E(s)+'</h1>'+btn('Aggiorna','reload')+'</div>';
 const get=(p,signal)=>PortfolioUI.request(API+p,{signal});
 const post=(p,b)=>PortfolioUI.request(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
@@ -141,7 +142,10 @@ async function load(){
  try{
   const s=await get('/status',signal),production=s.status==='production'&&s.productionReady===true&&s.capabilities?.hostedProduction===true&&!s.capabilities?.hostedPilot;
   if(s.schema!==3||!production&&(s.status!=='staging'||s.productionReady!==false||s.capabilities?.hostedProduction))throw Error('Archivio non verificato.');
+  banner=localBanner;
   if(s.capabilities?.hostedPilot||production){const m=s.market??{status:'disabled'},states={disabled:'Aggiornamento disattivato',not_started:'Aggiornamento in preparazione',ok:'Ultimo ciclo eseguito; verificare copertura e qualità',partial:'Aggiornamento o sincronizzazione della cache incompleti',unavailable:'Aggiornamento non disponibile',busy:'Aggiornamento in corso'};const observed=m.publishedAt||m.at;const at=observed&&Number.isFinite(Date.parse(observed))?new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Rome'}).format(new Date(observed)):null;banner='<div class="stage-banner"><strong>'+(production?'Archivio operativo':'Collaudo remoto — solo dati sintetici')+'</strong><p>'+(production?'Salvataggi cifrati. Verificare sempre gli esiti delle registrazioni e la qualità dei dati.':'Non inserire dati reali. Salvataggi cifrati su archivio separato; nessun collegamento con Excel.')+'</p><p>Dati di mercato: '+E(m.busy?'Aggiornamento in corso':states[m.status]??'Da verificare')+(at?' · '+E(at):'')+'</p></div>';}
+  const fv=s.fiscalValidity;
+  if(fv&&['expiring','expired','unsupported'].includes(fv.status)){const through=String(fv.through).split('-').reverse().join('/');banner+='<div class="stage-banner" role="status" data-fiscal-validity="'+E(fv.status)+'"><strong>'+(fv.status==='expiring'?'Verifica fiscale in scadenza':'Periodo fiscale non verificato')+'</strong><p>Regole validate fino al '+E(through)+'. '+(fv.status==='expiring'?'È necessario aggiornare la normativa prima del nuovo anno.':'Non utilizzare stime fiscali fuori dal periodo validato; consultare le evidenze effettive.')+'</p></div>';}
   if(section==='custodia'||section==='home'||operations.sections.includes(section)){const r=await get('/custody',signal);if(token!==generation)return;inventory=r;}
   const r=section==='dispositivi'?await get('/devices',signal):section==='home'?await get('/summary',signal):section==='qualita'?await get('/quality',signal):operations.sections.includes(section)?await get(operations.endpoint(section),signal):null;
   if(token!==generation)return;

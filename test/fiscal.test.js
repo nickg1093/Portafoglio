@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {replayFiscal,tobin,annualBollo,estimateImported}=require('../lib/fiscal');
+const {validity,replayFiscal,tobin,annualBollo,estimateImported}=require('../lib/fiscal');
 const c=(kind,basis,treatment='ordinary',whiteListShare)=>({kind,basis,treatment,whiteListShare});
 const e=(sequence,date,components,extra={})=>({sequence,date,components,scope:'A',...extra});
 const pool=(id='A',asOf='2025-12-31',losses=[])=>({id,asOf,losses,regime:'amministrato'});
@@ -13,7 +13,8 @@ r=replayFiscal([e(1,'2026-01-02',[],{unresolved:true}),e(2,'2026-01-03',[c('othe
 r=replayFiscal([e(1,'2026-01-02',[c('other','-100','fund','1')]),e(2,'2026-01-03',[c('adjustment','-10','public')])],[pool()]);assert.equal(r.rows[0].created,'48.08');assert.equal(r.rows[1].estimated,'-1.25');
 assert.equal(tobin({date:'2025-12-31',taxable:true,market:'regulated',netBase:'1000'}),'1');assert.equal(tobin({date:'2026-01-01',taxable:true,market:'regulated',netBase:'1000'}),'2');assert.equal(tobin({date:'2026-01-01',taxable:true,market:'otc',netBase:'1000'}),'4');assert.equal(tobin({date:'2026-01-01',taxable:false}),'0');assert.equal(tobin({date:'2026-01-01',taxable:null}),null);
 assert.throws(()=>replayFiscal([e(1,'2026-02-30',[])]),/Data/);assert.throws(()=>replayFiscal([e(1,'2027-01-01',[])]),/Periodo/);assert.throws(()=>replayFiscal([e(1,'2026-01-02',[c('capital','100','fund','1.1')])]),/white list/);assert.throws(()=>replayFiscal([e(1,'2026-01-02',[c('capital',100)])]),/decimale/);assert.throws(()=>replayFiscal([e(1,'2026-01-02',[]),e(1,'2026-01-02',[])]),/Ordine/);assert.throws(()=>replayFiscal([],[pool('A','2025-12-31',[{year:2020,remaining:'10'}])]),/Anno/);
-console.log('PASS: fiscal synthetic scenarios');
+assert.equal(validity('2026-11-30').status,'valid');assert.equal(validity('2026-12-01').status,'expiring');assert.equal(validity('2026-12-31').daysRemaining,0);assert.equal(validity('2027-01-01').status,'expired');assert.equal(validity('2020-12-31').status,'unsupported');assert.throws(()=>validity('2026-02-30'),/Data/);
+console.log('PASS: fiscal synthetic scenarios and verified-period boundary');
 assert.equal(annualBollo({date:'2026-12-31',kind:'securities',value:'100000'}),'200');
 assert.equal(annualBollo({date:'2026-12-31',kind:'currentAccount',groupAverage:'5000',accountAverage:'5000'}),'0');
 assert.equal(annualBollo({date:'2026-12-31',kind:'currentAccount',groupAverage:'5000.01',accountAverage:'3000'}),'34.2');
