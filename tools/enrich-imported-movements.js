@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),{openStaged}=require('./cu
 function main(args){
  if(process.env.RENDER||process.env.GITHUB_ACTIONS)throw Error('LOCAL_ONLY');
  const [action,file,input,approval]=args;
- if(!['template','preview','commit'].includes(action)||!file||!input||args.length!==(action==='commit'?4:3))throw Error('USAGE');
+ if(!['template','review','preview','commit'].includes(action)||!file||!input||args.length!==(action==='commit'?4:3))throw Error('USAGE');
  const root=path.resolve(__dirname,'..'),dbPath=fs.realpathSync(file),dst=path.resolve(input);
  if(dbPath===root||dbPath.startsWith(root+path.sep)||dst===root||dst.startsWith(root+path.sep))throw Error('PRIVATE_DIRECTORY_REQUIRED');
  const db=openStaged(dbPath,action==='commit');
@@ -19,6 +19,7 @@ function main(args){
   }
   const st=fs.lstatSync(dst);if(!st.isFile()||st.size>2*1024*1024)throw Error('EVIDENCE_MANIFEST');
   const b=JSON.parse(fs.readFileSync(dst,'utf8'));
+  if(action==='review')return engine.review(db,b);
   if(action==='commit')return engine.commit(db,b,approval);
   const p=engine.preview(db,b);
   return {status:p.status,approval:p.approval,rows:p.changes.length,unknownTax:p.unknownTax,productionReady:false};
