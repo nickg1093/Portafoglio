@@ -33,6 +33,36 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
   assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   b.exec('DROP TRIGGER reject_late');assert.equal((await reader.cycle()).observations,502);
   assert.equal(b.prepare("SELECT count(*) n FROM market_observations").get().n,502);
+
+  // Full-size history plus other observations must fit without dropping rows.
+  // Synthetic hashes intentionally reduce metadata compressibility.
+  const large=Array.from({length:9498},(_,i)=>({...row,series_key:'H'+String(i%11).padStart(2,'0'),
+   period:new Date(Date.UTC(2021,0,1+Math.floor(i/11))).toISOString().slice(0,10),
+   source:'AUTHORIZED_HISTORY',value:String(70+i%130)+'.'+String(i%997).padStart(3,'0'),
+   fetched_at:clock,metadata:{priceType:'close',splitAdjustment:'raw',sourceRef:'synthetic source',
+    sha256:crypto.createHash('sha256').update('synthetic-'+i).digest('hex'),reviewed:true}}));
+  createStore(a).writeProjection(large);
+  clock='2026-12-04T22:00:00.000Z';
+  const full=await p.publish(a,remote,clock);
+  assert.equal(full.observations,10000);
+  assert.equal(full.capacity.status,'near_limit');
+  assert.equal(full.capacity.remainingRows,0);
+  assert.equal(full.capacity.packedBytes,full.bytes-28);
+  assert.ok(full.capacity.remainingPackedBytes>=0);
+  assert.equal((await reader.cycle()).observations,10000);
+  assert.equal(b.prepare('SELECT count(*) n FROM market_observations').get().n,10000);
+  const lastGood=record,previousWrites=writes;
+  createStore(a).write([{...row,series_key:'OVER_LIMIT',fetched_at:clock}]);
+  await assert.rejects(p.publish(a,remote,'2026-12-05T22:00:00.000Z'),/PROJECTION_ROW_LIMIT/);
+  assert.equal(record,lastGood);assert.equal(writes,previousWrites);
+  assert.equal((await reader.cycle()).observations,10000);
+  assert.equal(p.capacity(7548).status,'ok');
+  assert.equal(p.capacity(8000).status,'near_limit');
+  assert.equal(p.capacity(10001).status,'exceeded');
+  assert.equal(p.capacity(10,520000).status,'near_limit');
+  assert.equal(p.capacity(10,650001).status,'exceeded');
+  assert.throws(()=>p.capacity(-1),/PROJECTION_CAPACITY_ARGUMENT/);
+  a.exec("DELETE FROM market_observations WHERE series_key='OVER_LIMIT'");
   const noAck={key,transport:{read:async()=>null,write:async()=>{}}};
   await assert.rejects(p.publish(a,noAck,clock),/READBACK_MISMATCH/);
   const ro=githubTransport({repo:'owner/synthetic-cache',token:'synthetic',readOnly:true,namespace:'projection',fetchImpl:()=>{throw Error('unexpected network');}});

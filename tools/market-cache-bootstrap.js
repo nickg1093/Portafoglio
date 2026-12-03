@@ -86,7 +86,10 @@ async function run(){
   // A current latest-vintage index is mandatory; contractual first-vintage
   // historical gaps remain explicit and block valuations that depend on them.
   if(!hicpLatest.ok)requiredFailures++;
-  const history=priceHistoryCoverage(b.prepare("SELECT * FROM market_observations WHERE kind='price' LIMIT 10001").all(),specs,{start:'2022-01-01',end:today,now:new Date().toISOString()});
+  const projectionCapacity=require('../lib/market-projection').capacity(count(b));
+  console.log('Projection capacity:',JSON.stringify(projectionCapacity));
+  if(projectionCapacity.status==='exceeded')throw Error('PROJECTION_ROW_LIMIT');
+  const history=priceHistoryCoverage(b.prepare("SELECT * FROM market_observations WHERE kind='price' LIMIT 10001").all(),specs,{start:'2021-01-01',end:today,now:new Date().toISOString()});
   console.log(JSON.stringify({quotes:specs.length,quoteQuality,coverage,hicpLatest,hicpFirst,history,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   // Publish only after a fully verified round trip and mandatory source checks.
   // The optional projection key is independent from the primary cache key.
