@@ -2,9 +2,9 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-snapshot'),{config,boot}=require('../lib/archive-pilot'),release=require('../lib/production-release'),evidence=require('../lib/import-evidence'),{initialize}=require('../tools/initialize-production-archive'),{prepare,hash}=require('../tools/prepare-production-release');
 const key=()=>crypto.randomBytes(32).toString('hex');
-const env={RENDER:'true',RENDER_GIT_COMMIT:'d'.repeat(40),RENDER_EXTERNAL_HOSTNAME:'portafoglio-production.onrender.com',PORTAFOGLIO_HOSTED_PRODUCTION:'1',PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-production',PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN:'prod-token',PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY:key(),PORTAFOGLIO_PRODUCTION_RELEASE_ID:'a'.repeat(64),MARKET_PROJECTION_REPO:'owner/portfolio-cache',MARKET_PROJECTION_TOKEN:'reader-token',MARKET_PROJECTION_KEY:key()};
+const env={RENDER:'true',RENDER_GIT_COMMIT:'d'.repeat(40),RENDER_EXTERNAL_HOSTNAME:'portafoglio-production.onrender.com',PORTAFOGLIO_HOSTED_PRODUCTION:'1',PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-production',PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN:'prod-token',PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY:key(),PORTAFOGLIO_PRODUCTION_RELEASE_ID:'a'.repeat(64),MARKET_PROJECTION_REPO:'owner/portfolio-cache',MARKET_PROJECTION_TOKEN:'reader-token',MARKET_PROJECTION_KEY:key(),MARKET_PROJECTION_CHECKPOINT:'2026-12-01T10:00:00.000Z|'+'b'.repeat(64)};
 assert.equal(config(env).mode,'production');
-for(const extra of [{RENDER_GIT_COMMIT:''},{RENDER_GIT_COMMIT:'main'},{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onrender.com'},{PORTAFOGLIO_HOSTED_PILOT:'1'},{PORTAFOGLIO_ARCHIVE_TEST_KEY:'bad'},{PORTAFOGLIO_HOSTED_PRODUCTION:'0'},{ONEDRIVE_URL:'x'},{PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-test'},{MARKET_PROJECTION_TOKEN:'prod-token'},{MARKET_PROJECTION_KEY:env.PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY},{PORTAFOGLIO_PRODUCTION_RELEASE_ID:''}])assert.throws(()=>config({...env,...extra}),/PRODUCTION_/);
+for(const extra of [{MARKET_PROJECTION_CHECKPOINT:''},{MARKET_PROJECTION_CHECKPOINT:'invalid'},{RENDER_GIT_COMMIT:''},{RENDER_GIT_COMMIT:'main'},{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onrender.com'},{PORTAFOGLIO_HOSTED_PILOT:'1'},{PORTAFOGLIO_ARCHIVE_TEST_KEY:'bad'},{PORTAFOGLIO_HOSTED_PRODUCTION:'0'},{ONEDRIVE_URL:'x'},{PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-test'},{MARKET_PROJECTION_TOKEN:'prod-token'},{MARKET_PROJECTION_KEY:env.PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY},{PORTAFOGLIO_PRODUCTION_RELEASE_ID:''}])assert.throws(()=>config({...env,...extra}),/PRODUCTION_/);
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'production-gate-test-')),src=path.join(dir,'archive.db');
  let db,session;
@@ -35,6 +35,10 @@ for(const extra of [{RENDER_GIT_COMMIT:''},{RENDER_GIT_COMMIT:'main'},{RENDER:''
   const preflight=require('../tools/preflight-production');
   const accountCheck=()=>preflight.inspect(db,m.cutoff).checks.find(x=>x.id==='cash-balance-reconciliation');
   assert.equal(accountCheck().status,'pass');
+  const diagnostic=preflight.inspect(db,m.cutoff).externalDiagnostics;
+  assert.equal(diagnostic.positions.openInstruments,1);assert.equal(diagnostic.positions.openDeposits,1);
+  assert.equal(diagnostic.market.localPriceObservations,0);assert.equal(diagnostic.market.projectionVerified,false);
+  assert.equal(diagnostic.returns.externalReviewRequired,true);
   db.exec("INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(2,'Standalone synthetic','EUR','25','2026-11-30'); INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(2,'2026-11-30','25','Synthetic independent closing statement')");
   let cashCheck=accountCheck();
   assert.equal(cashCheck.status,'blocked');

@@ -29,6 +29,7 @@ jobs:
       - run: node test/market-backfill.test.js
       - run: node test/market-projection.test.js
       - run: node test/market-history-conflict.test.js
+      - run: node test/market-calendar-coverage.test.js
       - run: node test/market-persistence.test.js
       - run: node test/market-cache-import.test.js
       - run: node tools/market-cache-bootstrap.js

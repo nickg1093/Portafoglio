@@ -52,7 +52,13 @@ function inspect(db,cutoff){
   unresolvedHistoricalEvents:fiscal.rows.filter(x=>x.evidenceStatus!=='documented'&&x.status!=='calculated').length});
  add('fresh-device-enrollment',db.prepare('SELECT count(*) n FROM devices').get().n===0);
  const technicalPass=checks.every(x=>x.status==='pass');
- return {status:technicalPass?'external_review_required':'blocked',schema:3,cutoff,technicalPass,checks,certified:false,productionReady:false,
+ // This archive may deliberately contain no market cache. Distinguish the
+ // local inventory from external evidence and never claim full coverage.
+ const positionRows=r.positions.filter(p=>typeof p.qty==='string'&&!/^0+(?:\.0+)?$/.test(p.qty));
+ const activeIds=[...new Set(positionRows.map(p=>p.instrumentId))];
+ const marketInventory=db.prepare("SELECT count(*) n FROM market_observations WHERE kind='price'").get().n;
+ const externalDiagnostics={positions:{openDeposits:positionRows.length,openInstruments:activeIds.length,unassigned:positionRows.filter(p=>p.depositId==null).length,independentStatementRequired:true},market:{localPriceObservations:marketInventory,projectionVerified:false,externalCoverageReviewRequired:true},returns:{externalReviewRequired:true,preFlowValuationsRequiredForExactTwr:true}};
+ return {status:technicalPass?'external_review_required':'blocked',schema:3,cutoff,technicalPass,checks,externalDiagnostics,certified:false,productionReady:false,
  externalEvidenceRequired:['workbook and historical import parity','external position and cost statements','custody/account and tax regime documentation','actual taxes and carry-forward loss statements','returns and market coverage','independent backup/key recovery and rollback','production infrastructure/security and final user approval']};
 }
 function run(file,cutoff){

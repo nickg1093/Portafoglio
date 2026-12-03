@@ -9,7 +9,8 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
  const row={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',period:'2026-12-01',source:'BORSA_REFERENCE',value:'100',unit:'unit',quality:'verified',fetched_at:now,metadata:{priceType:'reference'}};
  try{
   createStore(a).write([row]);
-  assert.equal((await p.publish(a,remote,now)).published,true);
+  const initial=await p.publish(a,remote,now);assert.equal(initial.published,true);
+  assert.equal(p.checkpoint(initial.checkpoint).publishedAt,now);
   assert.equal((await p.publish(a,remote,now)).published,false);assert.equal(writes,1);
   const bytes=record.bytes,sha=record.sha;
   assert.equal(p.open(bytes,key).rows[0].value,'100');
@@ -18,7 +19,19 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
   const reader=p.createReader(b,remote,()=>clock);
   assert.equal((await reader.cycle()).status,'ok');assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'100');assert.equal(writes,1);
   clock='2026-12-02T22:00:00.000Z';createStore(a).write([{...row,value:'101',fetched_at:clock}]);
-  assert.equal((await p.publish(a,remote,clock)).published,true);
+  const updated=await p.publish(a,remote,clock);assert.equal(updated.published,true);
+  const latestRecord=record;
+  const fresh=make();
+  try{
+   const anchored=p.createReader(fresh,{...remote,checkpoint:updated.checkpoint},()=>clock);
+   record={sha,bytes};await assert.rejects(anchored.cycle(),/CHECKPOINT_ROLLBACK/);
+   assert.equal(fresh.prepare('SELECT count(*) n FROM market_observations').get().n,0);
+   const changed=p.seal(p.open(latestRecord.bytes,key).rows,key,clock);
+   record={sha:'alternate',bytes:changed};await assert.rejects(anchored.cycle(),/CHECKPOINT_ROLLBACK/);
+   record=latestRecord;assert.equal((await anchored.cycle()).checkpointBound,true);
+   assert.equal(createStore(fresh).exact('price',row.series_key,row.period)[0].value,'101');
+   assert.throws(()=>p.createReader(fresh,{...remote,checkpoint:'invalid'}),/CHECKPOINT_FORMAT/);
+  }finally{fresh.close();record=latestRecord;}
   assert.equal((await reader.cycle()).status,'ok');assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   record={sha,bytes};await assert.rejects(reader.cycle(),/ROLLBACK/);assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   // A failure in a row after the old 500-row batch boundary must

@@ -27,6 +27,8 @@ services:
         sync: false
       - key: MARKET_PROJECTION_KEY
         sync: false
+      - key: MARKET_PROJECTION_CHECKPOINT
+        sync: false
       - key: SETUP_CODE
         sync: false
       - key: NODE_VERSION

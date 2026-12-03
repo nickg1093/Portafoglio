@@ -57,19 +57,9 @@ async function run(){
    if(result.mappingErrors.length||result.mapped!==result.expected||result.results.some(x=>x.status==='unavailable')||result.cache?.results?.some(x=>x.status!=='ok'))process.exitCode=2;
   }else if(cmd==='coverage'){
    const [start,end]=args;date(start);date(end);
-   const expected=days(start,end,milanSession);
-   const report=map.instruments.map(s=>{
-    const key=priceKey(s);let verified=0,provisional=0,missing=0;
-    const gaps=[];
-    for(const day of expected){
-     const rows=store.exact('price',key,day),close=rows.filter(r=>{const m=JSON.parse(r.metadata_json);return ['close','officialClose'].includes(m.priceType);});
-     const exact=require('../lib/market-db-history').exactClose(store,key,day,now);
-     if(exact.status==='verified')verified++;
-     else{if(close.length)provisional++;else missing++;gaps.push(day);}
-    }
-    return {isin:s.isin,expected:expected.length,verified,provisional,missing,unusableDates:gaps};
-   });
-   console.log(JSON.stringify({start,end,scope:'listing session coverage, not holdings',mappingErrors:map.errors,report},null,2));
+   const {listingSessionCoverage}=require('../lib/market/coverage');
+   const report=map.instruments.map(s=>listingSessionCoverage(store,s,{start,end,now}));
+   console.log(JSON.stringify({start,end,scope:'known market sessions, not listing admission or actual holding intervals',mappingErrors:map.errors,report},null,2));
   }else if(cmd==='history'){
    const [start,end]=args;date(start);date(end);
    for(const r of databaseHistory(db,store,{days:days(start,end,milanSession),now})){
