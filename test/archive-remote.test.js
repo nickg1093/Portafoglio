@@ -24,6 +24,43 @@ function fake(){
  }
  return {fetchImpl,get head(){return head},get patches(){return patches},get patchAttempts(){return patchAttempts},set patchGate(v){patchGate=v},set privacy(v){privacy=v},set race(v){race=v},set loseAck(v){loseAck=v},set corrupt(v){corrupt=v}};
 }
+async function nearLimit(){
+ // Exercise the real transport codec, encrypted snapshot and coordinator
+ // together, without a network or an actual GitHub archive. The synthetic
+ // Git server runs in this same process, so RSS includes its allocations.
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+ const {DatabaseSync}=require('node:sqlite'),{capture,capacity}=require('../lib/archive-snapshot'),{start}=require('../lib/archive-durable');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archive-remote-scale-')),seed=path.join(dir,'seed.db');
+ const key=crypto.randomBytes(32).toString('hex'),id='synthetic-scale-v1',remote=fake();
+ const transport=createTransport({repo:'owner/archive',token:'synthetic',fetchImpl:remote.fetchImpl});
+ let db,session;const started=performance.now();
+ try{
+  db=new DatabaseSync(seed);
+  for(const name of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',name),'utf8'));
+  db.exec('CREATE TABLE synthetic_padding(data BLOB);INSERT INTO synthetic_padding VALUES(zeroblob(27*1024*1024));');
+  db.close();db=null;
+  assert.equal(capacity(fs.statSync(seed).size).status,'near_limit');
+  const initial=await transport.publish(await capture(seed,key,id),hex(1));
+  session=await start({transport,hex:key,id,tempRoot:dir});
+  assert.equal(session.state().revision,initial.revision);
+  assert.equal(session.state().capacity.status,'near_limit');
+  const at=performance.now();
+  await session.mutate(db=>db.exec("INSERT INTO instruments(ticker,name,isin_held,instrument_type,quotation,currency) VALUES('SCALE','Synthetic scale','IE00B4L5Y983','ETF','Unità','EUR')"));
+  const writeMs=Math.round(performance.now()-at),revision=session.state().revision;
+  session.close();session=null;
+  const restartAt=performance.now();
+  session=await start({transport,hex:key,id,tempRoot:dir});
+  assert.equal(session.state().revision,revision);
+  assert.equal(await session.read(db=>db.prepare("SELECT count(*) n FROM instruments WHERE ticker='SCALE'").get().n),1);
+  assert.equal(await session.read(db=>db.prepare('SELECT length(data) n FROM synthetic_padding').get().n),27*1024*1024);
+  assert.equal(remote.patches,2);
+  const peakRssMiB=Math.ceil(process.resourceUsage().maxRSS/1024);
+  console.log('ARCHIVE SCALE '+JSON.stringify({bytes:session.state().capacity.bytes,writeMs,restartMs:Math.round(performance.now()-restartAt),totalMs:Math.round(performance.now()-started),peakRssMiB,includesMockServer:true}));
+  // Linux CI maxRSS is in KiB. This is a conservative process-only gate,
+  // not proof of total Render cgroup memory, network latency or storage.
+  if(process.platform==='linux')assert.ok(peakRssMiB<512,'Archive near-limit transport exceeds 512 MiB process budget');
+ }finally{db?.close();session?.close();fs.rmSync(dir,{recursive:true,force:true});}
+}
 (async()=>{
  const f=fake(),t=createTransport({repo:'owner/archive',token:'synthetic',fetchImpl:f.fetchImpl});
  assert.deepEqual(await t.read(),{revision:hex(1),bytes:null});
@@ -54,4 +91,5 @@ function fake(){
  assert.deepEqual(authoritative.bytes,[bytes,other][winner]);
  assert.throws(()=>createTransport({repo:'nickg1093/Portafoglio-cache',token:'x'}),/DEDICATED_REPO_REQUIRED/);
  console.log('PASS: encrypted archive remote publication, private repository verification, conflict rejection, no force push, readback and ambiguous acknowledgement');
+ await nearLimit();
 })().catch(e=>{console.error(e);process.exitCode=1;});
