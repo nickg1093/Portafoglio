@@ -10,14 +10,18 @@ function request(isin,ticker,start,end,today){
  if(specs.length!==1||typeof ticker!=='string'||!/^[A-Za-z0-9._:-]{1,60}$/.test(ticker))throw Error('DIRECTA_IDENTITY_REQUIRED');
  date(start);date(end);date(today);
  if(start>end||end>=today||start<'2021-01-01')throw Error('DIRECTA_RANGE');
- return {spec:specs[0],ticker,start,end,command:'CANDLERANGE '+ticker+' '+start.replaceAll('-','')+'000000 '+end.replaceAll('-','')+'235959 86400'};
+ return {spec:specs[0],ticker,start,end,preparationCommand:'VOLUMEAFTERHOURS CNT',expectedPreparationResponse:'VOLUME_AFTERHOURS CNT',command:'CANDLERANGE '+ticker+' '+start.replaceAll('-','')+'000000 '+end.replaceAll('-','')+'235959 86400'};
 }
 function convert(text,plan){
  if(typeof text!=='string'||Buffer.byteLength(text)>MAX)throw Error('DIRECTA_PAYLOAD_LIMIT');
- const rows=[],seen=new Set();let phase=0;
+ const rows=[],seen=new Set();let phase=0,volumeAcknowledged=false;
  for(const line of text.split(/\r?\n/)){
   if(!line)continue;
-  if(line==='BEGIN CANDLES'||line==='BEGIN CANDLES '+plan.ticker){if(phase!==0)throw Error('DIRECTA_FRAME');phase=1;continue;}
+  if(line.startsWith('VOLUME_AFTERHOURS ')){
+   if(phase!==0||volumeAcknowledged||line!==plan.expectedPreparationResponse)throw Error('DIRECTA_VOLUME_MODE');
+   volumeAcknowledged=true;continue;
+  }
+  if(line==='BEGIN CANDLES'||line==='BEGIN CANDLES '+plan.ticker){if(phase!==0)throw Error('DIRECTA_FRAME');if(!volumeAcknowledged)throw Error('DIRECTA_VOLUME_MODE_REQUIRED');phase=1;continue;}
   if(line==='END CANDLES'||line==='END CANDLES '+plan.ticker){if(phase!==1)throw Error('DIRECTA_FRAME');phase=2;continue;}
   if(phase!==1)throw Error('DIRECTA_FRAME');
   const f=line.split(';');
@@ -37,7 +41,7 @@ function convert(text,plan){
  rows.sort((a,b)=>a.day.localeCompare(b.day));
  const s=plan.spec;
  const csv='ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE\n'+rows.map(r=>[s.isin,s.venue,s.currency,s.quotation,'close',r.day,r.close].join(',')).join('\n')+'\n';
- return {csv,summary:{status:'provisional_only',source:'Directa dAPI',sourceRef:'https://directa-it.github.io/documentation/',isin:s.isin,venue:s.venue,currency:s.currency,quotation:s.quotation,ticker:plan.ticker,requestedStart:plan.start,requestedEnd:plan.end,first:rows[0].day,last:rows.at(-1).day,count:rows.length,rawSha256:hash(text),csvSha256:hash(csv),identityVerified:false,adjustment:'unconfirmed',confirmed:false,rightsVerified:false,remotePublished:false}};
+ return {csv,summary:{status:'provisional_only',source:'Directa dAPI',sourceRef:'https://directa-it.github.io/documentation/',isin:s.isin,venue:s.venue,currency:s.currency,quotation:s.quotation,ticker:plan.ticker,requestedStart:plan.start,requestedEnd:plan.end,first:rows[0].day,last:rows.at(-1).day,count:rows.length,rawSha256:hash(text),csvSha256:hash(csv),identityVerified:false,volumeMode:'CNT',sessionConfirmed:false,adjustment:'unconfirmed',confirmed:false,rightsVerified:false,remotePublished:false}};
 }
 function privateInput(file){
  const st=fs.lstatSync(file),p=fs.realpathSync(file);
@@ -51,7 +55,7 @@ function main(args){
  if(!['command','convert'].includes(cmd)||extra.length||args.length!==(cmd==='command'?5:7))throw Error('ARGUMENTS');
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const plan=request(isin,ticker,start,end,today);
- if(cmd==='command')return {command:plan.command,localHistoricalPort:10003,identityVerified:false};
+ if(cmd==='command')return {preparationCommand:plan.preparationCommand,expectedPreparationResponse:plan.expectedPreparationResponse,command:plan.command,localHistoricalPort:10003,identityVerified:false};
  const result=convert(privateInput(input),plan);
  const out=path.join(fs.realpathSync(path.dirname(path.resolve(dest))),path.basename(dest));
  if(out===ROOT||out.startsWith(ROOT+path.sep)||path.extname(out)!=='.csv'||!out.endsWith('.unconfirmed.csv')||fs.existsSync(out)||fs.existsSync(out+'.json'))throw Error('PRIVATE_UNCONFIRMED_OUTPUT_REQUIRED');
