@@ -567,6 +567,34 @@ async function run(){
     assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
    }finally{cleanup();}
   }
+  // Imported historical summaries are visible, separate from the reconstructed
+  // deposit history; inserting these observations cannot affect performance.
+  {
+   const query={now:stageNow,from:'2026-11-25',to:'2026-11-30',scope:'deposit:1',frequency:'daily'};
+   const before=historical.reportCustody(stageDb,query);
+   const batch=Number(stageDb.prepare('INSERT INTO import_batches(sha256,imported_at) VALUES(?,?)').run('f'.repeat(64),stageNow).lastInsertRowid);
+   try{
+    stageDb.prepare('INSERT INTO legacy_closed_positions(name,opening_date,closing_date,invested,proceeds,net_result,total_return,irr,import_batch_id,source_row) VALUES(?,?,?,?,?,?,?,?,?,?)').run('Archivio sintetico <test>','2025-01-15','2026-11-27','1000','1100','100','0.1','0.05',batch,5);
+    stageDb.prepare('INSERT INTO portfolio_snapshots(as_of_date,securities_value,cash_value,notes,source,import_batch_id,source_row) VALUES(?,?,?,?,?,?,?)').run('2026-11-28','1234.56','100','Nota sintetica <test>','Excel',batch,5);
+    const after=historical.reportCustody(stageDb,query);
+    assert.deepEqual(after.performance,before.performance);
+    assert.deepEqual(after.points,before.points);
+    assert.deepEqual(after.flows,before.flows);
+    await ev('document.querySelector("#stage-analysis-filter").requestSubmit()');
+    await until(()=>ev('!document.getElementById("app").hasAttribute("aria-busy")&&document.querySelector("[data-legacy-history=closed]")?.textContent.includes("Archivio sintetico <test>")'));
+    assert.equal(await ev('document.querySelector("[data-legacy-history=closed]").textContent.includes("1.000,00")'),true);
+    assert.equal(await ev('document.querySelector("[data-legacy-history=observed]").textContent.includes("1.234,56")'),true);
+    assert.equal(await ev('document.querySelector("[data-legacy-history=observed]").textContent.includes("Nota sintetica <test>")'),true);
+    assert.equal(await ev('!!document.querySelector("[data-legacy-history] test")'),false);
+    await ev('document.querySelectorAll("[data-legacy-history]").forEach(d=>d.open=true)');
+    assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+   }finally{
+    stageDb.prepare('DELETE FROM legacy_closed_positions WHERE import_batch_id=?').run(batch);
+    stageDb.prepare('DELETE FROM portfolio_snapshots WHERE import_batch_id=?').run(batch);
+    stageDb.prepare('DELETE FROM import_batches WHERE id=?').run(batch);
+   }
+  }
+  console.log('PASS: v3 imported closed positions and observations readable without affecting reconstructed returns');
   console.log('PASS: v3 dashboard and historical missing valuation explanations, actual synthetic backend conflict');
   console.log('PASS: v3 fiscal snapshot, calendar announcement, history filters, distinct performance modes, no v2 fallback');
   await openOps('#/impostazioni','Impostazioni');await ev('document.querySelector("[data-stage-action=settings-edit][data-kind=allocation]").click()');
