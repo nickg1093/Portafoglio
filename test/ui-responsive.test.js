@@ -59,7 +59,7 @@ const server=http.createServer((req,res)=>{
    res.end(JSON.stringify(result));
   }catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
   if(failStage){res.statusCode=503;return res.end('{"errore":"Archivio v3 non disponibile"}');}
-  if(endpoint==='/status'){stageStatusReads++;return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow},fiscalValidity:{status:'expiring',through:'2026-12-31'}}:{})}));}
+  if(endpoint==='/status'){stageStatusReads++;return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow},archiveCapacity:{status:'near_limit',bytes:28*1048576,limit:32*1048576,remaining:4*1048576},fiscalValidity:{status:'expiring',through:'2026-12-31'}}:{})}));}
   if(pilotUI&&endpoint==='/devices')return respond(()=>({devices:pilotDevices,current:ownerActor}));
   if(pilotUI&&endpoint==='/devices/invite'&&req.method==='POST')return respond(()=>({code:'SYNTH123',expiresMinutes:10}));
   if(pilotUI&&endpoint==='/devices/revoke'&&req.method==='POST'){let raw='';req.on('data',x=>raw+=x);req.on('end',()=>respond(()=>{const b=JSON.parse(raw);assert.equal(b.actor,otherActor);assert.equal(b.confirm,true);pilotDevices=pilotDevices.filter(d=>d.actor!==otherActor);return {ok:true};}));return;}
@@ -809,6 +809,7 @@ async function run(){
   await openOps('#/dispositivi','Dispositivi');
   assert.equal(await ev('document.getElementById("app").textContent.includes("Collaudo remoto")&&document.getElementById("app").textContent.includes("Computer sintetico")&&document.getElementById("app").textContent.includes("Dati di mercato:")'),true);
   assert.equal(await ev('document.querySelector("[data-fiscal-validity=expiring]")?.textContent.includes("31/12/2026")'),true);
+  assert.equal(await ev('document.querySelector("[data-archive-capacity=near_limit]")?.textContent.includes("28 / 32 MiB")'),true);
   await ev('document.querySelector("[data-stage-action=device-invite]").click()');
   await until(()=>ev('document.getElementById("device-invite-code")?.textContent.includes("SYNTH123")'));
   await ev('(()=>{const f=document.querySelector("[data-device-revoke]");f.elements.confirm.checked=true;f.requestSubmit()})()');

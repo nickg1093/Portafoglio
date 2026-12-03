@@ -3,7 +3,7 @@
 // External evidence, a release approval and a real production restore are
 // independent prerequisites and cannot be inferred from SQLite consistency.
 const {DatabaseSync}=require('node:sqlite'),fs=require('node:fs'),path=require('node:path');
-const {context,at}=require('../lib/custody-accounting'),{date}=require('../lib/market-store'),{MAX}=require('../lib/archive-snapshot');
+const {context,at}=require('../lib/custody-accounting'),{date}=require('../lib/market-store'),{MAX,capacity}=require('../lib/archive-snapshot');
 const crypto=require('node:crypto');
 const normalize=v=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v)?v.replace(/^(-?)0+(?=\d)/,'$1').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^-0$/,'0'):null;
 function inspect(db,cutoff){
@@ -11,7 +11,7 @@ function inspect(db,cutoff){
  const checks=[];const add=(id,pass,details={})=>checks.push({id,status:pass?'pass':'blocked',...details});
  if(db.prepare('PRAGMA user_version').get().user_version!==3||db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').get())throw Error('ARCHIVE_INTEGRITY');
  const size=db.prepare('PRAGMA page_count').get().page_count*db.prepare('PRAGMA page_size').get().page_size;
- add('archive-size',size<=MAX,{bytes:size,limit:MAX});
+ add('archive-size',size<=MAX,{bytes:size,limit:MAX,capacity:capacity(size)});
  const c=context(db),r=at(db,c,cutoff);
  const rows=c.entries.map(e=>e.movement),imported=rows.filter(m=>m.import_batch_id!=null);
  add('historical-import',imported.length>0,{imported:imported.length,total:rows.length});

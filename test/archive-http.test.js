@@ -31,7 +31,9 @@ const rev=n=>n.toString(16).padStart(40,'0');
    });
   }
   assert.equal((await request('/status',null,false)).status,401);
-  assert.equal((await request('/status')).value.capabilities.durable,true);
+  const status=await request('/status');assert.equal(status.value.capabilities.durable,true);
+  assert.deepEqual(status.value.archiveCapacity,session.state().capacity);
+  assert.equal(status.value.archiveCapacity.status,'ok');
   const fields={ticker:'SYN',name:'Synthetic',isin_held:'IE00B4L5Y983',instrument_type:'ETF',quotation:'Unità',currency:'EUR'};
   const body={plan:{fields},confirm:true};
   assert.equal((await request('/instruments',{...body,confirm:false})).status,400);assert.equal(publishes,0);
