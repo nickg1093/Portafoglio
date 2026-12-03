@@ -12,6 +12,21 @@ store.write([quote]);
 const read=()=>summary(db,{now}),li=()=>cash.list(db,{now});
 const snapshot=()=>JSON.stringify(['accounts','movements','movement_custody','cash_account_relationships','account_balances','audit_log','market_observations'].map(t=>db.prepare('SELECT * FROM '+t).all()));
 let r=read();assert.equal(r.positions.length,2);assert.equal(r.aggregate.length,1);assert.equal(r.aggregate[0].quantity,'15');assert.equal(r.securities.value,'450');assert.equal(r.securities.cost,'200');assert.equal(r.total,'1750');assert.equal(r.performance,null);assert.equal(r.tax,null);
+{
+ const alternate={...quote,source:'BROKER_EXPORT',value:'31',observed_at:'2026-11-30T17:00:00Z'};
+ const inspect=()=>read();
+ store.write([{...alternate,quality:'provisional'}]);
+ assert.equal(inspect().securities.value,'450');
+ store.write([alternate]);const conflict=inspect();
+ assert.equal(conflict.securities.value,null);assert.equal(conflict.total,null);
+ assert.ok(conflict.positions.every(x=>x.value===null&&x.price===null&&x.priceStatus==='conflict'&&x.reason==='PRICE_CONFLICT'));
+ const clear=()=>db.exec("DELETE FROM market_observations WHERE source='BROKER_EXPORT'");
+ clear();store.write([{...alternate,unit:'nominal100'}]);assert.equal(inspect().securities.value,'450');
+ clear();store.write([{...alternate,fetched_at:'2026-12-02T10:00:00Z'}]);assert.equal(inspect().securities.value,'450');
+ clear();store.write([{...alternate,value:quote.value}]);assert.equal(inspect().securities.value,'450');
+ clear();
+}
+
 const b={revision:li().revision,actor:'Operatore sintetico',source:'Estratto conto',reason:'Giroconto documentato',request:{action:'event',operation:'Trasferimento interno',date:'2026-11-30',accountId:1,destinationId:2,amount:'50'}};
 const old=snapshot(),p=cash.preview(db,b,now);assert.equal(snapshot(),old);assert.equal(p.after.accounts.find(a=>a.id===1).value,'850');assert.equal(p.after.accounts.find(a=>a.id===2).value,'450');assert.equal(p.after.value,'1300');
 assert.throws(()=>cash.commit(db,b,'f'.repeat(64),later),/Conferma/);assert.equal(snapshot(),old);

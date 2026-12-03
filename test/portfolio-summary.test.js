@@ -12,5 +12,20 @@ const row={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZ
 let r=querySummary(db,{now});assert.equal(r.securities.value,null);assert.equal(r.securities.cost,'201');assert.equal(r.total,null);assert.equal(r.liquidity.value,null);
 store.write([row]);r=querySummary(db,{now});assert.equal(r.securities.value,'220');assert.equal(r.positions[0].unrealized,'19');assert.equal(r.allocation[0].weight,'1');assert.equal(r.total,null);assert.equal(r.performance.groups['instrument:1'].gross.xirr.value,null);db.exec("UPDATE movements SET settlement_date='2026-01-07' WHERE id=1");r=querySummary(db,{now});assert.equal(r.performance.groups['instrument:1'].gross.xirr.status,'provisional');assert.equal(r.performance.groups.portfolio.net.xirr.value,null);assert.equal(r.performance.groups['instrument:1'].net.twr.value,null);
 db.exec("UPDATE account_balances SET as_of_date='2026-11-30'");r=querySummary(db,{now});assert.equal(r.total,'320');assert.equal(r.totalStatus,'provisional');assert.equal(r.tax.availableLosses,null);
+{
+ const alternate={...row,source:'BROKER_EXPORT',value:'111',observed_at:'2026-11-30T17:00:00Z'};
+ const inspect=()=>querySummary(db,{now});
+ store.write([{...alternate,quality:'provisional'}]);
+ assert.equal(inspect().securities.value,'220');
+ store.write([alternate]);const conflict=inspect();
+ assert.equal(conflict.securities.value,null);assert.equal(conflict.total,null);
+ assert.ok(conflict.positions.every(x=>x.value===null&&x.price===null&&x.priceStatus==='conflict'&&x.reason==='PRICE_CONFLICT'));
+ const clear=()=>db.exec("DELETE FROM market_observations WHERE source='BROKER_EXPORT'");
+ clear();store.write([{...alternate,unit:'nominal100'}]);assert.equal(inspect().securities.value,'220');
+ clear();store.write([{...alternate,fetched_at:'2026-12-02T10:00:00Z'}]);assert.equal(inspect().securities.value,'220');
+ clear();store.write([{...alternate,value:row.value}]);assert.equal(inspect().securities.value,'220');
+ clear();
+}
+
 db.exec("DELETE FROM market_observations");store.write([{...row,period:'2026-11-27'}]);r=querySummary(db,{now});assert.equal(r.securities.value,null);assert.equal(r.positions[0].priceStatus,'stale');assert.equal(r.positions[0].price,'110');
 db.close();console.log('PASS: SQLite summary, partial data, accounting, fiscal/performance, valuation quality and no stale substitution');
