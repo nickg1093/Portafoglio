@@ -160,7 +160,7 @@ function setLocked(v){locked=v;app.querySelectorAll('button,input,select,textare
 async function submit(form){
  if(locked)return;
  const confirming=form.id==='stage-confirm';let plan;
- try{plan=confirming?preview.plan:makePlan(form);}catch(e){PortfolioUI.notify(e.message,'error');return;}
+ try{if(confirming&&(!preview||!new FormData(form).has('confirm')))throw Error('Conferma esplicita obbligatoria.');plan=confirming?preview.plan:makePlan(form);}catch(e){PortfolioUI.notify(e.message,'error');return;}
  const token=generation;setLocked(true);app.setAttribute('aria-busy','true');
  try{
   if(confirming){

@@ -140,7 +140,7 @@ window.PortfolioV3Operations=H=>{
  async function submit(form){
   if(H.isLocked()||!['stage-op-form','stage-op-confirm'].includes(form.id))return;
   const confirming=form.id==='stage-op-confirm',write=confirming||mode==='instrument';let p;
-  try{p=confirming?approval.plan:payload(form);if(write&&!confirming&&!p.confirm)throw Error('Conferma esplicita obbligatoria.');}catch(e){PortfolioUI.notify(e.message,'error');return;}
+  try{if(confirming&&(!approval||!new FormData(form).has('confirm')))throw Error('Conferma esplicita obbligatoria.');p=confirming?approval.plan:payload(form);if(write&&!confirming&&!p.confirm)throw Error('Conferma esplicita obbligatoria.');}catch(e){PortfolioUI.notify(e.message,'error');return;}
   H.setLocked(true);app.setAttribute('aria-busy','true');
   try{
    if(mode==='scenario'){const r=await post('/simulation',p);scenarioResult(r);}

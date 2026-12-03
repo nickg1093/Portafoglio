@@ -398,6 +398,12 @@ async function run(){
   await clickNew('intermediary');await fill({name:'Broker sintetico',source:'Contratto',reason:'Apertura'});await previewStage();
   assert.equal(stageWrites,0);assert.equal(stageDb.prepare('SELECT count(*) n FROM financial_intermediaries').get().n,0);
   assert.equal(await ev('document.querySelector("#stage-confirm").elements.confirm.checked'),false);
+  // Dispatch a submit event without HTML validation: the handler itself
+  // must require the checked documentary confirmation.
+  await ev('document.querySelector("#stage-confirm").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}))');
+  assert.equal(await ev('document.getElementById("ui-error").textContent.includes("Conferma esplicita obbligatoria")'),true);
+  assert.equal(stageWrites,0);
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM financial_intermediaries').get().n,0);
   await confirmStage();assert.equal(stageWrites,1);
   await clickNew('relationship');await fill({name:'Rapporto A',intermediary_id:'1',regime:'amministrato',source:'Contratto',reason:'Registrazione'});await previewStage();await confirmStage();
   await clickNew('deposit');await fill({name:'Deposito A',intermediary_id:'1',fiscal_relationship_id:'1',source:'Contratto',reason:'Registrazione'});await previewStage();await confirmStage();
@@ -452,24 +458,34 @@ async function run(){
   assert.equal(await ev('document.querySelector("[name=operation_date]").type'),"text");
   const mvBefore=stageDb.prepare('SELECT count(*) n FROM movements').get().n;
   await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore);
-  // Send twice in the same event turn; only one request may reach the backend.
-  // Destroy the HTTP response after the real synthetic SQLite commit.
+  // Distinguish application fetch calls from HTTP attempts: Chromium may
+  // retransmit a request at transport level when the socket closes.
+  await ev('(()=>{const original=window.fetch;window.__movementFetchCalls=0;window.__restoreMovementFetch=()=>{window.fetch=original;};window.fetch=function(url,options){if(String(url).endsWith("/movements/commit")&&options?.method==="POST")window.__movementFetchCalls++;return original.call(this,url,options);};})()');
   const beforeRequests=movementCommitRequests;
+  await ev('document.querySelector("#stage-op-confirm").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}))');
+  assert.equal(await ev('document.getElementById("ui-error").textContent.includes("Conferma esplicita obbligatoria")'),true);
+  assert.equal(await ev('window.__movementFetchCalls'),0);
+  assert.equal(movementCommitRequests,beforeRequests);
+  // Double submit in one event turn, then lose the acknowledgement.
   loseMovementReply=true;
   await ev('(()=>{const f=document.querySelector("#stage-op-confirm");f.elements.confirm.checked=true;f.requestSubmit();f.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));})()');
   await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Conferma non verificata"&&!document.getElementById("app").hasAttribute("aria-busy")'));
   assert.equal(loseMovementReply,false);
-  assert.equal(movementCommitRequests,beforeRequests+1);
+  assert.equal(await ev('window.__movementFetchCalls'),1);
+  assert.ok(movementCommitRequests>=beforeRequests+1);
+  const afterLostRequests=movementCommitRequests;
   assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
   assert.equal(await ev('!!document.querySelector("#stage-op-confirm")'),false);
   assert.ok(lostMovementCommit);
   const oldCommit=require('../lib/custody-accounting');
-  assert.throws(()=>oldCommit.commit(stageDb,lostMovementCommit.plan,lostMovementCommit.approval,stageNow));
+  assert.throws(()=>oldCommit.commit(stageDb,lostMovementCommit.plan,lostMovementCommit.approval,stageNow),/Archivio cambiato/);
   assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
   await ev('document.querySelector("[data-stage-action=reload]").click()');
   await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Movimenti"&&!document.getElementById("app").hasAttribute("aria-busy")'));
   assert.equal(await ev('document.getElementById("ui-error").textContent.includes("una conferma precedente non ha restituito un esito certo")'),true);
-  assert.equal(movementCommitRequests,beforeRequests+1);
+  assert.equal(await ev('window.__movementFetchCalls'),1);
+  assert.equal(movementCommitRequests,afterLostRequests);
+  await ev('window.__restoreMovementFetch()');
   assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
   console.log('PASS: v3 duplicate submit lock, lost acknowledgement after actual commit, stale approval rejection and read-only recovery');
   assert.equal(stageDb.prepare('SELECT price FROM movements ORDER BY id DESC LIMIT 1').get().price,'100.5');
