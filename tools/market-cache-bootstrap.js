@@ -25,7 +25,9 @@ async function run(){
  const results=[],blockedSources=new Set(),now=new Date().toISOString(),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now)),lastMonth=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-2,1)).toISOString().slice(0,7);
  try{
   const local=createStore(a),p=createPersistence(local,transport,key,{maxWrites:12});
-  const initial=await p.restore();console.log('Initial restore:',JSON.stringify({restored:initial.restored,missing:initial.missing.length}));initializeReferenceData(p.store,now);
+  const initial=await p.restore();console.log('Initial restore:',JSON.stringify({restored:initial.restored,missing:initial.missing.length}));
+  if(initial.missing.length)throw Error('CACHE_RESTORE_INCOMPLETE');
+  initializeReferenceData(p.store,now);
   let requiredFailures=0;
   async function probe(name,fn,required=true,source=null){
    if(source&&blockedSources.has(source)){if(required)requiredFailures++;results.push({name,status:'deferred',required,code:'SOURCE_COOLDOWN'});return [];}

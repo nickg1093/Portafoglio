@@ -40,6 +40,30 @@ async function run(){
   const restored=createPersistence(createStore(check),transport,key);
   assert.equal((await restored.restore()).missing.length,0);
   assert.equal(check.prepare("SELECT count(*) n FROM market_observations WHERE period<'2026-01-01'").get().n,600);
+  // Lose a registered shard after a previous successful restore.
+  // A retry must re-read every shard, and no new observation may silently
+  // reconstruct the missing history from an incomplete document.
+  const {pathFor}=require('../lib/market-snapshot');
+  const lost=pathFor(shardFor(bulk[0]),key),saved=remote.get(lost);
+  assert.ok(saved);remote.delete(lost);
+  const incomplete=await restored.restore();assert.equal(incomplete.missing.length,1);
+  assert.deepEqual(incomplete.missing[0],shardFor(bulk[0]));
+  const beforeBlockedWrites=writes;
+  restored.store.write([{...bulk[0],value:'199',fetched_at:'2026-12-01T22:00:00Z'}]);
+  const blocked=await restored.persist();
+  assert.equal(blocked.status,'blocked');assert.equal(blocked.results[0].error,'CACHE_RESTORE_INCOMPLETE');
+  assert.equal(blocked.pending,1);assert.equal(writes,beforeBlockedWrites);
+  assert.equal(remote.has(lost),false);
+  // Restore exact authenticated bytes from a known-good revision before
+  // any new writes. A new complete read clears the gate.
+  remote.set(lost,saved);assert.equal((await restored.restore()).missing.length,0);
+  assert.equal((await restored.persist()).pending,0);
+  assert.equal(writes,beforeBlockedWrites+1);
+  // Failure before manifest read is also fail-closed.
+  const invalid=createPersistence(createStore(check),{...transport,verifyPrivate:async()=>{throw Error('CACHE_REPO_CHECK');}},key);
+  await assert.rejects(invalid.restore(),/CACHE_REPO_CHECK/);
+  assert.equal((await invalid.persist()).results[0].error,'CACHE_RESTORE_INCOMPLETE');
+
   // A concurrent conflicting remote shard must not be overwritten by a
   // caller that requires a stricter, document-specific merge check.
   const guarded=createPersistence(store,transport,key,{validateRemote:()=>{throw Error('HISTORY_VERIFIED_CONFLICT');}});

@@ -14,6 +14,19 @@ await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_
 assert.deepEqual(rt.store.exact(live.kind,live.series_key,live.period),restored);
 await rt.initialize();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_observations WHERE kind='index'").get().n,202);
 assert.equal(instrumentsFromDatabase(db).expected,0);
+const {manifestPath,encode}=require('../lib/market-manifest');
+const key='33'.repeat(32),id={kind:'price',key:'SYNTH:ETFP:EUR:unit',start:'2026-11-01',end:'2026-11-30'};
+const remote={key,transport:{read:async p=>p===manifestPath(key)?{bytes:encode([id],key),sha:'synthetic'}:null,write:async()=>{throw Error('UNEXPECTED_WRITE');}}};
+const brokenDb=new DatabaseSync(':memory:');
+try{
+ for(const f of ['001_initial.sql','002_market_data.sql'])brokenDb.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',f),'utf8'));
+ const broken=createMarketRuntime(brokenDb,{remote,clock:()=>now});
+ await assert.rejects(broken.initialize(),/CACHE_RESTORE_INCOMPLETE/);
+ assert.equal(brokenDb.prepare('SELECT count(*) n FROM market_observations').get().n,0);
+ await assert.rejects(broken.cycle(),/CACHE_RESTORE_INCOMPLETE/);
+ assert.equal(brokenDb.prepare('SELECT count(*) n FROM market_observations').get().n,0);
+}finally{brokenDb.close();}
+
 console.log('PASS: database-only cache runtime bootstrap, no workbook and idempotent seed');})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.close());
 
 const {milanSession}=require('../lib/market-calendar');
