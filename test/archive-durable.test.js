@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-sn
 const rev=n=>n.toString(16).padStart(40,'0');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'durable-test-')),src=path.join(dir,'seed.db'),key=crypto.randomBytes(32).toString('hex'),id='synthetic';
- let db,session,restarted;
+ let db,session,restarted,otherSession;
  try{
   db=new DatabaseSync(src);
   for(const name of ['001_initial.sql','002_market_data.sql','003_custody.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../db/migrations',name),'utf8'));
@@ -40,6 +40,25 @@ const rev=n=>n.toString(16).padStart(40,'0');
   await assert.rejects(()=>session.mutate(()=>{}),/RECOVERY_REQUIRED/);session.close();session=null;
   restarted=await start(opts);assert.equal(await count(restarted),2);
   assert.equal(restarted.state().revision,revision);
+  // Separate coordinators restore the same revision, execute isolated local
+  // transactions, then compete for one authoritative CAS publication.
+  mode='ok';otherSession=await start(opts);
+  assert.equal(otherSession.state().revision,restarted.state().revision);
+  let arrivals=0,release;const both=new Promise(r=>release=r);
+  const attempt=(s,n)=>s.mutate(async db=>{insert(db,n);if(++arrivals===2)release();await both;return {id:n};});
+  const oldWrites=writes;
+  const outcomes=await Promise.allSettled([attempt(restarted,3),attempt(otherSession,4)]);
+  const winner=outcomes.findIndex(x=>x.status==='fulfilled'),loser=outcomes.findIndex(x=>x.status==='rejected');
+  assert.ok(winner>=0&&loser>=0);assert.match(outcomes[loser].reason.message,/REMOTE_UNCERTAIN/);
+  const instances=[restarted,otherSession];
+  assert.equal(instances[loser].state().status,'recovery_required');
+  await assert.rejects(()=>count(instances[loser]),/RECOVERY_REQUIRED/);
+  await assert.rejects(()=>instances[loser].mutate(()=>{}),/RECOVERY_REQUIRED/);
+  assert.equal(writes,oldWrites+1);
+  restarted.close();restarted=null;otherSession.close();otherSession=null;
+  restarted=await start(opts);
+  assert.deepEqual(await restarted.read(db=>db.prepare('SELECT id FROM instruments ORDER BY id').all().map(r=>r.id)),[1,2,outcomes[winner].value.id]);
+
   console.log('PASS: durable archive write gate, local candidate isolation, failed transaction, serialized access, rejected write and lost acknowledgment recovery');
- }finally{db?.close();session?.close();restarted?.close();fs.rmSync(dir,{recursive:true,force:true});}
+ }finally{db?.close();session?.close();restarted?.close();otherSession?.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

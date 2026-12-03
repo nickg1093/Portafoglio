@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),crypto=require('node:crypto'),{create
 const hex=n=>String(n).padStart(40,'0'),h=b=>crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const bytes=Buffer.concat([Buffer.from('PORTAFOGLIO-DB-AESGCM-V1\n'),crypto.randomBytes(180)]);
 function fake(){
- let head=hex(1),privacy=true,patches=0,race=false,loseAck=false,corrupt=false;
+ let head=hex(1),privacy=true,patches=0,race=false,loseAck=false,corrupt=false,patchGate=null,patchAttempts=0;
+ const parents=new Map();
  const commits=new Map([[head,hex(2)]]),trees=new Map([[hex(2),[]]]),blobs=new Map();
  let counter=3;
  const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
@@ -17,11 +18,11 @@ function fake(){
   if(p==='/git/blobs'&&opt.method==='POST'){const data=Buffer.from(b.content,'base64'),id=h(data);blobs.set(id,data);return json({sha:id});}
   if(p.startsWith('/git/blobs/')&&opt.method==='GET'){const data=blobs.get(p.split('/').at(-1));return new Response(corrupt?Buffer.concat([data,Buffer.from('x')]):data);}
   if(p==='/git/trees'&&opt.method==='POST'){assert.ok(trees.has(b.base_tree));const id=hex(counter++);trees.set(id,b.tree.map(x=>({...x,size:blobs.get(x.sha).length})));return json({sha:id});}
-  if(p==='/git/commits'&&opt.method==='POST'){assert.deepEqual(b.parents,[head]);const id=hex(counter++);commits.set(id,b.tree);if(race)head=hex(999);return json({sha:id});}
-  if(p==='/git/refs/heads/main'&&opt.method==='PATCH'){assert.equal(b.force,false);patches++;head=b.sha;if(loseAck)throw Error('NETWORK');return json({object:{sha:head}});}
+  if(p==='/git/commits'&&opt.method==='POST'){assert.deepEqual(b.parents,[head]);const id=hex(counter++);commits.set(id,b.tree);parents.set(id,b.parents[0]);if(race)head=hex(999);return json({sha:id});}
+  if(p==='/git/refs/heads/main'&&opt.method==='PATCH'){assert.equal(b.force,false);patchAttempts++;if(patchGate)await patchGate();if(parents.get(b.sha)!==head)return json({message:'Not a fast-forward'},422);patches++;head=b.sha;if(loseAck)throw Error('NETWORK');return json({object:{sha:head}});}
   throw Error('unexpected request '+p);
  }
- return {fetchImpl,get head(){return head},get patches(){return patches},set privacy(v){privacy=v},set race(v){race=v},set loseAck(v){loseAck=v},set corrupt(v){corrupt=v}};
+ return {fetchImpl,get head(){return head},get patches(){return patches},get patchAttempts(){return patchAttempts},set patchGate(v){patchGate=v},set privacy(v){privacy=v},set race(v){race=v},set loseAck(v){loseAck=v},set corrupt(v){corrupt=v}};
 }
 (async()=>{
  const f=fake(),t=createTransport({repo:'owner/archive',token:'synthetic',fetchImpl:f.fetchImpl});
@@ -38,6 +39,19 @@ function fake(){
  await assert.rejects(()=>u.publish(bytes,hex(1)),/UNCERTAIN/);assert.deepEqual((await u.read()).bytes,bytes);
  const z=fake(),v=createTransport({repo:'owner/archive',token:'synthetic',fetchImpl:z.fetchImpl});z.corrupt=true;
  await assert.rejects(()=>v.publish(bytes,hex(1)),/UNCERTAIN/);
+ // Both independent transports pass the final HEAD check, and arrive
+ // at PATCH before either may advance main. Only the server-side non-fast-
+ // forward protection can prevent a lost update at this boundary.
+ const concurrent=fake(),first=createTransport({repo:'owner/archive',token:'writer-a',fetchImpl:concurrent.fetchImpl}),second=createTransport({repo:'owner/archive',token:'writer-b',fetchImpl:concurrent.fetchImpl});
+ let arrivals=0,unblock;const gate=new Promise(r=>unblock=r);
+ concurrent.patchGate=async()=>{if(++arrivals===2)unblock();await gate;};
+ const other=Buffer.concat([Buffer.from('PORTAFOGLIO-DB-AESGCM-V1\n'),crypto.randomBytes(180)]);
+ const outcomes=await Promise.allSettled([first.publish(bytes,hex(1)),second.publish(other,hex(1))]);
+ assert.equal(arrivals,2);assert.equal(concurrent.patchAttempts,2);assert.equal(concurrent.patches,1);
+ const winner=outcomes.findIndex(x=>x.status==='fulfilled'),loser=outcomes.find(x=>x.status==='rejected');
+ assert.ok(winner>=0&&loser);assert.match(loser.reason.message,/ARCHIVE_REMOTE_UNCERTAIN/);
+ const authoritative=await first.read();assert.equal(authoritative.revision,outcomes[winner].value.revision);
+ assert.deepEqual(authoritative.bytes,[bytes,other][winner]);
  assert.throws(()=>createTransport({repo:'nickg1093/Portafoglio-cache',token:'x'}),/DEDICATED_REPO_REQUIRED/);
  console.log('PASS: encrypted archive remote publication, private repository verification, conflict rejection, no force push, readback and ambiguous acknowledgement');
 })().catch(e=>{console.error(e);process.exitCode=1;});
