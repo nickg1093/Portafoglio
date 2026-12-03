@@ -40,7 +40,7 @@ function convert(text,plan){
  if(phase!==2||!rows.length)throw Error('DIRECTA_INCOMPLETE_OR_EMPTY');
  rows.sort((a,b)=>a.day.localeCompare(b.day));
  const s=plan.spec;
- const csv='ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE\n'+rows.map(r=>[s.isin,s.venue,s.currency,s.quotation,'close',r.day,r.close].join(',')).join('\n')+'\n';
+ const csv='ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE\n'+rows.map(r=>[s.isin,s.venue,s.currency,s.quotation,'provisionalClose',r.day,r.close].join(',')).join('\n')+'\n';
  return {csv,summary:{status:'provisional_only',source:'Directa dAPI',sourceRef:'https://directa-it.github.io/documentation/',isin:s.isin,venue:s.venue,currency:s.currency,quotation:s.quotation,ticker:plan.ticker,requestedStart:plan.start,requestedEnd:plan.end,first:rows[0].day,last:rows.at(-1).day,count:rows.length,rawSha256:hash(text),csvSha256:hash(csv),identityVerified:false,volumeMode:'CNT',sessionConfirmed:false,adjustment:'unconfirmed',confirmed:false,rightsVerified:false,remotePublished:false}};
 }
 function privateInput(file){

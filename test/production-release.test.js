@@ -2,9 +2,9 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite'),{capture}=require('../lib/archive-snapshot'),{config,boot}=require('../lib/archive-pilot'),release=require('../lib/production-release'),evidence=require('../lib/import-evidence'),{initialize}=require('../tools/initialize-production-archive'),{prepare,hash}=require('../tools/prepare-production-release');
 const key=()=>crypto.randomBytes(32).toString('hex');
-const env={RENDER:'true',RENDER_EXTERNAL_HOSTNAME:'portafoglio-production.onrender.com',PORTAFOGLIO_HOSTED_PRODUCTION:'1',PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-production',PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN:'prod-token',PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY:key(),PORTAFOGLIO_PRODUCTION_RELEASE_ID:'a'.repeat(64),MARKET_PROJECTION_REPO:'owner/portfolio-cache',MARKET_PROJECTION_TOKEN:'reader-token',MARKET_PROJECTION_KEY:key()};
+const env={RENDER:'true',RENDER_GIT_COMMIT:'d'.repeat(40),RENDER_EXTERNAL_HOSTNAME:'portafoglio-production.onrender.com',PORTAFOGLIO_HOSTED_PRODUCTION:'1',PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-production',PORTAFOGLIO_ARCHIVE_PRODUCTION_TOKEN:'prod-token',PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY:key(),PORTAFOGLIO_PRODUCTION_RELEASE_ID:'a'.repeat(64),MARKET_PROJECTION_REPO:'owner/portfolio-cache',MARKET_PROJECTION_TOKEN:'reader-token',MARKET_PROJECTION_KEY:key()};
 assert.equal(config(env).mode,'production');
-for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onrender.com'},{PORTAFOGLIO_HOSTED_PILOT:'1'},{PORTAFOGLIO_ARCHIVE_TEST_KEY:'bad'},{PORTAFOGLIO_HOSTED_PRODUCTION:'0'},{ONEDRIVE_URL:'x'},{PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-test'},{MARKET_PROJECTION_TOKEN:'prod-token'},{MARKET_PROJECTION_KEY:env.PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY},{PORTAFOGLIO_PRODUCTION_RELEASE_ID:''}])assert.throws(()=>config({...env,...extra}),/PRODUCTION_/);
+for(const extra of [{RENDER_GIT_COMMIT:''},{RENDER_GIT_COMMIT:'main'},{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onrender.com'},{PORTAFOGLIO_HOSTED_PILOT:'1'},{PORTAFOGLIO_ARCHIVE_TEST_KEY:'bad'},{PORTAFOGLIO_HOSTED_PRODUCTION:'0'},{ONEDRIVE_URL:'x'},{PORTAFOGLIO_ARCHIVE_PRODUCTION_REPO:'owner/portfolio-archive-test'},{MARKET_PROJECTION_TOKEN:'prod-token'},{MARKET_PROJECTION_KEY:env.PORTAFOGLIO_ARCHIVE_PRODUCTION_KEY},{PORTAFOGLIO_PRODUCTION_RELEASE_ID:''}])assert.throws(()=>config({...env,...extra}),/PRODUCTION_/);
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'production-gate-test-')),src=path.join(dir,'archive.db');
  let db,session;
@@ -72,6 +72,7 @@ for(const extra of [{RENDER:''},{RENDER_EXTERNAL_HOSTNAME:'portafoglio-pilot.onr
   assert.equal((await recover(recovery)).remoteChanged,false);assert.equal(remoteWrites,1);
   await assert.rejects(recover(recovery),/DESTINATION_EXISTS/);assert.equal(remoteWrites,1);
   await assert.rejects(boot(cfg,{transport,tempRoot:dir}),/PRODUCTION_RELEASE_MISMATCH/);
+  await assert.rejects(boot({...cfg,release:id,codeRevision:'f'.repeat(40)},{transport,tempRoot:dir}),/PRODUCTION_CODE_REVISION_MISMATCH/);
   session=await boot({...cfg,release:id},{transport,tempRoot:dir});
   assert.equal(session.state().status,'ready');assert.equal(writes,0);session.close();session=null;
   // Recovery is authorized only offline, against the exact current revision.

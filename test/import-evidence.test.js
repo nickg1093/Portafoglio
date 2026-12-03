@@ -22,6 +22,8 @@ assert.deepEqual(incomplete.headerIssues,['actor','reason']);
 assert.equal(incomplete.accountingCheck,'not_run');assert.equal(Object.hasOwn(incomplete,'approval'),false);
 const partial=engine.review(db,{...plan,rows:[plan.rows[0],{...plan.rows[1],settlementDate:null,actualTax:null}]},now);
 assert.equal(partial.readyRows,1);assert.deepEqual(partial.missingCounts,{settlementDate:1});assert.equal(partial.unknownTax,1);
+const partialInvalid=engine.review(db,{...plan,rows:[{...plan.rows[0],depositId:null,accountId:999},{...plan.rows[1],source:'',actualTax:'bad'}]},now);
+assert.deepEqual(partialInvalid.rows.map(r=>r.error),['EVIDENCE_RELATIONSHIP','EVIDENCE_TAX_FORMAT']);
 const invalid=engine.review(db,{...plan,rows:[{...plan.rows[0],settlementDate:'2026-01-01'},{...plan.rows[1],accountId:999}]},now);
 assert.equal(invalid.readyRows,0);assert.deepEqual(invalid.rows.map(r=>r.error),['EVIDENCE_SETTLEMENT_DATE','EVIDENCE_RELATIONSHIP']);
 assert.throws(()=>engine.review(db,{...plan,rows:plan.rows.slice(0,1)},now),/FULL_HISTORY/);

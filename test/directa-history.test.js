@@ -15,7 +15,9 @@ assert.throws(()=>convert(text.replace('VOLUME_AFTERHOURS CNT','VOLUME_AFTERHOUR
 assert.throws(()=>convert('VOLUME_AFTERHOURS CNT\r\n'+text,plan),/VOLUME_MODE/);
 assert.throws(()=>convert(text.replace('END CANDLES SYN','VOLUME_AFTERHOURS CNT\r\nEND CANDLES SYN'),plan),/VOLUME_MODE/);
 const p=parseAuthorizedHistory(a.csv,plan.spec,{now:'2026-12-03T10:00:00Z',source:'BROKER_EXPORT',sourceRef:a.summary.sourceRef,adjustment:a.summary.adjustment,confirmed:a.summary.confirmed});
-assert.equal(p.length,2);assert.ok(p.every(r=>r.quality==='provisional'));
+assert.equal(p.length,2);assert.ok(p.every(r=>r.quality==='provisional'));assert.ok(a.csv.includes(',provisionalClose,'));
+assert.throws(()=>parseAuthorizedHistory(a.csv,plan.spec,{now:'2026-12-03T10:00:00Z',source:'AUTHORIZED_HISTORY',sourceRef:a.summary.sourceRef,adjustment:'raw',confirmed:true}),/HISTORY_IDENTITY/);
+assert.throws(()=>require('../tools/market-cache-import').prepare(a.csv,isin,a.summary.sourceRef,'2026-12-03T10:00:00Z'),/HISTORY_IDENTITY/);
 for(const [input,error] of [
  [text.replace('END CANDLES SYN',''),/INCOMPLETE/],
  [frame(row('20260105'),row('20260105')),/DUPLICATE/],
