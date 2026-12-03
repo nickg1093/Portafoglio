@@ -36,6 +36,7 @@ for(const f of ['001_initial.sql','002_market_data.sql','003_custody.sql'])stage
 stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,currency) VALUES(1,'V3TEST','Strumento sintetico v3','ETF','Unità','EUR'); INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(1,'Conto A','EUR','1000','2025-12-31'); INSERT INTO movements(id,operation_date,sequence_no,settlement_date,instrument_id,account_id,operation,quantity,price,commission_eur,tobin_eur,actual_tax_eur) VALUES(1,'2026-01-05',1,'2026-01-07',1,1,'Acquisto','2','100','0','0','0'),(2,'2026-01-06',1,'2026-01-08',1,1,'Acquisto','1','100','0','0','0')");
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
+let loseMovementReply=false,movementCommitRequests=0,lostMovementCommit=null;
 Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js','/v3-settings.js':'private/v3-settings.js','/v3-events.js':'private/v3-events.js'});
 let fail=false,pilotUI=false;const ownerActor='passkey:'+'a'.repeat(64),otherActor='passkey:'+'b'.repeat(64);let pilotDevices=[{name:'Telefono sintetico',actor:ownerActor},{name:'Computer sintetico',actor:otherActor}];
 const server=http.createServer((req,res)=>{
@@ -44,7 +45,13 @@ const server=http.createServer((req,res)=>{
  if(req.headers.referer?.includes('/v3')&&url.startsWith('/api/')&&!url.startsWith('/api/v3/'))legacyCallsInStage++;
  if(url.startsWith('/api/v3/')){
   res.setHeader('Content-Type','application/json');const endpoint=url.slice(7);
-  const respond=fn=>{try{res.end(JSON.stringify(fn()));}catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
+  const respond=fn=>{try{const result=fn();
+   if(endpoint==='/movements/commit'&&loseMovementReply&&result?.ok===true){
+    // Commit already succeeded; simulate a lost acknowledgement.
+    loseMovementReply=false;res.destroy();return;
+   }
+   res.end(JSON.stringify(result));
+  }catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
   if(failStage){res.statusCode=503;return res.end('{"errore":"Archivio v3 non disponibile"}');}
   if(endpoint==='/status')return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow},fiscalValidity:{status:'expiring',through:'2026-12-31'}}:{})}));
   if(pilotUI&&endpoint==='/devices')return respond(()=>({devices:pilotDevices,current:ownerActor}));
@@ -91,7 +98,9 @@ const server=http.createServer((req,res)=>{
     if(endpoint==='/simulation')return simV3.simulateCustody(stageDb,b,{now:stageNow});
     const engine=endpoint.startsWith('/movements')?account:cashV3,plan={...b.plan,actor};
     if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);
-    if(b.confirm!==true)throw Error('Conferma obbligatoria');return engine.commit(stageDb,plan,b.approval,stageNow);
+    if(b.confirm!==true)throw Error('Conferma obbligatoria');
+    if(endpoint==='/movements/commit'){movementCommitRequests++;if(loseMovementReply)lostMovementCommit={plan,approval:b.approval};}
+    return engine.commit(stageDb,plan,b.approval,stageNow);
    }));return;
   }
   if(['/custody/preview','/custody/commit'].includes(endpoint)){
@@ -443,7 +452,26 @@ async function run(){
   assert.equal(await ev('document.querySelector("[name=operation_date]").type'),"text");
   const mvBefore=stageDb.prepare('SELECT count(*) n FROM movements').get().n;
   await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore);
-  await opConfirm('Movimenti');assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
+  // Send twice in the same event turn; only one request may reach the backend.
+  // Destroy the HTTP response after the real synthetic SQLite commit.
+  const beforeRequests=movementCommitRequests;
+  loseMovementReply=true;
+  await ev('(()=>{const f=document.querySelector("#stage-op-confirm");f.elements.confirm.checked=true;f.requestSubmit();f.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));})()');
+  await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Conferma non verificata"&&!document.getElementById("app").hasAttribute("aria-busy")'));
+  assert.equal(loseMovementReply,false);
+  assert.equal(movementCommitRequests,beforeRequests+1);
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
+  assert.equal(await ev('!!document.querySelector("#stage-op-confirm")'),false);
+  assert.ok(lostMovementCommit);
+  const oldCommit=require('../lib/custody-accounting');
+  assert.throws(()=>oldCommit.commit(stageDb,lostMovementCommit.plan,lostMovementCommit.approval,stageNow));
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
+  await ev('document.querySelector("[data-stage-action=reload]").click()');
+  await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Movimenti"&&!document.getElementById("app").hasAttribute("aria-busy")'));
+  assert.equal(await ev('document.getElementById("ui-error").textContent.includes("una conferma precedente non ha restituito un esito certo")'),true);
+  assert.equal(movementCommitRequests,beforeRequests+1);
+  assert.equal(stageDb.prepare('SELECT count(*) n FROM movements').get().n,mvBefore+1);
+  console.log('PASS: v3 duplicate submit lock, lost acknowledgement after actual commit, stale approval rejection and read-only recovery');
   assert.equal(stageDb.prepare('SELECT price FROM movements ORDER BY id DESC LIMIT 1').get().price,'100.5');
   await openOps('#/liquidita','Liquidità');await ev('document.querySelector("[data-stage-action=op-new][data-kind=account]").click()');
   await opFill({name:'Conto B',intermediary_id:'1',fiscal_relationship_id:'1',openingBalance:'200',openingDate:'30/11/2026',source:'Estratto',reason:'Apertura'});
