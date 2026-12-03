@@ -37,6 +37,7 @@ stageDb.exec("INSERT INTO instruments(id,ticker,name,instrument_type,quotation,c
 const stageReg=require('../lib/custody-register'),stageSummary=require('../lib/custody-summary'),stageQuality=require('../lib/data-quality');
 const stageNow='2026-12-01T10:00:00Z';let failStage=false,stageWrites=0,legacyCallsInStage=0;
 let loseMovementReply=false,movementCommitRequests=0,lostMovementCommit=null;
+let holdCashReply=false,releaseCashReply=null,cashCommitRequests=0,stageStatusReads=0;
 Object.assign(files,{'/v3':'private/v3.html','/v3.js':'private/v3.js','/v3.css':'private/v3.css','/v3-operations.js':'private/v3-operations.js','/v3-analysis.js':'private/v3-analysis.js','/v3-settings.js':'private/v3-settings.js','/v3-events.js':'private/v3-events.js'});
 let fail=false,pilotUI=false;const ownerActor='passkey:'+'a'.repeat(64),otherActor='passkey:'+'b'.repeat(64);let pilotDevices=[{name:'Telefono sintetico',actor:ownerActor},{name:'Computer sintetico',actor:otherActor}];
 const server=http.createServer((req,res)=>{
@@ -50,10 +51,15 @@ const server=http.createServer((req,res)=>{
     // Commit already succeeded; simulate a lost acknowledgement.
     loseMovementReply=false;res.destroy();return;
    }
+   if(endpoint==='/liquidity/commit'&&holdCashReply&&result?.ok===true){
+    holdCashReply=false;
+    releaseCashReply=()=>{releaseCashReply=null;res.end(JSON.stringify(result));};
+    return;
+   }
    res.end(JSON.stringify(result));
   }catch(e){res.statusCode=e.status??503;res.end(JSON.stringify({errore:e.message}));}};
   if(failStage){res.statusCode=503;return res.end('{"errore":"Archivio v3 non disponibile"}');}
-  if(endpoint==='/status')return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow},fiscalValidity:{status:'expiring',through:'2026-12-31'}}:{})}));
+  if(endpoint==='/status'){stageStatusReads++;return respond(()=>({schema:3,status:'staging',productionReady:false,...(pilotUI?{capabilities:{hostedPilot:true},market:{status:'ok',at:stageNow},fiscalValidity:{status:'expiring',through:'2026-12-31'}}:{})}));}
   if(pilotUI&&endpoint==='/devices')return respond(()=>({devices:pilotDevices,current:ownerActor}));
   if(pilotUI&&endpoint==='/devices/invite'&&req.method==='POST')return respond(()=>({code:'SYNTH123',expiresMinutes:10}));
   if(pilotUI&&endpoint==='/devices/revoke'&&req.method==='POST'){let raw='';req.on('data',x=>raw+=x);req.on('end',()=>respond(()=>{const b=JSON.parse(raw);assert.equal(b.actor,otherActor);assert.equal(b.confirm,true);pilotDevices=pilotDevices.filter(d=>d.actor!==otherActor);return {ok:true};}));return;}
@@ -100,6 +106,7 @@ const server=http.createServer((req,res)=>{
     if(endpoint.endsWith('preview'))return engine.preview(stageDb,plan,stageNow);
     if(b.confirm!==true)throw Error('Conferma obbligatoria');
     if(endpoint==='/movements/commit'){movementCommitRequests++;if(loseMovementReply)lostMovementCommit={plan,approval:b.approval};}
+    if(endpoint==='/liquidity/commit')cashCommitRequests++;
     return engine.commit(stageDb,plan,b.approval,stageNow);
    }));return;
   }
@@ -492,7 +499,31 @@ async function run(){
   await openOps('#/liquidita','Liquidità');await ev('document.querySelector("[data-stage-action=op-new][data-kind=account]").click()');
   await opFill({name:'Conto B',intermediary_id:'1',fiscal_relationship_id:'1',openingBalance:'200',openingDate:'30/11/2026',source:'Estratto',reason:'Apertura'});
   await opPreview();assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,1);
-  await opConfirm('Liquidità');assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,2);
+  // Delay the acknowledgement after the actual cash-account commit.
+  // A hash navigation must not clear the active confirmation or fetch a
+  // new section until the current write has returned.
+  {
+   const beforeCashRequests=cashCommitRequests,beforeStatusReads=stageStatusReads;
+   holdCashReply=true;
+   try{
+    await ev('(()=>{const f=document.querySelector("#stage-op-confirm");f.elements.confirm.checked=true;f.requestSubmit()})()');
+    await until(()=>releaseCashReply!==null);
+    assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,2);
+    assert.equal(cashCommitRequests,beforeCashRequests+1);
+    assert.equal(await ev('document.getElementById("app").getAttribute("aria-busy")'), 'true');
+    assert.equal(await ev('document.querySelector("#stage-op-confirm button[type=submit]").disabled'),true);
+    await ev('new Promise(resolve=>{window.addEventListener("hashchange",()=>resolve(true),{once:true});location.hash="#/movimenti";})');
+    assert.equal(await ev('document.getElementById("app").dataset.view'),'liquidita');
+    assert.equal(await ev('!!document.querySelector("#stage-op-confirm")'),true);
+    assert.equal(stageStatusReads,beforeStatusReads);
+   }finally{if(releaseCashReply)releaseCashReply();holdCashReply=false;}
+   await until(()=>ev('document.getElementById("app").dataset.view==="movimenti"&&document.querySelector(".stage-head h1")?.textContent==="Movimenti"&&!document.getElementById("app").hasAttribute("aria-busy")'));
+   assert.equal(stageDb.prepare('SELECT count(*) n FROM accounts').get().n,2);
+   assert.equal(cashCommitRequests,beforeCashRequests+1);
+   await openOps('#/liquidita','Liquidità');
+   assert.equal(cashCommitRequests,beforeCashRequests+1);
+   console.log('PASS: v3 navigation deferred during pending acknowledgement, single durable intent and latest route restored');
+  }
   await ev('document.querySelector("[data-stage-action=op-new][data-kind=event]").click()');
   await opFill({operation:'Trasferimento interno',date:'01/12/2026',accountId:'1',destinationId:'2',amount:'25',source:'Estratto',reason:'Giroconto'});
   await opPreview();await opConfirm('Liquidità');
