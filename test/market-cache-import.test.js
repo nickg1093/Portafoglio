@@ -1,0 +1,21 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {prepare,publish}=require('../tools/market-cache-import');
+const key='11'.repeat(32),now='2026-12-03T19:00:00Z',isin='IE00B4L5Y983',sourceRef='https://example.test/authorized-history';
+const csv=['ISIN,VENUE,CURRENCY,QUOTATION,PRICE_TYPE,DATE,PRICE',isin+',ETFP,EUR,unit,close,2024-01-02,100',isin+',ETFP,EUR,unit,close,2024-02-01,101'].join('\n');
+const plan=prepare(csv,isin,sourceRef,now);
+assert.equal(plan.summary.observations,2);
+assert.throws(()=>prepare(csv,isin,sourceRef+'?token=secret',now),/PUBLIC_SOURCE_URL_REQUIRED/);
+assert.throws(()=>prepare(csv.replace('PRICE_TYPE','ACCOUNT'),isin,sourceRef,now),/PUBLIC_HISTORY_CSV_REQUIRED/);
+assert.throws(()=>prepare(csv,'XX0000000000',sourceRef,now),/PUBLIC_LISTING_REQUIRED/);
+const remote=new Map();let writes=0,fail=false;
+const transport={read:async p=>remote.get(p)||null,write:async(p,b,sha)=>{assert.equal(sha,remote.get(p)?.sha);if(fail)throw Error('synthetic failure');remote.set(p,{bytes:b,sha:'sha'+(++writes)});return remote.get(p).sha;}};
+(async()=>{
+ let r=await publish(plan,{transport,key});assert.equal(r.status,'verified_readback');assert.equal(r.newObservations,2);assert.equal(r.projectionPublished,false);assert.equal(writes,3);
+ r=await publish(plan,{transport,key});assert.equal(r.newObservations,0);assert.equal(writes,3);
+ const conflict=prepare(csv.replace(',100',',105'),isin,sourceRef,now);await assert.rejects(publish(conflict,{transport,key}),/HISTORY_VERIFIED_CONFLICT/);assert.equal(writes,3);
+ const next=prepare(csv+'\n'+isin+',ETFP,EUR,unit,close,2024-03-01,102',isin,sourceRef,now);
+ fail=true;await assert.rejects(publish(next,{transport,key}),/REMOTE_RECHECK_REQUIRED/);assert.equal(writes,3);
+ fail=false;assert.equal((await publish(next,{transport,key})).newObservations,1);
+ console.log('PASS: public-only manifest, strict normalized header, encrypted readback, repeat no-op, conflict rejection and retry');
+})().catch(e=>{console.error(e);process.exitCode=1;});

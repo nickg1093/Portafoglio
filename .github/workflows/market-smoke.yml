@@ -13,6 +13,7 @@ on:
       - 'lib/market/**'
       - 'lib/market-*.js'
       - 'test/market*.js'
+      - 'tools/market-cache-import.js'
       - 'tools/market-live-check.js'
       - 'tools/market-backfill-check.js'
       - 'test/market-backfill.test.js'
@@ -44,6 +45,7 @@ jobs:
       - run: node test/market-official-pdf.test.js
       - run: node test/market-storage.test.js
       - run: node test/market-persistence.test.js
+      - run: node test/market-cache-import.test.js
       - run: node test/market-runtime.test.js
       - run: node test/market-db-history.test.js
       - run: node tools/market-live-check.js --coverage
