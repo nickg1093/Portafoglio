@@ -88,13 +88,19 @@ async function run(){
   if(!hicpLatest.ok)requiredFailures++;
   const projectionCapacity=require('../lib/market-projection').capacity(count(b));
   console.log('Projection capacity:',JSON.stringify(projectionCapacity));
-  if(projectionCapacity.status==='exceeded')throw Error('PROJECTION_ROW_LIMIT');
-  const history=priceHistoryCoverage(b.prepare("SELECT * FROM market_observations WHERE kind='price' LIMIT 10001").all(),specs,{start:'2021-01-01',end:today,now:new Date().toISOString()});
+  // Primary cache and projection have separate capacity boundaries.
+  // Compute an inventory per listing, with an explicit unavailable status
+  // for any single listing that exceeds the diagnostic bound.
+  const history=specs.flatMap(s=>{
+   const rows=b.prepare("SELECT * FROM market_observations WHERE kind='price' AND series_key=? LIMIT 10001").all(priceKey(s));
+   return rows.length>10000?[{isin:s.isin,venue:s.venue,unit:s.quotation,status:'unavailable',reason:'PRICE_COVERAGE_SCOPE',complete:null,calendarVerified:false}]:priceHistoryCoverage(rows,[s],{start:'2021-01-01',end:today,now:new Date().toISOString()});
+  });
   console.log(JSON.stringify({quotes:specs.length,quoteQuality,coverage,hicpLatest,hicpFirst,history,requiredFailures,observations:count(b),shardsRestored:report.restored,shardsProcessed:saved,results,rssMiB:Math.round(process.memoryUsage.rss()/1048576)},null,2));
   // Publish only after a fully verified round trip and mandatory source checks.
   // The optional projection key is independent from the primary cache key.
   if(requiredFailures)process.exitCode=1;
   else if(process.env.MARKET_PROJECTION_KEY){
+   if(projectionCapacity.status==='exceeded')throw Error('PROJECTION_ROW_LIMIT');
    const projectionKey=process.env.MARKET_PROJECTION_KEY;
    if(!/^[a-f0-9]{64}$/i.test(projectionKey)||projectionKey.toLowerCase()===key.toLowerCase())throw Error('PROJECTION_DISTINCT_KEY_REQUIRED');
    const projection=await require('../lib/market-projection').publish(b,{repo,token,key:projectionKey},new Date().toISOString());
