@@ -103,6 +103,9 @@ jobs:
       - run: node test/portfolio-simulation.test.js
       - run: node test/market-db-history.test.js
       - run: node test/directa-history.test.js
+      - run: node test/market-history-conflict.test.js
+      - run: node test/market-persistence.test.js
+      - run: node test/market-cache-import.test.js
       - run: node test/portfolio-history.test.js
       - run: node test/custody-history.test.js
       - run: node test/custody-scale.test.js
@@ -120,7 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/portafoglio-local-source"
-          git archive --format=tar.gz --prefix=Portafoglio/ --output="$RUNNER_TEMP/portafoglio-local-source/portafoglio-source.tar.gz" "$GITHUB_SHA" -- lib db/migrations package.json package-lock.json tools/import_excel.py tools/stage_market.py tools/stage-custody.js tools/prepare_migration.py tools/reconcile_excel.py tools/reconcile_broker.py tools/broker_xlsx.py tools/prepare_reconciliation.py tools/prepare_cutover.py tools/enrich-imported-movements.js tools/reconcile-enrichment.js tools/reconcile-custody.js tools/preflight-production.js tools/custody-finance.js tools/custody-fiscal.js tools/custody-history.js tools/custody-quality.js tools/cash-batch.js tools/cash_statement.py tools/market-run.js tools/market-cache-import.js tools/directa-history.js tools/custody-register.js test/directa-history.test.js test/ledger_excel_test.py test/ledger.test.js
+          git archive --format=tar.gz --prefix=Portafoglio/ --output="$RUNNER_TEMP/portafoglio-local-source/portafoglio-source.tar.gz" "$GITHUB_SHA" -- lib db/migrations package.json package-lock.json tools/import_excel.py tools/stage_market.py tools/stage-custody.js tools/prepare_migration.py tools/reconcile_excel.py tools/reconcile_broker.py tools/broker_xlsx.py tools/prepare_reconciliation.py tools/prepare_cutover.py tools/enrich-imported-movements.js tools/reconcile-enrichment.js tools/reconcile-custody.js tools/preflight-production.js tools/custody-finance.js tools/custody-fiscal.js tools/custody-history.js tools/custody-quality.js tools/cash-batch.js tools/cash_statement.py tools/market-run.js tools/market-cache-import.js tools/directa-history.js tools/custody-register.js test/directa-history.test.js test/market-history-conflict.test.js test/ledger_excel_test.py test/ledger.test.js
           python3 - "$RUNNER_TEMP/portafoglio-local-source/portafoglio-source.tar.gz" <<'PY'
           import sys, tarfile
           from pathlib import PurePosixPath

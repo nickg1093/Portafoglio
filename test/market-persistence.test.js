@@ -67,7 +67,7 @@ async function run(){
   // A concurrent conflicting remote shard must not be overwritten by a
   // caller that requires a stricter, document-specific merge check.
   const guarded=createPersistence(store,transport,key,{validateRemote:()=>{throw Error('HISTORY_VERIFIED_CONFLICT');}});
-  guarded.store.writeAuthorizedHistory([{...bulk[0],value:'199',fetched_at:'2026-12-01T22:00:00Z'}]);
+  guarded.store.writeAuthorizedHistory([{...bulk[0],source:'AUTHORIZED_HISTORY',value:bulk[0].value,fetched_at:'2026-12-01T22:00:00Z'}]);
   const beforeWrites=writes,result=await guarded.persist();
   assert.equal(result.pending,1);assert.equal(result.results[0].error,'HISTORY_VERIFIED_CONFLICT');
   assert.equal(writes,beforeWrites);
