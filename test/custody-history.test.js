@@ -22,6 +22,26 @@ r=read('deposit:2');assert.equal(r.performance.net.profit,'60');assert.equal(r.p
 assert.equal(read('instrument:1').performance.net.profit,'87.4');assert.equal(read('class:A').performance.net.profit,'87.4');assert.equal(read('securities').performance.net.profit,'87.4');
 r=read('portfolio');assert.equal(r.points[0].value,'1500');assert.equal(r.points.at(-1).value,'1637.4');assert.equal(r.flows.externalNet,'50');assert.equal(r.performance.net.profit,'87.4');assert.equal(r.performance.gross.profit,null);assert.equal(r.performance.estimated.profit,null);
 assert.equal(state(),old);assert.throws(()=>report(db,{now,from,to}),/Schema v3/);db.exec('PRAGMA query_only=OFF');
+{
+
+ // Different acquisition/observation timestamps cannot resolve a disagreement
+ // between two verified raw closes. Use the same rule as databaseHistory.
+ const alt={...p,source:'BROKER_EXPORT',period:to,value:'121',observed_at:'2026-11-30T17:00:00Z'};
+ const inspect=()=>read('instrument:1',{reference:1});
+ store.write([{...alt,quality:'provisional'}]);assert.equal(inspect().points.at(-1).value,'480');
+ store.write([alt]);const conflict=inspect();
+ assert.equal(conflict.points.at(-1).value,null);
+ assert.equal(conflict.points.at(-1).referenceValue,null);
+ assert.equal(conflict.points.at(-1).missing[0].reason,'PRICE_CONFLICT');
+ assert.equal(conflict.performance.gross.xirr.value,null);
+ assert.equal(conflict.performance.net.xirr.value,null);
+ const clear=()=>db.exec("DELETE FROM market_observations WHERE source='BROKER_EXPORT' OR source='UNAPPROVED'");
+ clear();store.write([{...alt,unit:'nominal100'}]);assert.equal(inspect().points.at(-1).value,'480');
+ clear();store.write([{...alt,fetched_at:'2026-12-02T10:00:00Z'}]);assert.equal(inspect().points.at(-1).value,'480');
+ clear();store.write([{...alt,source:'UNAPPROVED'}]);assert.equal(inspect().points.at(-1).value,'480');
+ clear();
+}
+
 db.prepare('UPDATE movements SET actual_tax_eur=NULL WHERE id=?').run(sale);bind(sale,1);
 assert.equal(read('deposit:1').performance.net.profit,null);assert.equal(read('deposit:1').performance.gross.profit,'30');assert.equal(read('deposit:2').performance.net.profit,'60');assert.equal(read('portfolio').performance.net.profit,null);
 db.prepare("UPDATE movements SET actual_tax_eur='2.6',settlement_date='2026-12-01' WHERE id=?").run(sale);bind(sale,1);
