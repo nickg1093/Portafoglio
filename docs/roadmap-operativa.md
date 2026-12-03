@@ -2,6 +2,19 @@
 
 Decisione del 01/12/2026: privilegiare il gestionale quotidiano e una migrazione reversibile. Il capitolo 9 sulle funzioni ordinarie è implementato; le simulazioni di rettifica in sola lettura (casi terminali documentati) hanno superato il workflow 46740712647. Lo storno avanzato non diventa un requisito generale di lancio: resta bloccato. Non è autorizzata alcuna migrazione automatica.
 
+## Quadro operativo aggiornato — 3 dicembre 2026
+
+Questa sezione prevale sulle annotazioni cronologiche sottostanti. Obiettivo invariato: sostituire Excel senza nuove funzioni accessorie, mantenendo i gate documentali e l'approvazione esplicita.
+
+- Codice verificato su `6b6e1fe394ad3060bf8f7ce8b519e6c18d92e90d`, [CI 47202108050](https://github.com/nickg1093/Portafoglio/actions/runs/47202108050) riuscita. Test integrato archivio sintetico: 28.622.848 byte SQLite, pubblicazione 457 ms, ripristino 76 ms, picco RSS 409 MiB (include simulatore Git nella stessa istanza). Non equivale a benchmark Render. Non aumentare il limite di 32 MiB; avviso all'80%.
+- Audit dipendenze runtime [47197880453](https://github.com/nickg1093/Portafoglio/actions/runs/47197880453): zero vulnerabilità note al momento del controllo.
+- Acquisizione pianificata mercati [47197446237](https://github.com/nickg1093/Portafoglio/actions/runs/47197446237) riuscita; ripristino completo cache e prezzi correnti. Serie storiche raw verificate ancora assenti; proiezione read-only non pubblicata. Importatori e proiezione sono tecnicamente collaudati con fixture, non sostituiscono le serie reali e le credenziali dedicate.
+- Preflight rieseguito localmente sul candidato reale indipendente, con sorgente esatto del commit verificato e hash degli input controllati prima/dopo. Ancora bloccato da custodia, date di regolamento, flussi effettivi, riconciliazione saldi e certificazioni delle minusvalenze. Nessun campo mancante inferito o applicato. Report e importi restano fuori da GitHub.
+- Funzioni ordinarie, browser responsive, conferma documentale, doppio invio, perdita risposta, navigazione differita, concorrenza tra writer, cifratura e recupero sintetico superati. Il pilot esistente non è stato aggiornato a questa revisione: i test CI non attestano un nuovo deploy.
+- Prossimo lavoro indispensabile: (1) raccogliere solo le evidenze residue indicate nel dossier locale e completare associazioni e date documentate; (2) integrare i movimenti successivi alla chiusura del workbook e riconciliare costi, saldi e fiscalità al medesimo cutoff; (3) acquisire chiusure storiche autorizzate e configurare chiave di proiezione e token read-only distinti; (4) rieseguire confronto e preflight, verificare pilot e recupero operativo su configurazione separata; (5) soltanto dopo esito positivo e approvazione, preparare pacchetto e rilascio secondo il runbook. Nessuna promozione automatica.
+
+Non aggiungere ulteriori funzionalità o test ridondanti per aggirare i blocchi esterni. Ogni difetto riproducibile che comprometta un gate rimane da correggere prima del rilascio.
+
 ## Gate indispensabili (ordine operativo)
 
 1. Preparazione locale del workbook chiuso e delle copie SQLite indipendenti; parità tecnica import, formule contabili salvate e replay. Un unico comando: `python tools/prepare_migration.py "<copia.xlsx>" "<nuova-cartella-privata>"`. Richiede Python e Node 22, cartella esterna al repository e con accessi privati. Il report è preliminare: non autorizza la promozione. Nessun dato reale in GitHub o CI.
