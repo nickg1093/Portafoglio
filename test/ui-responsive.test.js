@@ -484,7 +484,7 @@ async function run(){
   {
    const cleanup=marketFixture();
    try{
-    const r=stageHistory.reportCustody(stageDb,{now:stageNow,from:'2026-11-25',to:'2026-11-30',scope:'deposit:1',frequency:'daily'});
+    const r=historical.reportCustody(stageDb,{now:stageNow,from:'2026-11-25',to:'2026-11-30',scope:'deposit:1',frequency:'daily'});
     assert.ok(r.points.at(-1).missing.some(m=>m.reason==='PRICE_CONFLICT'));
     await ev('document.querySelector("#stage-analysis-filter").requestSubmit()');
     await until(()=>ev('!document.getElementById("app").hasAttribute("aria-busy")&&document.getElementById("app").textContent.includes("Chiusure verificate discordanti tra le fonti.")'));
