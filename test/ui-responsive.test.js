@@ -407,6 +407,24 @@ async function run(){
   assert.equal(stageDb.prepare('SELECT name FROM financial_intermediaries').get().name,'Broker sintetico');
   await ev('location.hash="#/"');await until(()=>ev('!!document.querySelector(".stage-value")'));
   assert.equal(await ev('document.getElementById("app").textContent.includes("Non disponibile")'),true);
+  // Real backend on the synthetic fixture: disagreeing verified closes
+  // must be shown as missing, with an explicit human-readable reason.
+  const marketFixture=()=>{
+   const original=stageDb.prepare('SELECT isin_held,isin_quote,market_url FROM instruments WHERE id=1').get();
+   stageDb.prepare('UPDATE instruments SET isin_held=?,isin_quote=?,market_url=? WHERE id=1').run('IE00B4L5Y983','IE00B4L5Y983','https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983.html');
+   const row={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',source:'AUTHORIZED_HISTORY',value:'100',unit:'unit',quality:'verified',period:'2026-11-30',fetched_at:'2026-11-30T20:00:00Z',metadata:{priceType:'close',splitAdjustment:'raw'}};
+   require('../lib/market-store').createStore(stageDb).write([row,{...row,source:'BROKER_EXPORT',value:'101',observed_at:'2026-11-30T17:00:00Z'}]);
+   return ()=>{stageDb.prepare('DELETE FROM market_observations WHERE series_key=?').run(row.series_key);stageDb.prepare('UPDATE instruments SET isin_held=?,isin_quote=?,market_url=? WHERE id=1').run(original.isin_held,original.isin_quote,original.market_url);};
+  };
+  {
+   const cleanup=marketFixture();
+   try{
+    assert.equal(stageSummary.summary(stageDb,{now:stageNow}).positions[0].reason,'PRICE_CONFLICT');
+    await ev('document.querySelector("[data-stage-action=reload]").click()');
+    await until(()=>ev('!document.getElementById("app").hasAttribute("aria-busy")&&document.getElementById("app").textContent.includes("Chiusure verificate discordanti tra le fonti.")'));
+    assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+   }finally{cleanup();}
+  }
   failStage=true;await ev('document.querySelector("[data-stage-action=reload]").click()');await until(()=>ev('document.querySelector(".stage-head h1")?.textContent==="Dati non disponibili"'));
   failStage=false;await ev('document.querySelector("[data-stage-action=reload]").click()');await until(()=>ev('!!document.querySelector(".stage-value")'));
   assert.equal(legacyCallsInStage,0);assert.equal(stageWrites,5);
@@ -463,6 +481,18 @@ async function run(){
   assert.equal(await ev('document.getElementById("app").textContent.includes("Netto effettivo")&&document.getElementById("app").textContent.includes("Netto stimato")&&document.getElementById("app").textContent.includes("TWR del periodo")'),true);
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
   assert.equal(legacyCallsInStage,0);
+  {
+   const cleanup=marketFixture();
+   try{
+    const r=stageHistory.reportCustody(stageDb,{now:stageNow,from:'2026-11-25',to:'2026-11-30',scope:'deposit:1',frequency:'daily'});
+    assert.ok(r.points.at(-1).missing.some(m=>m.reason==='PRICE_CONFLICT'));
+    await ev('document.querySelector("#stage-analysis-filter").requestSubmit()');
+    await until(()=>ev('!document.getElementById("app").hasAttribute("aria-busy")&&document.getElementById("app").textContent.includes("Chiusure verificate discordanti tra le fonti.")'));
+    assert.equal(await ev('document.querySelectorAll("details summary").length>0'),true);
+    assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth+1'),true);
+   }finally{cleanup();}
+  }
+  console.log('PASS: v3 dashboard and historical missing valuation explanations, actual synthetic backend conflict');
   console.log('PASS: v3 fiscal snapshot, calendar announcement, history filters, distinct performance modes, no v2 fallback');
   await openOps('#/impostazioni','Impostazioni');await ev('document.querySelector("[data-stage-action=settings-edit][data-kind=allocation]").click()');
   await analysisFill({validFrom:'01/12/2026',basis:'securities',weight_0:'1',source:'Politica sintetica',reason:'Obiettivi'},'#stage-settings-form');

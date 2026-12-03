@@ -1,7 +1,7 @@
 'use strict';
 // Analysis views use server-authoritative amounts; display-only chart geometry.
 window.PortfolioV3Analysis=H=>{
- const {E,date,money,number,status,lookup,dl,block,record,btn,title,empty,field,select,opts,view,get,post,app}=H;
+ const {E,date,money,number,status,valuationReason,lookup,dl,block,record,btn,title,empty,field,select,opts,view,get,post,app}=H;
  const endpoints={fisco:'/fiscal',calendario:'/calendar',storico:'/portfolio-history'},sections=Object.keys(endpoints);
  let data=null,mode=null,editing=null,page=0;
  const inv=()=>H.inventory(),instrument=id=>inv().instruments.find(x=>x.id===id)?.ticker??'Non documentato';
@@ -72,7 +72,7 @@ window.PortfolioV3Analysis=H=>{
   block('Andamento',dl([['Copertura',data.coverage.known+' / '+data.coverage.total],['Valore iniziale',money(data.points[0]?.value)],['Valore finale',money(data.points.at(-1)?.value)]])+chart(data.points)+'<p>'+E(data.basis)+'</p>')+
   block('Rendimenti',Object.entries({net:'Netto effettivo',estimated:'Netto stimato',gross:'Lordo'}).map(([k,l])=>{const p=data.performance?.[k];return record(l,dl([['Risultato economico',money(p?.profit)],['XIRR annualizzato',rate(p?.xirr?.value)],['Stato XIRR',labelStatus(p?.xirr?.status)],['TWR del periodo',rate(p?.twr?.value)],['Stato TWR',labelStatus(p?.twr?.status)]])+((p?.warnings?.length||p?.xirr?.value==null||p?.twr?.value==null)?'<p class="muted">Verificare basi, flussi e checkpoint documentati; risultato non certificato.</p>':''));}).join(''))+
   block('Flussi',dl([['Flussi considerati',data.flows.count],['Apporti netti esterni',money(data.flows.externalNet)],['Investito',money(data.flows.invested)],['Incassi lordi',money(data.flows.received)]]))+
-  block('Valori alla chiusura',paginated(data.points,p=>record(date(p.date),dl([['Valore',money(p.value)],['Titoli',money(p.securities)],['Cassa',money(p.cash)],['Prezzo riferimento',money(p.referenceValue)],['Stato',labelStatus(p.status)]]))))+
+  block('Valori alla chiusura',paginated(data.points,p=>record(date(p.date),dl([['Valore',money(p.value)],['Titoli',money(p.securities)],['Cassa',money(p.cash)],['Prezzo riferimento',money(p.referenceValue)],['Stato',labelStatus(p.status)]])+((p.missing??[]).length?'<details><summary>Motivi delle valorizzazioni mancanti ('+E(p.missing.length)+')</summary><ul class="stage-list">'+p.missing.map(m=>'<li>'+E((m.ticker??('Strumento '+m.id))+(m.depositId==null?'':' · '+deposit(m.depositId))+': '+valuationReason(m.reason))+'</li>').join('')+'</ul></details>':''))))+
   block('Posizioni chiuse per deposito',data.closed.map(p=>record(p.ticker+' · '+deposit(p.depositId),dl([['Prima operazione',date(p.first)],['Ultima operazione',date(p.last)],['Investito',money(p.invested)],['Risultato realizzato',money(p.realized)],['Netto',money(p.net)]]))).join('')||empty('Nessuna posizione chiusa.'))+
   block('Limiti e dati storici separati','<p>Osservazioni patrimoniali Excel: '+E(data.observed.length)+' · Posizioni archiviate Excel: '+E(data.archived.length)+'. Non utilizzate come conferma dei valori ricostruiti.</p>'+(data.issues.length?'<ul class="stage-list">'+data.issues.map(x=>'<li>'+E(x)+'</li>').join('')+'</ul>':''));
  }
