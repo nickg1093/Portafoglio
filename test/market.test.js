@@ -49,6 +49,12 @@ async function run(){
  const st=quote.parseStfi('isincode;currencycode;referencedate;price\nIT0005525552;EUR;2026-11-27;99,5',{...cert,quotation:'nominal100',stfiDecimal:'comma'},now);
  eq(st[0].value,'99.5');eq(st[0].quality,'provisional');
  const fx=ecb.parseECB('FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS\nD,USD,EUR,SP00,A,2026-11-27,1.12,A',{currency:'USD',start:'2026-11-27',end:'2026-11-27',now});eq(fx[0].value,'1.12');
+ const fxSpec={currency:'USD',start:'2026-11-27',end:'2026-11-27',now},fxCSV='FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS\nD,USD,EUR,SP00,A,2026-11-27,1.12,A';
+ let attempts=0;const delays=[];
+ const recovered=await ecb.ecbHistory(fxSpec,{wait:async ms=>delays.push(ms),fetchImpl:async()=>++attempts===1?new Response('temporary',{status:503,headers:{'Retry-After':'2'}}):new Response(fxCSV)});
+ eq(recovered[0].value,'1.12');eq(attempts,2);eq(delays,[2000]);
+ for(const status of [403,429,503]){attempts=0;await assert.rejects(ecb.ecbHistory(fxSpec,{wait:async()=>{throw Error('UNEXPECTED_WAIT');},fetchImpl:async()=>{attempts++;return new Response('unavailable',{status,headers:{'Retry-After':'120'}});}}),new RegExp('HTTP_'+status));eq(attempts,1);}
+ attempts=0;await assert.rejects(ecb.ecbHistory(fxSpec,{wait:async()=>{},fetchImpl:async()=>{attempts++;return new Response('temporary',{status:503});}}),/HTTP_503/);eq(attempts,3);
  const px={value:'99',period:'2026-11-27',unit:'nominal100',quality:'verified'};
  const bond={quantity:'1000',quotation:'nominal100',currency:'EUR',price:px,indexed:true,rateo:{date:'2026-11-27',value:'1',verified:true},coefficient:{date:'2026-11-27',value:'1.02',status:'verified'}};
  eq(valuation.valueHolding(bond,'2026-11-27').value,'1019.8');eq(valuation.valueHolding({...bond,coefficient:null},'2026-11-27').value,null);
