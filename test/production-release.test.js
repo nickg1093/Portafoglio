@@ -91,6 +91,21 @@ for(const extra of [{MARKET_PROJECTION_CHECKPOINT:''},{MARKET_PROJECTION_CHECKPO
   await assert.rejects(boot({...cfg,release:id,codeRevision:'f'.repeat(40)},{transport,tempRoot:dir}),/PRODUCTION_CODE_REVISION_MISMATCH/);
   session=await boot({...cfg,release:id},{transport,tempRoot:dir});
   assert.equal(session.state().status,'ready');assert.equal(writes,0);session.close();session=null;
+  // Test update chain on an isolated candidate, not on the active remote.
+  const updateCopy=path.join(dir,'update.db');
+  require('../lib/archive-snapshot').restore(bytes,updateCopy,cfg.hex,cfg.id);
+  db=new DatabaseSync(updateCopy);db.exec('PRAGMA foreign_keys=ON');
+  const scope={repo:cfg.repo,origin:cfg.origin,release:id},update={version:1,releaseId:id,previousId:id,fromRevision:m.codeRevision,toRevision:'f'.repeat(40),reviewedAt:'2026-12-02T10:00:00Z',evidenceSha256:'a'.repeat(64)};
+  assert.throws(()=>release.recordUpdate(db,scope,{...update,previousId:'0'.repeat(64)}),/UPDATE_STALE/);
+  const nextCode=release.recordUpdate(db,scope,update);
+  assert.equal(nextCode.revision,update.toRevision);assert.equal(nextCode.count,1);
+  assert.throws(()=>release.recordUpdate(db,scope,update),/UPDATE_STALE/);
+  assert.throws(()=>release.recordUpdate(db,scope,{...update,previousId:nextCode.id,fromRevision:update.toRevision,toRevision:m.codeRevision,reviewedAt:'2026-12-03T10:00:00Z'}),/UPDATE_CHAIN/);
+  assert.equal(release.revisionChain(db,release.verify(db,scope)).count,1);
+  db.close();db=null;
+  const updatedBytes=await capture(updateCopy,cfg.hex,cfg.id),updatedTransport={...transport,read:async()=>({revision,bytes:updatedBytes})};
+  await assert.rejects(boot({...cfg,release:id},{transport:updatedTransport,tempRoot:dir}),/CODE_REVISION_MISMATCH/);
+  session=await boot({...cfg,release:id,codeRevision:update.toRevision},{transport:updatedTransport,tempRoot:dir});session.close();session=null;
   // Recovery is authorized only offline, against the exact current revision.
   const {createStore}=require('../lib/archive-devices'),{armRecovery}=require('../tools/arm-production-device-recovery'),rec=require('../lib/device-recovery');
   session=await boot({...cfg,release:id},{transport:remote,tempRoot:dir});
