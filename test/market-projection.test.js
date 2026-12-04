@@ -32,6 +32,21 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
    assert.equal(createStore(fresh).exact('price',row.series_key,row.period)[0].value,'101');
    assert.throws(()=>p.createReader(fresh,{...remote,checkpoint:'invalid'}),/CHECKPOINT_FORMAT/);
   }finally{fresh.close();record=latestRecord;}
+  // Independently retained checkpoint survives disposal of the local cache.
+  let saved=initial.checkpoint,conflict=false;
+  const watermark={read:async()=>saved,compareAndAdvance:async(expected,next)=>{if(conflict||saved!==expected)return false;saved=next;return true;}};
+  const durableRemote={...remote,checkpoint:initial.checkpoint,watermark};
+  const first=make(),restarted=make();
+  try{
+   conflict=true;await assert.rejects(p.createReader(first,durableRemote,()=>clock).cycle(),/WATERMARK_CONFLICT/);
+   assert.equal(first.prepare('SELECT count(*) n FROM market_observations').get().n,0);
+   conflict=false;assert.equal((await p.createReader(first,durableRemote,()=>clock).cycle()).watermarkBound,true);
+   assert.equal(saved,updated.checkpoint);
+   record={sha,bytes};await assert.rejects(p.createReader(restarted,durableRemote,()=>clock).cycle(),/WATERMARK_ROLLBACK/);
+   assert.equal(restarted.prepare('SELECT count(*) n FROM market_observations').get().n,0);
+   record=latestRecord;assert.equal((await p.createReader(restarted,durableRemote,()=>clock).cycle()).status,'ok');
+   assert.equal(createStore(restarted).exact('price',row.series_key,row.period)[0].value,'101');
+  }finally{first.close();restarted.close();record=latestRecord;}
   assert.equal((await reader.cycle()).status,'ok');assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   record={sha,bytes};await assert.rejects(reader.cycle(),/ROLLBACK/);assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   // Transport identifiers are not authenticated content identities.
