@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict'),{createWatermark,fromEnv}=require('../lib/market-watermark');
+(async()=>{
+ const options={repo:'owner/synthetic-watermark',token:'synthetic',key:'a'.repeat(64)};
+ const first='2026-12-01T22:00:00.000Z|'+'b'.repeat(64),next='2026-12-02T22:00:00.000Z|'+'c'.repeat(64),later='2026-12-03T22:00:00.000Z|'+'d'.repeat(64);
+ let record=null,writes=0,conflict=false;
+ const transport={async read(){return record;},async write(path,bytes,sha){assert.match(path,/^watermark\/v1\/[a-f0-9]{64}\.enc$/);assert.equal(sha,record?.sha);if(conflict)throw Error('CAS_CONFLICT');record={sha:String(++writes),bytes};}};
+ const make=()=>createWatermark({...options,transport});
+ const a=make();await assert.rejects(a.read(),/MISSING/);await a.initialize(first);assert.equal(await a.read(),first);
+ await assert.rejects(a.initialize(first),/ALREADY_INITIALIZED/);
+ assert.equal(await a.compareAndAdvance(first,next),true);assert.equal(await make().read(),next);
+ assert.equal(await a.compareAndAdvance(first,later),false);assert.equal(writes,2);
+ await assert.rejects(a.compareAndAdvance(next,first),/NON_MONOTONIC/);
+ await assert.rejects(a.compareAndAdvance(next,next),/NON_MONOTONIC/);
+ conflict=true;await assert.rejects(a.compareAndAdvance(next,later),/CAS_CONFLICT/);assert.equal(await a.read(),next);
+ const good=record;record={...good,bytes:Buffer.from(good.bytes)};record.bytes[50]^=1;await assert.rejects(a.read(),/AUTHENTICATION/);record=good;
+ await assert.rejects(createWatermark({...options,key:'f'.repeat(64),transport}).read(),/AUTHENTICATION/);
+ assert.equal(fromEnv({},{}),undefined);
+ assert.throws(()=>fromEnv({MARKET_WATERMARK_REPO:options.repo},{}),/INDEPENDENCE/);
+ assert.throws(()=>fromEnv({MARKET_WATERMARK_REPO:options.repo,MARKET_WATERMARK_TOKEN:options.token,MARKET_WATERMARK_KEY:options.key},{cacheToken:options.token}),/INDEPENDENCE/);
+ console.log('PASS: independent authenticated watermark, explicit initialization, monotonic CAS and restart');
+})().catch(e=>{console.error(e);process.exitCode=1;});
