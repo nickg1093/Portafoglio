@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict'),crypto=require('node:crypto');
+const {seal}=require('../lib/market-projection'),{normalize}=require('../lib/market-store'),{bootstrap,main}=require('../tools/market-watermark-bootstrap');
+(async()=>{
+ const key='a'.repeat(64),at='2026-12-01T22:00:00.000Z',clock=()=>at;
+ const row=normalize({kind:'price',series_key:'SYNTHETIC',period:'2026-12-01',source:'TEST',value:'100',unit:'unit',quality:'verified',fetched_at:at});
+ let bytes=seal([row],key,at),writes=0,saved=null;
+ const expected=at+'|'+crypto.createHash('sha256').update(bytes).digest('hex');
+ const projection={key,transport:{read:async()=>({bytes})}},watermark={initialize:async v=>{if(saved)throw Error('ALREADY_INITIALIZED');saved=v;writes++;},read:async()=>saved};
+ const options={projection,watermark,expected,clock};
+ assert.equal((await bootstrap(options)).status,'preview');assert.equal(writes,0);
+ await assert.rejects(bootstrap({...options,expected:at+'|'+'f'.repeat(64),initialize:true}),/MISMATCH/);assert.equal(writes,0);
+ await assert.rejects(bootstrap({...options,clock:()=> '2026-12-01T21:00:00Z',initialize:true}),/MISMATCH/);assert.equal(writes,0);
+ assert.equal((await bootstrap({...options,initialize:true})).status,'initialized');assert.equal(writes,1);
+ await assert.rejects(bootstrap({...options,initialize:true}),/ALREADY_INITIALIZED/);
+ bytes=seal([row],key,at);await assert.rejects(bootstrap(options),/MISMATCH/);
+ await assert.rejects(main(['initialize','--confirm-reviewed-checkpoint'],{RENDER:'true'}),/LOCAL_ONLY/);
+ await assert.rejects(main(['initialize'],{}),/ARGUMENTS/);
+ console.log('PASS: reviewed projection bootstrap, preview, exact digest, future and overwrite rejection');
+})().catch(e=>{console.error(e);process.exitCode=1;});

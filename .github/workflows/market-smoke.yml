@@ -14,6 +14,7 @@ on:
       - 'lib/market-*.js'
       - 'test/market*.js'
       - 'tools/market-cache-import.js'
+      - 'tools/market-watermark-bootstrap.js'
       - 'tools/market-live-check.js'
       - 'tools/market-backfill-check.js'
       - 'test/market-backfill.test.js'
@@ -49,6 +50,18 @@ jobs:
       - run: node test/market-cache-import.test.js
       - run: node test/market-runtime.test.js
       - run: node test/market-db-history.test.js
+      - run: node test/market-projection.test.js
+      - run: node test/market-watermark-bootstrap.test.js
+  live-coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
       - run: node tools/market-live-check.js --coverage
       - name: Strict individual-source diagnostics
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_all_sources }}
