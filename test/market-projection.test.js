@@ -34,6 +34,12 @@ const make=()=>{const db=new DatabaseSync(':memory:');for(const f of ['001_initi
   }finally{fresh.close();record=latestRecord;}
   assert.equal((await reader.cycle()).status,'ok');assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
   record={sha,bytes};await assert.rejects(reader.cycle(),/ROLLBACK/);assert.equal(createStore(b).exact('price',row.series_key,row.period)[0].value,'101');
+  // Transport identifiers are not authenticated content identities.
+  record={sha:latestRecord.sha,bytes:p.seal(p.open(latestRecord.bytes,key).rows,key,clock)};
+  await assert.rejects(reader.cycle(),/ROLLBACK/);
+  record={sha:'different-transport-id',bytes:latestRecord.bytes};
+  assert.equal((await reader.cycle()).status,'ok');
+  record=latestRecord;
   // A failure in a row after the old 500-row batch boundary must
   // leave the entire previous cache unchanged, not a partially updated view.
   clock='2026-12-03T22:00:00.000Z';
