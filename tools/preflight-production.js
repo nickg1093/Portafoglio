@@ -57,7 +57,17 @@ function inspect(db,cutoff){
  const positionRows=r.positions.filter(p=>typeof p.qty==='string'&&!/^0+(?:\.0+)?$/.test(p.qty));
  const activeIds=[...new Set(positionRows.map(p=>p.instrumentId))];
  const marketInventory=db.prepare("SELECT count(*) n FROM market_observations WHERE kind='price'").get().n;
- const externalDiagnostics={positions:{openDeposits:positionRows.length,openInstruments:activeIds.length,unassigned:positionRows.filter(p=>p.depositId==null).length,independentStatementRequired:true},market:{localPriceObservations:marketInventory,projectionVerified:false,externalCoverageReviewRequired:true},returns:{externalReviewRequired:true,preFlowValuationsRequiredForExactTwr:true}};
+ // Reuse the strict dashboard resolver: do not certify a reference price,
+ // a conflicting close, or a bond with missing contractual inputs.
+ const marketDay=require('../lib/market-calendar').milanSession;
+ let session=null;
+ try{let day=cutoff;for(let i=0;i<10;i++){if(marketDay(day)){session=day;break;}day=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);}}catch{}
+ const valuation=session?require('../lib/portfolio-summary').valuePositions(db,c.instruments,positionRows,session,new Date().toISOString(),{strict:true}):[];
+ const marketPositions=positionRows.map((row,i)=>{
+  const v=valuation[i];
+  return {instrumentId:row.instrumentId,depositId:row.depositId??null,status:v?.status??'missing',priceStatus:v?.priceStatus??'missing',priceDate:v?.priceDate??null,reason:v?.reason??(session?null:'CALENDAR_UNCONFIRMED')};
+ });
+ const externalDiagnostics={positions:{openDeposits:positionRows.length,openInstruments:activeIds.length,unassigned:positionRows.filter(p=>p.depositId==null).length,independentStatementRequired:true},market:{localPriceObservations:marketInventory,session,positions:marketPositions,verifiedPositions:marketPositions.filter(p=>p.status==='verified').length,localValuationsComplete:session!==null&&marketPositions.every(p=>p.status==='verified'),projectionVerified:false,externalCoverageReviewRequired:true},returns:{externalReviewRequired:true,preFlowValuationsRequiredForExactTwr:true}};
  return {status:technicalPass?'external_review_required':'blocked',schema:3,cutoff,technicalPass,checks,externalDiagnostics,certified:false,productionReady:false,
  externalEvidenceRequired:['workbook and historical import parity','external position and cost statements','custody/account and tax regime documentation','actual taxes and carry-forward loss statements','returns and market coverage','independent backup/key recovery and rollback','production infrastructure/security and final user approval']};
 }

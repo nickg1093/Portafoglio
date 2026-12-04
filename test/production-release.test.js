@@ -39,6 +39,18 @@ for(const extra of [{MARKET_PROJECTION_CHECKPOINT:''},{MARKET_PROJECTION_CHECKPO
   assert.equal(diagnostic.positions.openInstruments,1);assert.equal(diagnostic.positions.openDeposits,1);
   assert.equal(diagnostic.market.localPriceObservations,0);assert.equal(diagnostic.market.projectionVerified,false);
   assert.equal(diagnostic.returns.externalReviewRequired,true);
+  assert.equal(diagnostic.market.session,m.cutoff);
+  assert.equal(diagnostic.market.positions.length,1);
+  assert.equal(diagnostic.market.positions[0].status,'missing');
+  assert.equal(diagnostic.market.localValuationsComplete,false);
+  db.exec("UPDATE instruments SET isin_held='IE00B4L5Y983',market_url='https://www.borsaitaliana.it/borsa/etf/scheda/IE00B4L5Y983-ETFP.html' WHERE id=1");
+  const marketStore=require('../lib/market-store').createStore(db),quote={kind:'price',series_key:'IE00B4L5Y983:ETFP:EUR:unit',period:m.cutoff,source:'AUTHORIZED_HISTORY',value:'100',unit:'unit',quality:'verified',fetched_at:now,metadata:{priceType:'close',splitAdjustment:'raw'}};
+  marketStore.write([quote]);
+  assert.equal(preflight.inspect(db,m.cutoff).externalDiagnostics.market.localValuationsComplete,true);
+  marketStore.write([{...quote,source:'BROKER_EXPORT',value:'101'}]);
+  const conflict=preflight.inspect(db,m.cutoff).externalDiagnostics.market;
+  assert.equal(conflict.localValuationsComplete,false);assert.equal(conflict.positions[0].reason,'PRICE_CONFLICT');
+  db.exec("DELETE FROM market_observations; UPDATE instruments SET isin_held=NULL,market_url=NULL WHERE id=1");
   db.exec("INSERT INTO accounts(id,name,currency,opening_balance,opening_date) VALUES(2,'Standalone synthetic','EUR','25','2026-11-30'); INSERT INTO account_balances(account_id,as_of_date,balance,source) VALUES(2,'2026-11-30','25','Synthetic independent closing statement')");
   let cashCheck=accountCheck();
   assert.equal(cashCheck.status,'blocked');
